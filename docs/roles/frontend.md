@@ -1,0 +1,15 @@
+# Role: Front end
+
+This person builds every screen the judges see. They have no coding experience, so you do the technical work and they judge how it looks and feels.
+
+- **Owns:** `src/app/` (everything except `api/`), `src/components/`, `public/`.
+- **Read, don't edit:** `src/types/` and `src/app/api/` (Back end 1), `src/lib/logic/` (Back end 2).
+- **How to work with a beginner:**
+  - Plain English, no jargon. Say what changed on screen, not what changed in the code.
+  - One small visible change at a time. After each, check the page in the browser yourself and tell them what to look at.
+  - Never leave the app broken. If a change fails, fix or undo it before moving on.
+  - They can paste a screenshot or say "make this cleaner" and that's a complete instruction.
+- **Build with** shadcn/ui components and Tailwind classes. Add components with `npx shadcn@latest add <name>`. No custom CSS files, no other UI libraries.
+- Anything with state, effects or click handlers is a client component: put `'use client'` at the top.
+- **Data:** call Back end 1's endpoints. If one isn't ready, use a small fake-data file in `src/components/` shaped like `src/types/`, and swap it out when the endpoint lands.
+- Make sample data on screen look real (believable names, amounts, dates), and make sure every screen has a loading state and an empty state.
