@@ -17,7 +17,7 @@ Your person's role is in `CLAUDE.local.md`. Edit only that role's folders.
 
 | Role | Folders |
 |---|---|
-| Orchestrator (Tyler) | `CLAUDE.md`, `docs/` |
+| Orchestrator (Tyler) | `CLAUDE.md`, `docs/`, `.claude/` |
 | Front end | `src/app/` (not `api/`), `src/components/`, `public/` |
 | Back end 1: data + API | `src/app/api/`, `src/lib/data/`, `src/types/` |
 | Back end 2: logic | `src/lib/logic/` |
@@ -30,7 +30,8 @@ Installing a package changes shared files: tell your person to announce it in th
 - Never commit or push to `main`. Never force-push. Never commit `.env*` or keys.
 - Before each task: pull `main`, then branch `<role>/<short-task>`.
 - Small PRs: build passes, push the branch, `gh pr create --fill`.
-- Tyler merges; Back end 1 is the backup. Don't merge your own PR unless one of them says to.
+- Tyler merges; Back end 1 is the backup. Nobody else merges or pushes to `main`.
+- A guard in `.claude/` blocks commits on `main`, pushes to `main` and `gh pr merge` on every other laptop. If it stops you, do what its message says; don't work around it.
 
 ## Pace
 - It's a time crunch: build the simplest thing that works, one small piece at a time, and commit often.
