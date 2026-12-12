@@ -427,7 +427,7 @@ function CardDialogBody({
                   How this donor was ranked
                   {ranked.likelihood !== undefined && ranked.size !== undefined && (
                     <span className="ml-2 font-normal text-muted-foreground">
-                      Likely to give: {ranked.likelihood} of 100 · Size of gift: {ranked.size} of 100
+                      Chance to give: {ranked.likelihood} of 100 · Gift size: {ranked.size} of 100
                     </span>
                   )}
                 </summary>
@@ -456,6 +456,22 @@ function CardDialogBody({
                   </div>
                 ))}
               </div>
+              </details>
+            )}
+            {ranked.facts && ranked.facts.length > 0 && (
+              <details className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]" open>
+                <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
+                  More about this donor
+                  <span className="ml-2 font-normal text-muted-foreground">{ranked.facts.length} facts from the files you loaded</span>
+                </summary>
+                <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                  {ranked.facts.map((fact) => (
+                    <div key={fact.label} className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1 text-xs">
+                      <dt className="shrink-0 text-muted-foreground">{fact.label}</dt>
+                      <dd className="min-w-0 text-right font-medium text-foreground/90">{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
               </details>
             )}
             {factors.length > 0 && (

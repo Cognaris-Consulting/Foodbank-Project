@@ -32,7 +32,7 @@ from .formula import (
 NEW_DONOR_DAYS = 90
 DEFAULT_WEIGHTS = {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40}
 CATEGORY_LABELS = {"givingHabit": "Giving habit", "timing": "Timing", "connection": "Connection",
-                   "pastGiving": "Past giving", "capacity": "Capacity"}
+                   "pastGiving": "Past giving in dollars", "capacity": "Capacity"}
 STRONG_OUTCOMES = ("will give at year end", "asked for a tour")
 HOME_VALUE = {"under_200k": 0, "200k_400k": 20, "400k_700k": 40, "700k_1m": 60, "1m_2m": 80, "2m_plus": 100}
 YEARS_IN_HOME = {"under_3": 0, "3_9": 33, "10_19": 67, "20_plus": 100}
@@ -73,22 +73,21 @@ def top_and_bottom_five(percentile: int) -> int:
     return js_round(max(0.0, min(100.0, (percentile - 5) / 90 * 100)))
 
 
-TOP_TENTH_FROM = 90   # percentile where the top tenth starts
-TOP_TENTH_SCORE = 80  # the score at that point; the last 20 points are for how far above it the dollars go
+# Gift size is scored in dollars, not by place among other donors. Place flattens the top: everyone in the
+# top few percent reads the same, whether they give $1,200 a year or $36,000. Dollars on a ratio scale do not:
+# each doubling of the amount adds the same number of points. Checked against last year's gifts on the sample,
+# this order found more dollars than place did at every list length tried, while keeping most of the likely givers.
+SIZE_FLOOR_DOLLARS = 25        # scores 0
+SIZE_CEILING_DOLLARS = 50_000  # scores 100
 
 
-def amount_score(percentile: int, amount: float | None = None, top_tenth_mark: float | None = None, largest: float | None = None) -> int:
-    """Where a dollar figure sits among similar donors, 0 to 100.
-
-    Up to the top tenth it is the donor's place in the group: bottom 5% = 0, the start of the top tenth = 80.
-    Inside the top tenth, place alone cannot tell a $1,200 donor from a $36,000 one (both are "ahead of
-    everyone"), so the last 20 points go by dollars: how far the amount is between the top-tenth mark and the
-    largest in the group, on a ratio scale, so one very large donor does not flatten everyone else."""
-    if percentile < TOP_TENTH_FROM or not amount or not top_tenth_mark or not largest or largest <= top_tenth_mark or amount <= top_tenth_mark:
-        base = (min(percentile, TOP_TENTH_FROM) - 5) / (TOP_TENTH_FROM - 5) * TOP_TENTH_SCORE
-        return js_round(max(0.0, min(float(TOP_TENTH_SCORE), base)))
-    share = math.log(amount / top_tenth_mark) / math.log(largest / top_tenth_mark)
-    return js_round(TOP_TENTH_SCORE + (100 - TOP_TENTH_SCORE) * max(0.0, min(1.0, share)))
+def amount_score(amount: float | None) -> int:
+    """A dollar figure on a 0 to 100 scale: $25 or less = 0, $50,000 or more = 100, and each doubling in
+    between adds about 9 points ($100 = 18, $1,000 = 49, $10,000 = 79)."""
+    if not amount or amount <= SIZE_FLOOR_DOLLARS:
+        return 0
+    share = math.log(amount / SIZE_FLOOR_DOLLARS) / math.log(SIZE_CEILING_DOLLARS / SIZE_FLOOR_DOLLARS)
+    return js_round(100 * min(1.0, share))
 
 
 def situation_of(d: dict, s: dict, as_of: str) -> str | None:
@@ -185,15 +184,15 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
     """percentile_of: for typical, largest and yearly, this donor's place among similar donors: either the
     percentile (0-100) alone, or (percentile, amount, top-tenth mark, largest in the group), or None."""
     past = []
-    for key, label in (("typical", "Typical gift"), ("largest", "Largest gift"), ("yearly", "Yearly total")):
+    for key, label in (("typical", "Typical gift"), ("largest", "Largest gift"), ("yearly", "Given in a usual year")):
         place = percentile_of.get(key)
         if place is None:
             continue
-        pct, amount, mark, largest = place if isinstance(place, tuple) else (place, None, None, None)
-        note = f"Ahead of {pct}% of similar donors"
-        if amount and mark and pct >= TOP_TENTH_FROM and amount > mark:
-            note += f": ${amount:,.0f}, where the top tenth starts at ${mark:,.0f}"
-        past.append(_item(label, amount_score(pct, amount, mark, largest), note))
+        pct, amount = (place[0], place[1]) if isinstance(place, tuple) else (place, None)
+        if amount is None:  # no dollar figure passed: fall back to place among similar donors
+            past.append(_item(label, top_and_bottom_five(pct), f"Ahead of {pct}% of similar donors"))
+        else:
+            past.append(_item(label, amount_score(amount), f"${amount:,.0f}. More than {pct}% of similar donors"))
 
     capacity = []
     if s["lastCash"] is not None:

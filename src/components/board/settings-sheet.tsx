@@ -21,7 +21,7 @@ const WEIGHT_SLIDERS: { key: CategoryKey; group: "Likelihood" | "Size"; label: s
   { key: "givingHabit", group: "Likelihood", label: "Giving habit", hint: "How recently and how often they give, years in a row, giving up or down." },
   { key: "timing", group: "Likelihood", label: "Timing", hint: "Usual giving month, gave last year and not yet this year, a failed monthly card, a first gift." },
   { key: "connection", group: "Likelihood", label: "Connection", hint: "A warehouse tour, volunteering, events, a good conversation, a sponsorship or food drive." },
-  { key: "pastGiving", group: "Size", label: "Past giving", hint: "Typical gift, largest gift and yearly total, against similar donors." },
+  { key: "pastGiving", group: "Size", label: "Past giving", hint: "Typical gift, largest gift and what they give in a usual year, in dollars." },
   { key: "capacity", group: "Size", label: "Capacity", hint: "Gifts from stock or a donor-advised fund, and the capacity file (invented for the demo)." },
 ];
 
@@ -317,7 +317,7 @@ export function SettingsSheet({
                     {engineOn ? (
                       <>
                         <p>
-                          <Key>Priority = Likelihood × Size ÷ 100.</Key>
+                          <Key>Score = Chance to give × Gift size ÷ 100.</Key>
                         </p>
                         <p>
                           Likelihood is &quot;will they give?&quot; and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category
@@ -344,10 +344,10 @@ export function SettingsSheet({
             {engineOn ? (
               <>
                 <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
-                  <span className="font-semibold">Priority</span> = Likelihood × Size ÷ 100
+                  <span className="font-semibold">Score</span> = Chance to give × Gift size ÷ 100
                 </p>
                 {WEIGHT_SLIDERS.map(({ key, group, label, hint }) => (
-                  <SliderRow key={key} label={`${group}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
+                  <SliderRow key={key} label={`${group === "Likelihood" ? "Chance to give" : "Gift size"}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
                 ))}
               </>
             ) : (
