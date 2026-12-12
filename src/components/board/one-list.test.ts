@@ -1,67 +1,87 @@
-// The one list on the board, run on the invented sample with the browser's own formula (the "Simple ranking").
+// The call list on the board, run on the invented sample with the browser's own formula (the "Simple ranking").
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { fileForClaude, readFiles } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS } from "@/lib/logic";
-import { buildColumns, buildModel, isDirectors, NO_FILTERS, oneList, STEP_DONATED, STEP_THANKED } from "./pipeline";
+import { buildColumns, buildModel, callList, isDirectors, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_THANKED, waitingCount } from "./pipeline";
 
 const names = ["p2_constituents.csv", "p2_gifts.csv", "p2_contact_log.csv", "p2_appeals.csv", "capacity_invented.csv"];
 const data = readFiles(names.map((name) => ({ name, text: readFileSync(`public/sample/${name}`, "utf8") })));
 const lists = buildCallLists(data);
 const everyone = buildCallLists(data, { ...DEFAULT_SETTINGS, quietDays: -1 }).all;
 
-describe("the one list", () => {
-  const entries = oneList(lists);
+const donorOf = (id: string) => data.donors.find((d) => d.constituent_id === id)!;
+const allIds = new Set(lists.all.map((r) => r.constituent_id));
+/** Donors who are due a thank-you and are not scored: on the old list only to be thanked. */
+const thankOnly = [...new Set(lists.thankFirst.map((t) => t.constituent_id))].filter((id) => !allIds.has(id));
+const directorIds = lists.all.map((r) => r.constituent_id).filter((id) => isDirectors(donorOf(id)));
 
-  test("has every scored donor and every thank-you due, once each, with no cap of 20", () => {
-    const ids = entries.map((e) => e.constituentId);
+describe("the call list", () => {
+  const model = buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
+  const list = callList(model, lists);
+  const ids = list.map((r) => r.constituent_id);
+
+  test("the sample has Director's donors, foundations and thank-you-only donors to leave out", () => {
+    expect(directorIds.length).toBeGreaterThan(0);
+    expect(lists.all.some((r) => r.constituent_type === "Foundation")).toBe(true);
+    expect(thankOnly.length).toBeGreaterThan(0);
+  });
+
+  test("is every scored donor who is not the Director's, once each, with no cap of 20", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.length).toBeGreaterThan(DEFAULT_SETTINGS.listSize);
-    for (const r of lists.all) expect(ids).toContain(r.constituent_id);
-    for (const t of lists.thankFirst) expect(ids).toContain(t.constituent_id);
-    // The Director's donors are in it, ranked with everyone else.
-    expect(lists.forDirector.length).toBeGreaterThan(0);
-    for (const r of lists.forDirector) expect(ids).toContain(r.constituent_id);
+    const expected = lists.all.filter((r) => !isDirectors(donorOf(r.constituent_id))).map((r) => r.constituent_id);
+    expect([...ids].sort()).toEqual([...expected].sort());
   });
 
-  test("thank-yous come first, then highest priority first", () => {
-    const firstAsk = entries.findIndex((e) => e.thank === null);
-    expect(entries.slice(0, firstAsk).every((e) => e.thank !== null)).toBe(true);
-    expect(entries.slice(firstAsk).every((e) => e.thank === null)).toBe(true);
-    const priorities = entries.slice(firstAsk).map((e) => e.ranked!.priority);
-    for (let i = 1; i < priorities.length; i++) expect(priorities[i]).toBeLessThanOrEqual(priorities[i - 1]);
+  test("has no Director's donor, no foundation and no thank-you-only donor", () => {
+    for (const id of directorIds) expect(ids).not.toContain(id);
+    expect(list.some((r) => r.constituent_type === "Foundation")).toBe(false);
+    for (const id of thankOnly) expect(ids).not.toContain(id);
   });
 
-  test("a donor both thanked and scored is one entry, with both", () => {
-    const thanked = { thankFirst: [lists.thankFirst[0], lists.thankFirst[0]], all: lists.all };
-    const both = { thankFirst: [{ ...lists.thankFirst[0], constituent_id: lists.all[5].constituent_id }], all: lists.all };
-    expect(oneList(thanked).length).toBe(lists.all.length + 1 - (lists.all.some((r) => r.constituent_id === lists.thankFirst[0].constituent_id) ? 1 : 0));
-    const entry = oneList(both)[0];
-    expect(entry.thank).not.toBeNull();
-    expect(entry.ranked?.constituent_id).toBe(lists.all[5].constituent_id);
-    expect(oneList(both).filter((e) => e.constituentId === entry.constituentId).length).toBe(1);
+  test("is sorted by priority, highest first", () => {
+    for (let i = 1; i < list.length; i++) expect(list[i].priority).toBeLessThanOrEqual(list[i - 1].priority);
   });
 });
 
-describe("the board's first column", () => {
+describe("the board", () => {
   const model = buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
-  const [first, ...rest] = buildColumns(model, NO_FILTERS);
+  const columns = buildColumns(model, NO_FILTERS);
+  const [first, ...rest] = columns;
+  const onBoard = columns.flatMap((c) => c.cards);
 
-  test("shows every donor on the list not already in progress, ranked 1, 2, 3...", () => {
+  test("To contact is every remaining ranked donor in priority order, ranked 1 to N", () => {
     const inProgress = new Set(rest.flatMap((c) => c.cards.map((card) => card.constituentId)));
-    const expected = oneList(lists).filter((e) => !inProgress.has(e.constituentId));
-    expect(first.cards.length).toBe(expected.length);
+    const expected = callList(model, lists).filter((r) => !inProgress.has(r.constituent_id));
+    expect(first.cards.map((c) => c.constituentId)).toEqual(expected.map((r) => r.constituent_id));
     expect(first.cards.length).toBeGreaterThan(50);
     expect(first.cards.map((c) => c.rank)).toEqual(first.cards.map((_, i) => i + 1));
+    for (let i = 1; i < first.cards.length; i++) expect(first.cards[i].ranked!.priority).toBeLessThanOrEqual(first.cards[i - 1].ranked!.priority);
     expect(new Set(first.cards.map((c) => c.key)).size).toBe(first.cards.length);
   });
 
-  test("the totals count every card, and the tags are set", () => {
+  test("no Director's donor, no foundation and no thank-you-only donor is in any column", () => {
+    for (const c of onBoard) expect(isDirectors(donorOf(c.constituentId))).toBe(false);
+    expect(onBoard.some((c) => c.type === "Foundation")).toBe(false);
+    const boardIds = new Set(onBoard.map((c) => c.constituentId));
+    for (const id of thankOnly) expect(boardIds.has(id)).toBe(false);
+  });
+
+  test("a Director's donor moved by hand still stays off the board", () => {
+    const id = directorIds[0];
+    const moved = { id: "d1", constituent_id: id, date: DEFAULT_SETTINGS.asOf, step: STEP_CONTACTED, channel: "called" as const, result: "no_answer" as const, notes: "" };
+    const withMove = buildColumns(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [moved] }), NO_FILTERS);
+    expect(withMove.flatMap((c) => c.cards).some((c) => c.constituentId === id)).toBe(false);
+  });
+
+  test("the count and totals cover every card, not only the 50 drawn", () => {
     const yearly = first.cards.reduce((sum, c) => sum + (c.yearlyValue ?? 0), 0);
+    const expectedValue = first.cards.reduce((sum, c) => sum + c.expectedValue, 0);
     expect(first.totals.yearlyValue).toBe(yearly);
-    expect(first.cards.filter((c) => c.thank !== null).length).toBeGreaterThan(0);
-    for (const c of first.cards) expect(c.directors).toBe(isDirectors(data.donors.find((d) => d.constituent_id === c.constituentId)!));
-    expect(first.cards.some((c) => c.directors)).toBe(true);
+    expect(first.totals.expectedValue).toBeCloseTo(expectedValue);
+    expect(waitingCount(model).waiting).toBe(first.cards.length);
+    expect(waitingCount(model).reached).toBe(rest.reduce((sum, c) => sum + c.cards.length, 0));
   });
 
   test("cards carry the invented phone and email from the sample, only when the flag says yes", () => {
@@ -132,30 +152,5 @@ describe("Donated: big gifts at the top for a thank-you call", () => {
     const card = columns.find((c) => c.step === STEP_THANKED)!.cards.find((c) => c.key === top.key);
     expect(card).toBeDefined();
     expect(card!.bigGift).toBe(false);
-  });
-});
-
-describe("a donor with two gifts waiting for a thank-you", () => {
-  const one = buildColumns(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] }), NO_FILTERS)[0];
-  // A donor whose thank-you card is in the first column, given a second, smaller gift waiting.
-  const at = lists.thankFirst.findIndex((x) => one.cards.some((c) => c.constituentId === x.constituent_id));
-  const t = lists.thankFirst[at];
-  const second = { ...t, gift_id: `${t.gift_id}-2`, amount: 250, daysWaiting: t.daysWaiting - 1 };
-  const twoGifts = { ...lists, thankFirst: [...lists.thankFirst.slice(0, at + 1), second, ...lists.thankFirst.slice(at + 1)] };
-  const model = buildModel({ data, lists: twoGifts, everyone, settings: DEFAULT_SETTINGS, activities: [] });
-  const first = buildColumns(model, NO_FILTERS)[0];
-
-  test("is one card showing the longest-waiting gift, marked 2 gifts waiting", () => {
-    const cards = first.cards.filter((c) => c.constituentId === t.constituent_id);
-    expect(cards.length).toBe(1);
-    expect(cards[0].thank?.gift_id).toBe(t.gift_id);
-    expect(cards[0].giftsWaiting).toBe(2);
-    expect(cards[0].waitingTotal).toBe(t.amount + 250);
-  });
-
-  test("the footer counts both gifts", () => {
-    expect(first.totals.giftsToThank).toBe(one.totals.giftsToThank + 250);
-    const expected = twoGifts.thankFirst.filter((x) => first.cards.some((c) => c.constituentId === x.constituent_id)).reduce((sum, x) => sum + x.amount, 0);
-    expect(first.totals.giftsToThank).toBe(expected);
   });
 });

@@ -2,14 +2,15 @@
 
 import { useState, type ComponentType } from "react";
 import { ArrowRight, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
-import type { CallResult, Channel } from "@/types";
+import { motion } from "motion/react";
+import type { CallResult, Channel, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, type BoardCard, type HistoryEntry } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, type BoardCard, type HistoryEntry } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -33,6 +34,39 @@ export interface LogChoice {
   result: CallResult | null;
   notes: string;
   label: string;
+}
+
+/** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another. */
+function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null }) {
+  const { score, formula, parts } = scoreBreakdown(ranked);
+  return (
+    <section className="rounded-xl border border-border bg-muted/40 p-3.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{rank !== null ? `Why they rank #${rank}` : "How they score"}</h3>
+        <p className="text-xs text-muted-foreground">
+          Score <span className="text-base font-semibold text-foreground tabular-nums">{score}</span>
+        </p>
+      </div>
+      <p className="mt-0.5 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
+      <ul className="mt-3 grid gap-2.5">
+        {parts.map((part, i) => (
+          <li key={part.label} className="grid grid-cols-[6.5rem_1fr_4.75rem] items-center gap-x-3">
+            <span className="text-[13px] font-medium">{part.label}</span>
+            <span className="h-2 overflow-hidden rounded-full bg-foreground/[0.08]">
+              <motion.span
+                className="block h-full rounded-full bg-foreground/80"
+                initial={{ width: 0 }}
+                animate={{ width: `${part.value}%` }}
+                transition={{ duration: 0.6, delay: 0.08 * i, ease: [0.22, 1, 0.36, 1] }}
+              />
+            </span>
+            <span className="text-right text-[13px] font-semibold whitespace-nowrap tabular-nums">{part.text}</span>
+            {part.note && <span className="col-span-3 mt-0.5 text-xs text-muted-foreground">{part.note}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -150,31 +184,18 @@ function CardDialogBody({
 
       <div className="flex max-h-[calc(100dvh-15rem)] flex-col gap-5 overflow-y-auto px-5 py-4">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-          {card.thank ? (
-            <>
-              <Fact
-                label="Gift to thank"
-                value={card.thank.in_kind_pounds !== null ? `${card.thank.in_kind_pounds.toLocaleString("en-US")} lb` : dollars(card.thank.amount)}
-                note={`Given ${dayMonth(card.thank.gift_date, asOf)}`}
-              />
-              <Fact label="Waiting" value={`${card.thank.daysWaiting} days`} note="No thank-you recorded" />
-            </>
+          <Fact label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
+          {donated ? (
+            <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
           ) : (
-            <>
-              <Fact label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
-              {donated ? (
-                <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
-              ) : (
-                <Fact
-                  label="Donors like this"
-                  value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
-                  note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
-                />
-              )}
-              {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
-              {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
-            </>
+            <Fact
+              label="Donors like this"
+              value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
+              note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
+            />
           )}
+          {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
+          {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
         </dl>
 
         {donated && (
@@ -197,10 +218,12 @@ function CardDialogBody({
           </section>
         )}
 
-        {(ranked || card.thank) && (
+        {ranked && !donated && <RankWhy ranked={ranked} rank={card.rank} />}
+
+        {ranked && (
           <section>
             <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Why this donor</h3>
-            <p className="mt-1.5 text-sm leading-[22px]">{card.thank ? card.thank.reason : ranked!.reason}</p>
+            <p className="mt-1.5 text-sm leading-[22px]">{ranked.reason}</p>
             {card.checkStatus && (
               <p className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 px-2.5 py-2 text-[13px] leading-5 text-amber-900">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />

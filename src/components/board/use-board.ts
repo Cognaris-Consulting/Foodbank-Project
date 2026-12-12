@@ -60,9 +60,9 @@ export type EngineState = "checking" | "off" | "scoring" | "on";
 
 /** Saved settings laid over the defaults, so a setting added later still has a value. */
 function mergeSettings(saved: Partial<Settings> | null): Settings {
-  if (!saved) return DEFAULT_SETTINGS;
-  const steps = Array.isArray(saved.steps) && CORE_STEPS.every((s) => saved.steps!.includes(s)) ? saved.steps : DEFAULT_SETTINGS.steps;
-  return { ...DEFAULT_SETTINGS, ...saved, risk: { ...DEFAULT_SETTINGS.risk, ...(saved.risk ?? {}) }, steps };
+  if (!saved) return { ...DEFAULT_SETTINGS, steps: CORE_STEPS };
+  // The board always has the same five columns.
+  return { ...DEFAULT_SETTINGS, ...saved, risk: { ...DEFAULT_SETTINGS.risk, ...(saved.risk ?? {}) }, steps: CORE_STEPS };
 }
 
 let activityCounter = 0;
@@ -392,33 +392,6 @@ export function useBoard() {
 
   const clearActivities = useCallback(() => changeActivities(() => []), [changeActivities]);
 
-  /** Adds a step just before Donated, which always stays last. */
-  const addStep = useCallback(
-    (name: string): boolean => {
-      const clean = name.trim().replace(/\s+/g, " ");
-      if (!clean || settings.steps.some((s) => s.toLowerCase() === clean.toLowerCase())) return false;
-      const at = settings.steps.indexOf(STEP_DONATED);
-      const steps = [...settings.steps];
-      steps.splice(at === -1 ? steps.length : at, 0, clean);
-      updateSettings({ steps });
-      return true;
-    },
-    [settings.steps, updateSettings],
-  );
-
-  /** Removes a step staff added. Cards in it go back one step. */
-  const removeStep = useCallback(
-    (name: string) => {
-      if (CORE_STEPS.includes(name)) return;
-      const at = settings.steps.indexOf(name);
-      if (at === -1) return;
-      const previous = settings.steps[at - 1] ?? settings.steps[0];
-      updateSettings({ steps: settings.steps.filter((s) => s !== name) });
-      changeActivities((log) => log.map((a) => (a.step === name ? { ...a, step: previous } : a)));
-    },
-    [changeActivities, settings.steps, updateSettings],
-  );
-
   return {
     status,
     error,
@@ -452,8 +425,6 @@ export function useBoard() {
     moveCard,
     undoActivity,
     clearActivities,
-    addStep,
-    removeStep,
   };
 }
 

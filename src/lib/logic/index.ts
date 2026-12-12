@@ -3,7 +3,7 @@
 //   import { buildCallLists, DEFAULT_SETTINGS, trackingCounts } from "@/lib/logic";
 //   const lists = buildCallLists(data, { ...DEFAULT_SETTINGS, asOf: "2026-12-11" });
 
-export { buildCallLists, buildThankFirst, suggestedAsk } from "./lists";
+export { buildCallLists, buildThankFirst, isDirectors, suggestedAsk } from "./lists";
 export { DEFAULT_SETTINGS, DEFAULT_WEIGHTS, FACTOR_WEIGHTS } from "./settings";
 export { trackingCounts, FOLLOW_UP_DAYS } from "./tracking";
 export { MIN_SIMILAR } from "./chance";

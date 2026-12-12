@@ -1,11 +1,12 @@
 "use client";
 
-import { memo, type ComponentType, type ReactNode } from "react";
+import { memo, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { useDraggable } from "@dnd-kit/core";
-import { Heart, Mail, Phone, Send, TriangleAlert, Users } from "lucide-react";
+import { motion } from "motion/react";
+import { Clock, Mail, Phone, Send, TriangleAlert, Users } from "lucide-react";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
-import { TOUCH_LABEL, isDonatedStep, type BoardCard, type TouchKind } from "./pipeline";
+import { TOUCH_LABEL, isDonatedStep, scoreBreakdown, stepColor, type BoardCard, type TouchKind } from "./pipeline";
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number }>;
 
@@ -18,109 +19,134 @@ const TAG_TONE = {
   warn: "bg-amber-100 text-amber-900",
   /** A label staff made. */
   label: "bg-sky-100 text-sky-900",
+  late: "bg-brand/10 text-brand-ink",
 } as const;
 
-export function Tag({ tone, icon: Icon, children }: { tone: keyof typeof TAG_TONE; icon?: IconType; children: ReactNode }) {
+export function Tag({ tone, icon: Icon, title, children }: { tone: keyof typeof TAG_TONE; icon?: IconType; title?: string; children: ReactNode }) {
   return (
-    <span className={cn("inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] leading-none font-medium whitespace-nowrap", TAG_TONE[tone])}>
+    <span title={title} className={cn("inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] leading-none font-medium whitespace-nowrap", TAG_TONE[tone])}>
       {Icon && <Icon className="size-3" strokeWidth={2.25} />}
       {children}
     </span>
   );
 }
 
-/** The figure in the card's top corner: yearly value, or the gift waiting for a thank-you. */
+/** The figure in the card's top corner: what they give in a usual year. */
 function Amount({ card }: { card: BoardCard }) {
-  if (card.thank) {
-    const foodDrive = card.thank.in_kind_pounds !== null;
-    return (
-      <span className="shrink-0 text-sm font-semibold tabular-nums" title="The gift waiting for a thank-you">
-        {foodDrive ? `${card.thank.in_kind_pounds!.toLocaleString("en-US")} lb` : dollars(card.thank.amount)}
-        <span className="ml-1 text-[11px] font-normal text-muted-foreground">{foodDrive ? "food drive" : "gift"}</span>
-      </span>
-    );
-  }
   if (card.yearlyValue === null) return null;
   return (
-    <span className="shrink-0 text-[13px] whitespace-nowrap text-muted-foreground" title="What they give in a usual year: the average per fiscal year in the years they gave">
-      gives about <span className="font-semibold text-foreground tabular-nums">{dollars(card.yearlyValue)}</span> a year
+    <span className="shrink-0 text-sm font-semibold tabular-nums" title="What they give in a usual year: the average per fiscal year in the years they gave">
+      {dollars(card.yearlyValue)}
+      <span className="ml-0.5 text-[11px] font-normal text-muted-foreground">/yr</span>
     </span>
   );
 }
 
+/** The formula's score as a bar, with the pieces behind it, so the order of the list explains itself. */
+function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
+  if (!card.ranked || card.rank === null) return null;
+  const { score, parts, formula } = scoreBreakdown(card.ranked);
+  const width = topScore > 0 ? Math.max(6, Math.round((score / topScore) * 100)) : 0;
+  return (
+    <div className="mt-2" title={`Score ${score}: ${formula}. ${parts.map((p) => `${p.label} ${p.text}`).join(", ")}. Open the card to see why.`}>
+      <div className="flex items-center gap-2">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
+          <motion.div
+            className="h-full rounded-full"
+            style={{ background: `linear-gradient(90deg, color-mix(in oklab, ${stepColor(card.step)} 55%, white), ${stepColor(card.step)})` }}
+            initial={{ width: 0 }}
+            animate={{ width: `${width}%` }}
+            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          />
+        </div>
+        <span className="w-7 text-right text-xs font-semibold tabular-nums">{score}</span>
+      </div>
+      <p className="mt-1 truncate text-[11px] text-muted-foreground">
+        {parts.slice(0, 4).filter((p) => p.text !== "none").map((p, i) => (
+          <span key={p.label}>
+            {i > 0 && <span aria-hidden> · </span>}
+            {p.label} <span className="font-medium text-foreground/75 tabular-nums">{p.text.replace(" of 100", "")}</span>
+          </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
+/** A flat red tint that deepens the longer the card has waited. */
+function overdueStyle(heat: number): CSSProperties {
+  return {
+    backgroundColor: `color-mix(in oklab, #f8001b ${Math.round(5 + heat * 13)}%, white)`,
+    borderColor: `rgb(248 0 27 / ${0.2 + heat * 0.4})`,
+  };
+}
+
 /** What a card looks like. Used on the board and for the copy that follows the pointer while dragging. */
-export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; topCount: number; lifted?: boolean }) {
+export function CardFace({ card, topCount, topScore = 0, lifted = false }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean }) {
   const donated = isDonatedStep(card.step);
+  const top = card.rank !== null && card.rank <= topCount;
   return (
     <div
+      style={card.overdue ? overdueStyle(card.overdue.heat) : undefined}
       className={cn(
-        "rounded-lg border border-border bg-card px-3 pt-2 pb-2.5 text-left shadow-[0_1px_1px_rgb(0_0_0/0.03)] transition-[border-color,box-shadow] duration-150",
-        "group-hover/donor:border-foreground/25 group-hover/donor:shadow-[0_3px_10px_-3px_rgb(0_0_0/0.12)]",
-        lifted && "rotate-[1.25deg] border-foreground/25 shadow-[0_16px_36px_-10px_rgb(0_0_0/0.28)]",
+        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 pb-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
+        "group-hover/donor:-translate-y-0.5 group-hover/donor:border-foreground/20 group-hover/donor:shadow-[0_8px_20px_-8px_rgb(0_0_0/0.18)]",
+        lifted && "scale-[1.03] rotate-[1.5deg] border-foreground/20 shadow-[0_22px_44px_-12px_rgb(0_0_0/0.32)]",
       )}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         {card.rank !== null && (
           <span
             className={cn(
-              "mt-px min-w-[18px] shrink-0 text-xs leading-5 font-semibold tabular-nums",
-              card.rank <= topCount ? "text-brand-ink" : "text-muted-foreground/70",
+              "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums",
+              top ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
             )}
             aria-label={`Rank ${card.rank}`}
           >
             {card.rank}
           </span>
         )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="truncate text-sm leading-5 font-semibold" title={card.name}>
-              {card.name}
-            </p>
-          </div>
-          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="font-mono text-[11px]">{card.constituentId}</span>
-            <span aria-hidden>·</span>
-            <span className="truncate">{card.type}</span>
-            <span className="ml-auto">
-              <Amount card={card} />
-            </span>
-          </p>
-          <p className={cn("mt-1.5 line-clamp-3 text-[13.5px] leading-[19px]", donated ? "font-medium text-leaf-ink" : "text-foreground")}>{card.statusLine}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
-            {card.touches.map((touch) => (
-              <Tag key={touch} tone="done" icon={TOUCH_ICON[touch]}>
-                {TOUCH_LABEL[touch]}
-              </Tag>
-            ))}
-            {card.checkStatus && (
-              <Tag tone="warn" icon={TriangleAlert}>
-                Check status
-              </Tag>
-            )}
-            {card.bigGift && (
-              <Tag tone="good" icon={Phone}>
-                CEO: call to thank
-              </Tag>
-            )}
-            {card.thank && <Tag tone="warn" icon={Heart}>Thank first</Tag>}
-            {card.giftsWaiting > 1 && <Tag tone="warn">{card.giftsWaiting} gifts waiting</Tag>}
-            {card.directors && <Tag tone="done">Director&apos;s donor</Tag>}
-            {card.thank?.thankOnly && <Tag tone="warn">Thank only</Tag>}
-            {card.labels.map((label) => (
-              <Tag key={label} tone="label">
-                {label}
-              </Tag>
-            ))}
-            {card.chance && (
-              <span
-                className="ml-auto text-xs whitespace-nowrap text-muted-foreground"
-                title={`Chance of giving by June: ${card.chance.percent}% (${card.chance.similarCount} similar donors last year). ${card.chance.basis}`}
-              >
-                About <span className="font-semibold text-foreground tabular-nums">{Math.round(card.chance.percent / 10)} in 10</span> like this gave by June
-              </span>
-            )}
-          </div>
-        </div>
+        <p className="min-w-0 flex-1 truncate text-sm leading-5 font-semibold" title={`${card.name} · ${card.constituentId} · ${card.type}`}>
+          {card.name}
+        </p>
+        <Amount card={card} />
+      </div>
+      <p className={cn("mt-1.5 line-clamp-2 text-[13px] leading-[18px]", donated ? "font-medium text-leaf-ink" : "text-foreground/75")}>{card.statusLine}</p>
+      <ScoreMeter card={card} topScore={topScore} />
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        {card.bigGift && (
+          <Tag tone="good" icon={Phone} title="A gift at or above the thank-you call threshold in Settings">
+            CEO: call to thank
+          </Tag>
+        )}
+        {card.overdue && (
+          <Tag tone="late" icon={Clock} title={card.overdue.label}>
+            {card.overdue.days}d
+          </Tag>
+        )}
+        {card.touches.map((touch) => (
+          <Tag key={touch} tone="done" icon={TOUCH_ICON[touch]}>
+            {TOUCH_LABEL[touch]}
+          </Tag>
+        ))}
+        {card.checkStatus && (
+          <Tag tone="warn" icon={TriangleAlert}>
+            Check
+          </Tag>
+        )}
+        {card.labels.map((label) => (
+          <Tag key={label} tone="label">
+            {label}
+          </Tag>
+        ))}
+        {card.chance && (
+          <span
+            className="ml-auto text-xs whitespace-nowrap text-muted-foreground"
+            title={`Chance of giving by June: ${card.chance.percent}% (${card.chance.similarCount} similar donors last year). ${card.chance.basis}`}
+          >
+            <span className="font-semibold text-foreground tabular-nums">{card.chance.percent}%</span> chance
+          </span>
+        )}
       </div>
     </div>
   );
@@ -130,10 +156,12 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
 export const DonorCard = memo(function DonorCard({
   card,
   topCount,
+  topScore,
   onOpen,
 }: {
   card: BoardCard;
   topCount: number;
+  topScore: number;
   onOpen: (key: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: card.key, data: { constituentId: card.constituentId, step: card.step } });
@@ -144,7 +172,7 @@ export const DonorCard = memo(function DonorCard({
       {...attributes}
       role="button"
       tabIndex={0}
-      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} Open to log what happened.`}
+      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} ${card.overdue ? card.overdue.label + ". " : ""}Open to log what happened.`}
       onClick={() => onOpen(card.key)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -153,11 +181,11 @@ export const DonorCard = memo(function DonorCard({
         }
       }}
       className={cn(
-        "group/donor cursor-pointer touch-manipulation rounded-lg outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-2 focus-visible:ring-offset-muted",
-        isDragging && "opacity-35",
+        "group/donor cursor-pointer touch-manipulation rounded-xl outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-2 focus-visible:ring-offset-muted",
+        isDragging && "opacity-30",
       )}
     >
-      <CardFace card={card} topCount={topCount} />
+      <CardFace card={card} topCount={topCount} topScore={topScore} />
     </div>
   );
 });
