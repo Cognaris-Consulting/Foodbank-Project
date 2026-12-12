@@ -35,10 +35,44 @@ export async function engineIsRunning(): Promise<boolean> {
   }
 }
 
+/** What the back end opens itself: CSV, and the newer Excel formats (it reads them with openpyxl). */
+const ENGINE_OPENS = /\.(csv|xlsx|xlsm)$/i;
+/** Workbooks the browser can open (src/lib/data/excel.ts). */
+const BROWSER_WORKBOOK = /\.(xlsx|xlsm|xls)$/i;
+
+/**
+ * The files as the back end should receive them. A workbook the back end cannot open, such as the old
+ * .xls format Raiser's Edge exports, is read here with the browser's own reader and sent as one CSV per
+ * sheet instead. Only cell values go across: no macros, no formulas, no hidden properties of the file.
+ * Each CSV is named "<original file name> (<sheet name>)", the name the browser's own reader gives a sheet,
+ * so the back end's messages still name the file the person dropped. The back end then
+ * recognises, filters and checks the sheets exactly as it does any other file.
+ *
+ * A file that cannot be opened as a workbook is left out: the browser's reader has already said so.
+ */
+export async function filesForEngine(files: File[]): Promise<File[]> {
+  const out: File[] = [];
+  for (const file of files) {
+    if (ENGINE_OPENS.test(file.name) || !BROWSER_WORKBOOK.test(file.name)) {
+      out.push(file);
+      continue;
+    }
+    try {
+      const { workbookSheets } = await import("./excel");
+      for (const { sheet, text } of workbookSheets(await file.arrayBuffer()).sheets) {
+        out.push(new File([text], `${file.name} (${sheet})`, { type: "text/csv" }));
+      }
+    } catch {
+      // not a workbook after all
+    }
+  }
+  return out;
+}
+
 /** Sends the dropped files to the local engine. Returns null if the engine is not running. */
 export async function engineAnalyze(files: File[], settings?: Partial<Settings>): Promise<EngineResult | null> {
   const body = new FormData();
-  for (const file of files) body.append("files", file, file.name);
+  for (const file of await filesForEngine(files)) body.append("files", file, file.name);
   if (settings) body.append("settings", JSON.stringify(settings));
   return call("/analyze", { method: "POST", body });
 }

@@ -8,10 +8,13 @@ import * as XLSX from "xlsx";
 import { parseCsv } from "./csv";
 import type { TextFile } from "./read";
 
-/** Turns each sheet of a workbook into CSV text, so the same reader handles CSV and Excel. */
-export function workbookToTextFiles(bytes: ArrayBuffer | Uint8Array, fileName: string): TextFile[] {
+/**
+ * Each sheet of a workbook that has anything in it, as CSV text: cell values only, dates as YYYY-MM-DD.
+ * sheetCount counts every sheet, empty ones included.
+ */
+export function workbookSheets(bytes: ArrayBuffer | Uint8Array): { sheetCount: number; sheets: { sheet: string; text: string }[] } {
   const workbook = XLSX.read(bytes, { type: "array", cellDates: true, bookVBA: false });
-  const files: TextFile[] = [];
+  const sheets: { sheet: string; text: string }[] = [];
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet || !sheet["!ref"]) continue; // empty sheet
@@ -27,9 +30,15 @@ export function workbookToTextFiles(bytes: ArrayBuffer | Uint8Array, fileName: s
           .join(","),
       )
       .join("\n");
-    files.push({ name: workbook.SheetNames.length > 1 ? `${fileName} (${sheetName})` : fileName, text });
+    sheets.push({ sheet: sheetName, text });
   }
-  return files;
+  return { sheetCount: workbook.SheetNames.length, sheets };
+}
+
+/** Turns each sheet of a workbook into CSV text, so the same reader handles CSV and Excel. */
+export function workbookToTextFiles(bytes: ArrayBuffer | Uint8Array, fileName: string): TextFile[] {
+  const { sheetCount, sheets } = workbookSheets(bytes);
+  return sheets.map(({ sheet, text }) => ({ name: sheetCount > 1 ? `${fileName} (${sheet})` : fileName, text }));
 }
 
 /**
