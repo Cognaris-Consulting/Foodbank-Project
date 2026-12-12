@@ -9,6 +9,7 @@ export { thisWeekFile, activitiesFile, fileForClaude, claudeCodes, amountBand, C
 export {
   engineAnalyze,
   engineSample,
+  engineRerank,
   engineIsRunning,
   engineExportUrl,
   engineActivities,
