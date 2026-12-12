@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
-import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
+import { useId, useState, type ReactNode } from "react";
+import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
+import { CalendarDays, Check, ClipboardList, Gift, RotateCcw, Scale, SlidersHorizontal, Tag, Target, X, type LucideIcon } from "lucide-react";
+import type { CategoryKey, CategoryWeights, LeftOut, RiskSituation, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS, dollars } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,53 @@ const WEIGHT_SLIDERS: { key: CategoryKey; group: "Likelihood" | "Size"; label: s
   { key: "pastGiving", group: "Size", label: "Past giving", hint: "Typical gift, largest gift and yearly total, against similar donors." },
   { key: "capacity", group: "Size", label: "Capacity", hint: "Gifts from stock or a donor-advised fund, and the capacity file (invented for the demo)." },
 ];
+
+/**
+ * One tap instead of five sliders. Each choice sets all five weights. The back end averages weights inside
+ * Likelihood and inside Size, so a choice changes what counts within "will they give?" and "how much?".
+ */
+const PRIORITIES: { id: string; label: string; description: string; weights: CategoryWeights }[] = [
+  { id: "balanced", label: "Balanced", description: "A bit of everything. The recommended start.", weights: { ...DEFAULT_WEIGHTS } },
+  { id: "loyal", label: "Loyal givers", description: "People who give year after year.", weights: { givingHabit: 65, timing: 15, connection: 20, pastGiving: 75, capacity: 25 } },
+  { id: "timing", label: "Ready to give now", description: "Their usual giving time, or a gift that is overdue.", weights: { givingHabit: 20, timing: 65, connection: 15, pastGiving: 60, capacity: 40 } },
+  { id: "potential", label: "Could give more", description: "Close to the food bank, with room to give more.", weights: { givingHabit: 30, timing: 25, connection: 45, pastGiving: 25, capacity: 75 } },
+];
+
+const sameWeights = (a: CategoryWeights, b: CategoryWeights) => WEIGHT_SLIDERS.every(({ key }) => a[key] === b[key]);
+
+function PriorityChoice({ weights, onPick }: { weights: CategoryWeights; onPick: (weights: CategoryWeights) => void }) {
+  const current = PRIORITIES.find((choice) => sameWeights(choice.weights, weights));
+  return (
+    <div className="grid gap-2">
+      <div role="radiogroup" aria-label="What matters most" className="grid grid-cols-2 gap-2">
+        {PRIORITIES.map((choice) => {
+          const selected = choice.id === current?.id;
+          return (
+            <button
+              key={choice.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onPick({ ...choice.weights })}
+              className={`relative grid content-start gap-1 rounded-xl border p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-900/60 ${
+                selected ? "border-sky-600 bg-sky-50 ring-1 ring-sky-600" : "border-border bg-card hover:bg-muted"
+              }`}
+            >
+              {selected && (
+                <span aria-hidden className="absolute top-2.5 right-2.5 flex size-4 items-center justify-center rounded-full bg-sky-600 text-white">
+                  <Check className="size-3" strokeWidth={3} />
+                </span>
+              )}
+              <span className="pr-5 text-[13px] leading-5 font-semibold">{choice.label}</span>
+              <span className="text-xs leading-4 text-muted-foreground">{choice.description}</span>
+            </button>
+          );
+        })}
+      </div>
+      {!current && <p className="text-xs leading-4 text-muted-foreground">Custom: you changed the numbers under Advanced. Pick one above to start again.</p>}
+    </div>
+  );
+}
 
 const weight = (value: number) => value.toFixed(2);
 const percent = (value: number) => `up to +${Math.round(value * 100)}%`;
@@ -60,8 +108,45 @@ function SliderRow({
   );
 }
 
-function SectionTitle({ children }: { children: string }) {
-  return <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{children}</h3>;
+/** A small "?" beside a heading. Hover or focus it to read what that part of the settings does. */
+function HelpTip({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
+  return (
+    <TooltipPrimitive.Root>
+      <TooltipPrimitive.Trigger
+        aria-label={`About ${title}`}
+        className="flex size-4 shrink-0 items-center justify-center rounded-full text-black outline-none transition-colors hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-black/60 data-popup-open:bg-black/10 dark:text-white dark:hover:bg-white/15 dark:data-popup-open:bg-white/15"
+      >
+        <span aria-hidden className="text-[13px] leading-none font-extrabold">?</span>
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="isolate z-50">
+          <TooltipPrimitive.Popup className="w-[320px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+            <div className="flex items-center gap-2.5 border-b border-border bg-muted/60 px-4 py-2.5">
+              <span aria-hidden className="flex size-6 items-center justify-center rounded-md bg-sky-100 text-sky-900">
+                <Icon className="size-3.5" />
+              </span>
+              <p className="text-[13px] font-semibold">{title}</p>
+            </div>
+            <div className="grid gap-2 px-4 py-3 text-xs leading-5 text-muted-foreground">{children}</div>
+          </TooltipPrimitive.Popup>
+        </TooltipPrimitive.Positioner>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
+  );
+}
+
+/** Strong text inside a help card, for the one line worth spotting first. */
+function Key({ children }: { children: ReactNode }) {
+  return <span className="font-medium text-foreground">{children}</span>;
+}
+
+function SectionTitle({ children, help }: { children: string; help?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{children}</h3>
+      {help}
+    </div>
+  );
 }
 
 export function SettingsSheet({
@@ -112,7 +197,19 @@ export function SettingsSheet({
 
         <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-5 py-5">
           <section className="grid gap-4">
-            <SectionTitle>This week</SectionTitle>
+            <SectionTitle
+              help={
+                <HelpTip icon={SlidersHorizontal} title="This week">
+                  <p>How long to wait after a real contact before a donor comes back on the list.</p>
+                  <p>
+                    <Key>Tip:</Key> click a slider, then use the arrow keys for an exact number. The board updates as you go, and your settings are saved
+                    in this browser.
+                  </p>
+                </HelpTip>
+              }
+            >
+              This week
+            </SectionTitle>
             <SliderRow
               label="Leave donors alone after a call, meeting or tour"
               hint="Anyone reached within this many days is left off the list. Thank-you cards do not count."
@@ -131,10 +228,20 @@ export function SettingsSheet({
           </section>
 
           <section className="grid gap-4">
-            <SectionTitle>Donated</SectionTitle>
+            <SectionTitle
+              help={
+                <HelpTip icon={Gift} title="Donated">
+                  <p>Big gifts go to the top of Donated so they get a thank-you call first.</p>
+                  <p>
+                    Those cards are tagged <Key>CEO: call to thank</Key>, largest gift first. The amount is what they gave since you first reached out.
+                  </p>
+                </HelpTip>
+              }
+            >
+              Donated
+            </SectionTitle>
             <SliderRow
               label="Gifts this size or more go to the top of Donated for a thank-you call"
-              hint="Those cards are tagged CEO: call to thank, largest gift first. The amount is what they gave since you first reached out."
               value={settings.bigGiftAmount ?? DEFAULT_SETTINGS.bigGiftAmount!}
               min={100}
               max={10000}
@@ -144,11 +251,54 @@ export function SettingsSheet({
             />
           </section>
 
+          {engineOn && (
+            <section className="grid gap-3">
+              <SectionTitle
+                help={
+                  <HelpTip icon={Target} title="What matters most?">
+                    <p>Pick what this week&apos;s list should favour. The board re-orders straight away.</p>
+                    <p>
+                      Each choice sets the five weights under Advanced for you. <Key>Balanced</Key> is the recommended start. Change a number under
+                      Advanced and this shows Custom.
+                    </p>
+                  </HelpTip>
+                }
+              >
+                What matters most?
+              </SectionTitle>
+              <PriorityChoice weights={weights} onPick={(next) => onChange({ weights: next })} />
+            </section>
+          )}
+
           <details className="group">
             <summary className="cursor-pointer text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">Advanced: how donors are ranked</summary>
           <section className="mt-4 grid gap-4">
             <div className="flex items-center justify-between gap-3">
-              <SectionTitle>The formula</SectionTitle>
+              <SectionTitle
+                help={
+                  <HelpTip icon={Scale} title="The formula">
+                    {engineOn ? (
+                      <>
+                        <p>
+                          <Key>Priority = Likelihood × Size ÷ 100.</Key>
+                        </p>
+                        <p>
+                          Likelihood is &quot;will they give?&quot; and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category
+                          counts inside its value.
+                        </p>
+                        <p>The starting numbers are placeholders until the food bank says which signals it trusts. Reset puts them back.</p>
+                      </>
+                    ) : (
+                      <>
+                        <p>The Python back end is not running, so this is the browser&apos;s own formula.</p>
+                        <p>Risk is how much a situation counts, from 0 to 1. Reset puts every number back.</p>
+                      </>
+                    )}
+                  </HelpTip>
+                }
+              >
+                The formula
+              </SectionTitle>
               <Button variant="ghost" size="sm" disabled={!formulaChanged} onClick={onResetFormula}>
                 <RotateCcw />
                 Reset
@@ -159,9 +309,6 @@ export function SettingsSheet({
                 <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
                   <span className="font-semibold">Priority</span> = Likelihood × Size ÷ 100
                 </p>
-                <p className="text-xs leading-4 text-muted-foreground">
-                  Likelihood is &quot;will they give?&quot; and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category counts inside its value. The starting numbers are placeholders until the food bank says which signals it trusts.
-                </p>
                 {WEIGHT_SLIDERS.map(({ key, group, label, hint }) => (
                   <SliderRow key={key} label={`${group}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
                 ))}
@@ -170,9 +317,7 @@ export function SettingsSheet({
               <>
                 <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
                   <span className="font-semibold">Priority</span> = size among similar donors × risk × (1 + capacity + connection)
-                </p>
-                <p className="text-xs leading-4 text-muted-foreground">The Python back end is not running, so this is the browser&apos;s own formula. Risk is how much a situation counts, from 0 to 1.</p>
-              </>
+                </p>              </>
             )}
 
             {!engineOn && RISK_SLIDERS.map(({ key, label }) => (
@@ -202,9 +347,20 @@ export function SettingsSheet({
           </details>
 
           <section className="grid gap-3">
-            <SectionTitle>Your labels</SectionTitle>
+            <SectionTitle
+              help={
+                <HelpTip icon={Tag} title="Your labels">
+                  <p>Open a donor and add one, such as &quot;Board contact&quot; or &quot;Call after 5pm&quot;. Labels are yours to make up.</p>
+                  <p>
+                    Deleting one here takes it off every donor. <Key>They never change the ranking.</Key>
+                  </p>
+                </HelpTip>
+              }
+            >
+              Your labels
+            </SectionTitle>
             {labels.length === 0 ? (
-              <p className="text-[13px] leading-5 text-muted-foreground">No labels yet. Open a donor and add one, such as &quot;Board contact&quot; or &quot;Call after 5pm&quot;.</p>
+              <p className="text-[13px] leading-5 text-muted-foreground">None yet.</p>
             ) : (
               <ul className="flex flex-wrap gap-1.5">
                 {labels.map((label) => (
@@ -217,26 +373,41 @@ export function SettingsSheet({
                 ))}
               </ul>
             )}
-            <p className="text-xs leading-4 text-muted-foreground">Labels are yours to make up. Deleting one here takes it off every donor. They never change the ranking.</p>
           </section>
 
           <section className="grid gap-3">
-            <SectionTitle>Steps on the board</SectionTitle>
-            <p className="text-[13px] leading-5">{settings.steps.join(" → ")}</p>
-            <p className="text-xs leading-4 text-muted-foreground">The tool moves cards along these steps as you log what happened. Donated fills in from a newer export; Thanked when you thank them.</p>
-          </section>
-
-          <section className="grid gap-3">
-            <SectionTitle>Today&apos;s date</SectionTitle>
+            <SectionTitle
+              help={
+                <HelpTip icon={CalendarDays} title="Today's date">
+                  <p>The tool counts from this date, not the computer&apos;s clock, so the same files always give the same list.</p>
+                  <p>It moves forward by itself when you drop a newer export.</p>
+                </HelpTip>
+              }
+            >
+              Today&apos;s date
+            </SectionTitle>
             <Input type="date" aria-label="As of date" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />
-            <p className="text-xs leading-4 text-muted-foreground">The tool counts from this date, not the computer&apos;s clock, so the same files always give the same list. It moves forward by itself when you drop a newer export.</p>
           </section>
 
           <section className="grid gap-3">
-            <SectionTitle>Activity log</SectionTitle>
+            <SectionTitle
+              help={
+                <HelpTip icon={ClipboardList} title="Activity log">
+                  <p>
+                    Cards move along the board&apos;s steps as you log what happened: <Key>{settings.steps.join(" → ")}</Key>. Donated fills in from a
+                    newer export; Thanked when you thank them.
+                  </p>
+                  <p>
+                    The log is kept on this laptop only: in this browser, and in the helper program&apos;s folder when it is running. Clearing it here
+                    clears both. Nothing is written to Raiser&apos;s Edge.
+                  </p>
+                </HelpTip>
+              }
+            >
+              Activity log
+            </SectionTitle>
             <p className="text-[13px] leading-5">
-              {activityCount === 0 ? "Nothing logged on this laptop yet." : `${activityCount} ${activityCount === 1 ? "activity" : "activities"} logged on this laptop.`}{" "}
-              <span className="text-muted-foreground">The log is kept on this laptop only: in this browser, and in the helper program&apos;s folder when it is running. Clearing it here clears both. Nothing is written to Raiser&apos;s Edge.</span>
+              {activityCount === 0 ? "Nothing logged on this laptop yet." : `${activityCount} ${activityCount === 1 ? "activity" : "activities"} logged on this laptop.`}
             </p>
             {confirmClear ? (
               <div className="flex items-center gap-2">
