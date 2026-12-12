@@ -1,7 +1,8 @@
 """The back end as a local web service, for the screen to call.
 
-It listens on this computer only (127.0.0.1). Nothing is stored: files are read in memory,
-the answer is returned, and that is all. The same app can later be put on a real server
+It listens on this computer only (127.0.0.1). Export files are read in memory and never saved. Two small files on
+this laptop carry over between loads: the activity log (what staff did) and last-load.json (IDs and dates from the
+previous export, so the board can re-sync; see data/resync.py). The same app can later be put on a real server
 behind a login without changing the code: run it with a different host.
 
 Start it from the backend folder:   .venv/Scripts/python run.py serve
@@ -16,7 +17,8 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from data import activity_log, claude_codes, exports
+from data import activity_log, claude_codes, exports, resync
+from data.next_week import make_next_week
 from data.files import DonorData, read_files, read_folder
 from logic.engine import ENGINE_VERSION, analyze
 
@@ -42,6 +44,19 @@ _loaded: dict = {"data": None, "lists": None}
 def _remember(data: DonorData, result: dict) -> dict:
     _loaded["data"], _loaded["lists"] = data, result["lists"]
     return result
+
+
+def _load(data: DonorData, settings: dict, model: bool) -> dict:
+    """Score the export, then re-sync the board with it. Gifts after the default as-of date move the lists too."""
+    settings = resync.effective_settings(settings, data)
+    result = analyze(data, settings, with_model=model)
+    resync.sync(data, result, steps=settings.get("steps"))
+    return _remember(data, result)
+
+
+def _sample_files() -> list[tuple[str, bytes]]:
+    return [(p.name, p.read_bytes()) for p in sorted(SAMPLE_DIR.iterdir())
+            if p.suffix.lower() in (".csv", ".xlsx", ".xlsm") and "ANSWER_KEY" not in p.name.upper()]
 
 
 def _need_loaded() -> tuple[DonorData, dict]:
@@ -80,7 +95,7 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
         loaded.append((f.filename or "file", content))
     try:
         data = read_files(loaded)
-        return _remember(data, analyze(data, _settings(settings), with_model=model))
+        return _load(data, _settings(settings), model)
     except HTTPException:
         raise
     except Exception:
@@ -94,7 +109,17 @@ def sample(model: bool = True) -> dict:
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
     data = read_folder(SAMPLE_DIR)
-    return _remember(data, analyze(data, {}, with_model=model))
+    return _load(data, {}, model)
+
+
+@app.get("/sample/next-week")
+def sample_next_week(model: bool = True) -> dict:
+    """An invented "next week's export": the sample plus a few new gifts, so donors staff moved to Contacted or
+    Responded move to Donated by themselves. Load /sample first, move some cards, then call this."""
+    if not SAMPLE_DIR.is_dir():
+        raise HTTPException(status_code=404, detail="The sample files are not here.")
+    files, _plan = make_next_week(_sample_files(), activity_log.load())
+    return _load(read_files(files), {}, model)
 
 
 @app.get("/export/{kind}")
@@ -142,6 +167,33 @@ def add_activity(activity: dict = Body(...)) -> dict:
         return activity_log.add(activity)
     except activity_log.BadActivity as problem:
         raise HTTPException(status_code=400, detail=str(problem)) from None
+
+
+@app.post("/activities/{activity_id}/undo")
+def undo_activity(activity_id: str) -> dict:
+    """Cancels one move (for example a move to Donated made by re-sync). Returns the undo record."""
+    try:
+        return resync.undo(activity_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="There is no activity with that id.") from None
+    except ValueError as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
+
+
+@app.post("/review/dismiss")
+def dismiss_review(body: dict = Body(...)) -> dict:
+    """Send { key } from changes.needsReview once a person has looked at it."""
+    key = body.get("key")
+    if not isinstance(key, str) or not resync.dismiss_review(key):
+        raise HTTPException(status_code=404, detail="There is no open review item with that key.")
+    return {"dismissed": key}
+
+
+@app.post("/reset-sync")
+def reset_sync() -> dict:
+    """Forgets the previous export, so the next load is a fresh baseline. The activity log is kept."""
+    resync.reset()
+    return {"reset": True}
 
 
 @app.delete("/activities")

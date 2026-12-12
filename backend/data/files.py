@@ -199,6 +199,8 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
                         "has_phone": yes_no(get(row, "has_phone")),
                         # Blank or unreadable = do not solicit, so nobody is asked by mistake.
                         "do_not_solicit": yes_no(get(row, "do_not_solicit")) is not False,
+                        # Re-sync tells a blank cell apart from an explicit "yes" when it reports a change.
+                        "do_not_solicit_blank": yes_no(get(row, "do_not_solicit")) is None,
                         "assigned_to": get(row, "assigned_to") or None,
                         "monthly_status": "Active" if status == "active" else "Ended by donor" if status.startswith("ended")
                         else "Card failed" if "fail" in status else None,
@@ -253,12 +255,24 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
         first = by_id.get(d["constituent_id"])
         if first:
             duplicates += 1
+            said_yes = any(x["do_not_solicit"] and not x["do_not_solicit_blank"] for x in (first, d))
             first["do_not_solicit"] = first["do_not_solicit"] or d["do_not_solicit"]
+            first["do_not_solicit_blank"] = first["do_not_solicit"] and not said_yes
         else:
             by_id[d["constituent_id"]] = d
     if duplicates:
         data.warnings.append(f"{duplicates} donor(s) were listed more than once. One row was kept for each.")
     data.donors = list(by_id.values())
+
+    seen_gifts: set[str] = set()
+    unique_gifts = []
+    for g in gifts:
+        if g["gift_id"] not in seen_gifts:
+            seen_gifts.add(g["gift_id"])
+            unique_gifts.append(g)
+    if len(unique_gifts) < len(gifts):
+        data.warnings.append(f"{len(gifts) - len(unique_gifts)} gift row(s) repeated a gift ID. Each gift was counted once.")
+    gifts = unique_gifts
 
     known = (lambda cid: cid in by_id) if by_id else (lambda cid: True)
     data.gifts = [g for g in gifts if known(g["constituent_id"])]

@@ -140,6 +140,8 @@ export interface Settings {
   steps: string[];
   /** The two-value formula's category weights (Python back end). Each is a slider. */
   weights?: CategoryWeights;
+  /** Python back end: asOf moves forward to the export's latest gift date unless this is true. */
+  asOfLocked?: boolean;
 }
 
 export type CategoryKey = "givingHabit" | "timing" | "connection" | "pastGiving" | "capacity";
@@ -201,6 +203,10 @@ export interface SuggestedAsk {
 
 /** One card in the To contact column. */
 export interface RankedDonor {
+  /** Python back end, after re-sync: the board column, folded from the activity log. */
+  stage?: string;
+  /** Python back end: dollars given after the contact that started this round of asking. */
+  givenSinceContact?: number;
   constituent_id: string;
   display_name: string;
   constituent_type: ConstituentType;
@@ -300,6 +306,70 @@ export interface EngineResult {
   files: FileReport[];
   warnings: string[];
   latestGiftDate: IsoDate | null;
+  /** What changed since the last export was loaded. Show `sentences`, and a Review count from `needsReview`. */
+  changes?: ChangesSinceLastLoad;
+  /** The pipeline columns the sync used. */
+  steps?: string[];
+  /** Cards on the board that are on no list: Donated, held, or no longer ranked. */
+  offList?: BoardCard[];
+}
+
+// ---------------------------------------------------------------- re-sync on each new export
+
+/** Why a card is held off the board. Its stage and history are kept. */
+export type Hold = "do_not_solicit" | "missing";
+
+export interface BoardCard {
+  constituent_id: string;
+  /** Empty when the donor is no longer in the export: names are never kept between loads. */
+  display_name: string;
+  stage: string;
+  givenSinceContact: number;
+  hold: Hold | null;
+}
+
+export interface MovedToDonated {
+  constituent_id: string;
+  gift_id: string;
+  gift_date: IsoDate;
+  amount: number;
+  /** Undo it with engineUndoActivity(activity_id). */
+  activity_id: string;
+}
+
+export type DroppedOffReason = "gave_on_own" | "do_not_solicit" | "missing" | "no_longer_ranked";
+
+export interface ReviewItem {
+  /** Send to engineDismissReview(key) once a person has looked. */
+  key: string;
+  constituent_id: string;
+  reason: "same_day_gift" | "event_or_other_gift" | "gift_gone" | "missing" | "do_not_solicit" | "do_not_solicit_blank" | "card_fixed";
+  detail: string;
+}
+
+export interface ChangesSinceLastLoad {
+  firstLoad: boolean;
+  sameAsLast: boolean;
+  /** The export is older than the last one: nothing was moved or saved. */
+  olderThanLast: boolean;
+  /** The donor, gift or contact file was missing: the board was not synced. */
+  partial: boolean;
+  previousLatestGiftDate: IsoDate | null;
+  latestGiftDate: IsoDate | null;
+  movedToDonated: MovedToDonated[];
+  donatedTotal: number;
+  newDonors: number;
+  newOnList: number;
+  droppedOff: { constituent_id: string; reason: DroppedOffReason }[];
+  crmContactsAdded: number;
+  newlyDoNotSolicit: number;
+  cardsFixed: number;
+  thanked: number;
+  futureDatedGifts: number;
+  /** Open until dismissed. */
+  needsReview: ReviewItem[];
+  /** Plain sentences for the screen. No names. */
+  sentences: string[];
 }
 
 /** One card on the Thank first list. Not scored; shown first. */
@@ -362,7 +432,15 @@ export interface Activity {
   channel: Channel | null;
   result: CallResult | null;
   notes: string;
+  /** Who wrote it. Missing = staff. "export" and "crm" are written by re-sync; "undo" cancels `undoes`. */
+  source?: ActivitySource;
+  gift_id?: string;
+  amount?: number;
+  crm_key?: string;
+  undoes?: string;
 }
+
+export type ActivitySource = "staff" | "export" | "crm" | "undo";
 
 /** A file ready to download. */
 export interface ExportFile {

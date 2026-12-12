@@ -128,6 +128,10 @@ RESULT_LABEL = {"no_answer": "No answer", "left_voicemail": "Left voicemail", "s
 def activities_file(activities: list[dict], donors: list[dict], as_of: str, fmt: str = "csv") -> dict:
     """Every logged activity, with names, for staff to upload to Raiser's Edge themselves. The tool never writes to Raiser's Edge."""
     names = {d["constituent_id"]: d["display_name"] for d in donors}
+    # Only what staff did. Re-sync's own records came from Raiser's Edge (or a gift in it): uploading them back would
+    # duplicate them there. An undone move and its undo cancel out.
+    undone = {a.get("undoes") for a in activities if a.get("source") == "undo"}
+    activities = [a for a in activities if (a.get("source") or "staff") == "staff" and a["id"] not in undone]
     header = ["constituent_id", "display_name", "action_date", "action_type", "action_result", "pipeline_step", "notes"]
     rows = [[a["constituent_id"], names.get(a["constituent_id"], ""), a["date"], CHANNEL_LABEL.get(a.get("channel") or "", "Moved step"),
              RESULT_LABEL.get(a.get("result") or "", ""), a["step"], a.get("notes", "")]

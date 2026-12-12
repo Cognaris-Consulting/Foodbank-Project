@@ -91,3 +91,30 @@ export async function engineLogActivity(activity: Omit<Activity, "id">): Promise
 export async function engineClearActivities(): Promise<number | null> {
   return (await json<{ cleared: number }>("/activities", { method: "DELETE" }))?.cleared ?? null;
 }
+
+// ------------------------------------------------------------ re-sync on each new export
+
+/** Cancels one move, e.g. a move to Donated that re-sync made. Returns the undo record, or null. */
+export async function engineUndoActivity(id: string): Promise<Activity | null> {
+  return json<Activity>(`/activities/${encodeURIComponent(id)}/undo`, { method: "POST" });
+}
+
+/** Closes one item in changes.needsReview once a person has looked at it. */
+export async function engineDismissReview(key: string): Promise<boolean> {
+  const done = await json<{ dismissed: string }>("/review/dismiss", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+  });
+  return done !== null;
+}
+
+/** The demo's "next week's export": the sample plus new gifts for the donors moved on the board. */
+export async function engineSampleNextWeek(): Promise<EngineResult | null> {
+  return call("/sample/next-week");
+}
+
+/** Forgets the previous export, so the next load is a fresh baseline. The activity log is kept. */
+export async function engineResetSync(): Promise<boolean> {
+  return (await json<{ reset: boolean }>("/reset-sync", { method: "POST" }))?.reset ?? false;
+}

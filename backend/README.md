@@ -31,6 +31,10 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `GET /activities` | nothing | `{ activities: [...] }`. With files loaded, each has `givenSinceContact`, which fills the Donated column |
 | `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes? }` | The saved activity, with its `id` |
 | `DELETE /activities` | nothing | `{ cleared: n }`, for a "Clear saved activity" button |
+| `POST /activities/{id}/undo` | nothing | The undo record. The card goes back to the column it had without that activity. `404` if the id is unknown, `400` if already undone |
+| `GET /sample/next-week` | optional `?model=false` | `EngineResult` for an invented "next week's export" (see Re-sync below) |
+| `POST /review/dismiss` | JSON `{ key }` from `changes.needsReview` | `{ dismissed: key }`, or `404` |
+| `POST /reset-sync` | nothing | `{ reset: true }`. Forgets the previous export; the next load is a fresh baseline. The activity log is kept |
 
 The exports answer `409` until files or the sample have been loaded.
 
@@ -42,11 +46,13 @@ The exports answer `409` until files or the sample have been loaded.
 - `modelReport`: how the prediction models did when tested against the same date last year. Show it on screen.
 - `files`, `warnings`, `latestGiftDate`: what was read, and plain sentences to show if something was wrong with a file.
 
+- `changes`, `steps`, `offList`: re-sync on each new export (below). Every `RankedDonor` also has `stage` and `givenSinceContact`.
+
 Errors come back as `{ "detail": "plain sentence" }` with status 400, 413 or 500. File contents are never echoed.
 
 From the screen, use the helpers already in `src/lib/data/engine.ts`: `engineIsRunning()`, `engineSample()`,
-`engineAnalyze(files, settings)`, `engineExportUrl(kind, format)`, `engineActivities()`, `engineLogActivity(activity)`
-and `engineClearActivities()`. Each returns `null` if the back end is not running.
+`engineAnalyze(files, settings)`, `engineExportUrl(kind, format)`, `engineActivities()`, `engineLogActivity(activity)`,
+`engineClearActivities()`, `engineUndoActivity(id)`, `engineDismissReview(key)`, `engineSampleNextWeek()` and `engineResetSync()`. Each returns `null` if the back end is not running.
 
 ### What the file for Claude holds
 
@@ -66,6 +72,43 @@ final rules for donor data in AI turn out stricter than today's.
 The activity log is one file on the laptop, `backend/activity-log.json`. It holds donor IDs and staff notes,
 so it is never committed. The same goes for `backend/claude-codes.json`, which is the key to the random codes.
 
+## Re-sync on each new export
+
+Staff may load a new export every day. Each export is a full snapshot: the lists are rebuilt from it. What carries
+over is what staff did in the tool (the activity log) and `backend/last-load.json`, a small record of the previous
+export: donor IDs, gift IDs, the do-not-solicit, card-failed, this-week and thank-first IDs, dates, counts and open
+review items. Never names, contact details, scores or the files themselves. Both files are git-ignored.
+
+On each load (`/analyze`, `/sample`, `/sample/next-week`), `data/resync.py`:
+
+1. **Guards.** A load without the donor, gift or contact file is read-only (lists show, nothing is written). The same
+   export again (same parsed content, even renamed or re-saved) changes nothing. An export whose latest gift is
+   older than the last one warns and changes nothing. The very first load only saves a baseline. Gifts dated more
+   than a month ahead are left out of the sync and counted in a warning.
+2. **Gift after contact.** A donor in any column between To contact and Donated moves to Donated when the export has a
+   new gift (an ID not in the previous export, not already used) dated after the contact that started this round of
+   asking. Only one-time gifts, grants and sponsorships move a card; an event ticket or unknown kind goes to review;
+   recurring monthly charges and in-kind gifts never move anyone. A gift on the same day as the contact goes to
+   review. The record has `source: "export"`, the gift ID and amount, and can be undone.
+3. **Contact made in Raiser's Edge.** A phone call, meeting or warehouse tour newer than the last export moves a donor
+   from To contact to Contacted (`source: "crm"`), unless staff logged an activity for that donor within 3 days.
+   Never for a donor already further along.
+4. **Holds.** A donor on the board who is no longer in the export is held as `missing` (history kept); a donor now
+   marked do not solicit is held. Holds are recomputed on every load. A blank do-not-solicit cell is reviewed, not
+   counted as "now marked".
+5. **Summary.** `changes.sentences`, for example "3 donors you contacted gave $1,750 since the last file and moved to
+   Donated." Also new donors, gave on their own, failed cards working again, thank-first gifts now thanked.
+   `needsReview` items stay until `POST /review/dismiss`, and each is raised once.
+
+The board stage is never stored: it is folded from the activity log in the order written, so an undo always wins.
+If no file sets `asOf`, or the screen sends the default, the lists are scored as of the export's latest gift date
+(send `asOfLocked: true` to keep an earlier date). The activities export for Raiser's Edge holds only what staff
+did: re-sync's own records and undone moves are left out.
+
+To try it: start the back end, load the sample, move a few cards to Contacted or Responded, then call
+`GET /sample/next-week` (or run `python run.py next-week` and load the files from `out/next-week`). The first three
+donors you moved get a new gift and move to Donated by themselves.
+
 ## Layout
 
 | Folder | What |
@@ -73,7 +116,9 @@ so it is never committed. The same goes for `backend/claude-codes.json`, which i
 | `data/files.py` | Reads CSV and Excel. Files are recognised by their columns. Only allow-listed columns are kept; ZIP codes are dropped. Macros are never run. Files named `ANSWER_KEY` are never opened. |
 | `data/exports.py` | The three export files. The file for Claude is built from a fixed column list and refuses to build if a donor name is found in it. |
 | `data/claude_codes.py` | The random codes for the de-identified file, kept in `backend/claude-codes.json` on the laptop so a donor has the same code every week. |
-| `data/activity_log.py` | The activity log, kept in one file on the laptop. |
+| `data/activity_log.py` | The activity log, kept in one file on the laptop. Append-only; `stage_by_donor` folds it into the board. |
+| `data/resync.py` | Re-sync on each new export (above), and `backend/last-load.json`. |
+| `data/next_week.py` | The invented "next week's export" for the demo and the tests. |
 | `logic/two_value.py` | **The two-value formula in `docs/plan.md`.** Likelihood (Giving habit, Timing, Connection) and Size (Past giving, Capacity), every item scored 0 to 100, blanks left out of the average. Priority = Likelihood x Size / 100. |
 | `logic/formula.py` | The three lists, who is left out, reasons, next step, chance of giving by Likelihood band, likely gift, suggested ask, tracking counts. |
 | `logic/models.py` | The prediction models (below). |
@@ -119,6 +164,8 @@ donor names), serve it over HTTPS, and change `allow_origins` in `api/app.py` to
 
 Tests run on the sample files: reading, the two-value formula (ranges, blanks, weights, priority),
 do-not-solicit, chance of giving, the models' sanity and repeatability, Excel, the answer keys, and the service's limits.
+`test_resync.py` covers re-sync with the next-week file. `conftest.py` points the activity log, `last-load.json` and
+the code key at a temporary folder for every test, so tests never touch the real files in `backend/`.
 
 ## What differs from the TypeScript in `src/lib/logic`
 
