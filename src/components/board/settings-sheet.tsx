@@ -10,7 +10,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Slider } from "@/components/ui/slider";
 
 const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
-  { key: "card_failed", label: "Monthly card failed" },
   { key: "lapsed_two_years", label: "Gave the last two years, not yet this year" },
   { key: "lapsed_one_year", label: "Gave last year only, not yet this year" },
   { key: "first_gift_this_season", label: "First gift this season" },
@@ -97,7 +96,7 @@ export function SettingsSheet({
   const weights = { ...DEFAULT_WEIGHTS, ...(settings.weights ?? {}) };
   const formulaChanged =
     WEIGHT_SLIDERS.some(({ key }) => weights[key] !== DEFAULT_WEIGHTS[key]) ||
-    RISK_SLIDERS.some(({ key }) => settings.risk[key] !== DEFAULT_SETTINGS.risk[key]) ||
+    (Object.keys(DEFAULT_SETTINGS.risk) as RiskSituation[]).some((key) => settings.risk[key] !== DEFAULT_SETTINGS.risk[key]) ||
     settings.capacityBoostCap !== DEFAULT_SETTINGS.capacityBoostCap ||
     settings.connectionBoostCap !== DEFAULT_SETTINGS.connectionBoostCap ||
     settings.listSize !== DEFAULT_SETTINGS.listSize ||
