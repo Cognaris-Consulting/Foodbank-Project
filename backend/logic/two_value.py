@@ -13,6 +13,8 @@ Every weight is a setting. The numbers here are starting guesses.
 
 from __future__ import annotations
 
+import math
+
 from .formula import (
     GOOD_OUTCOMES,
     MONTHLY_STILL_ARRIVING_DAYS,
@@ -53,7 +55,7 @@ def _weighted(categories: dict[str, dict], weights: dict, keys: list[str]) -> in
     data can neither lift a donor nor sink them."""
     total = weight_sum = 0.0
     for key in keys:
-        score = categories[key]["score"]
+        score = categories[key].get("knownSignsScore", categories[key]["score"])
         weight = float(weights.get(key, DEFAULT_WEIGHTS[key])) * categories[key].get("coverage", 1.0)
         if score is not None and weight > 0:
             total += score * weight
@@ -69,6 +71,24 @@ def months_until(usual_month: int, as_of: str) -> int:
 def top_and_bottom_five(percentile: int) -> int:
     """Top 5% of similar donors = 100, bottom 5% = 0, even steps between."""
     return js_round(max(0.0, min(100.0, (percentile - 5) / 90 * 100)))
+
+
+TOP_TENTH_FROM = 90   # percentile where the top tenth starts
+TOP_TENTH_SCORE = 80  # the score at that point; the last 20 points are for how far above it the dollars go
+
+
+def amount_score(percentile: int, amount: float | None = None, top_tenth_mark: float | None = None, largest: float | None = None) -> int:
+    """Where a dollar figure sits among similar donors, 0 to 100.
+
+    Up to the top tenth it is the donor's place in the group: bottom 5% = 0, the start of the top tenth = 80.
+    Inside the top tenth, place alone cannot tell a $1,200 donor from a $36,000 one (both are "ahead of
+    everyone"), so the last 20 points go by dollars: how far the amount is between the top-tenth mark and the
+    largest in the group, on a ratio scale, so one very large donor does not flatten everyone else."""
+    if percentile < TOP_TENTH_FROM or not amount or not top_tenth_mark or not largest or largest <= top_tenth_mark or amount <= top_tenth_mark:
+        base = (min(percentile, TOP_TENTH_FROM) - 5) / (TOP_TENTH_FROM - 5) * TOP_TENTH_SCORE
+        return js_round(max(0.0, min(float(TOP_TENTH_SCORE), base)))
+    share = math.log(amount / top_tenth_mark) / math.log(largest / top_tenth_mark)
+    return js_round(TOP_TENTH_SCORE + (100 - TOP_TENTH_SCORE) * max(0.0, min(1.0, share)))
 
 
 def situation_of(d: dict, s: dict, as_of: str) -> str | None:
@@ -162,12 +182,18 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
 
 
 def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str, int | None]) -> dict[str, dict]:
-    """percentile_of: this donor's percentile (0-100) among similar donors for typical, largest and yearly, or None."""
+    """percentile_of: for typical, largest and yearly, this donor's place among similar donors: either the
+    percentile (0-100) alone, or (percentile, amount, top-tenth mark, largest in the group), or None."""
     past = []
     for key, label in (("typical", "Typical gift"), ("largest", "Largest gift"), ("yearly", "Yearly total")):
-        pct = percentile_of.get(key)
-        if pct is not None:
-            past.append(_item(label, top_and_bottom_five(pct), f"Ahead of {pct}% of similar donors"))
+        place = percentile_of.get(key)
+        if place is None:
+            continue
+        pct, amount, mark, largest = place if isinstance(place, tuple) else (place, None, None, None)
+        note = f"Ahead of {pct}% of similar donors"
+        if amount and mark and pct >= TOP_TENTH_FROM and amount > mark:
+            note += f": ${amount:,.0f}, where the top tenth starts at ${mark:,.0f}"
+        past.append(_item(label, amount_score(pct, amount, mark, largest), note))
 
     capacity = []
     if s["lastCash"] is not None:
@@ -195,10 +221,16 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
     # So the category counts in proportion to how much of it is known.
     known = sum(1 for i in capacity if i["score"] is not None)
     possible = 5 if d["kind"] == "person" else max(known, 1)
+    coverage = round(min(1.0, known / possible), 2)
+    signs = _average(capacity)
+    # What is shown: the signs that are known pull the bar away from the middle only as far as they cover.
+    # One "yes" out of five possible signs reads 60, not 100. `knownSignsScore` keeps the plain average of
+    # the known signs, which is what Size is worked out from (weighted by `coverage`).
+    shown = signs if signs is None or coverage >= 1 else js_round(50 + (signs - 50) * coverage)
+    label = CATEGORY_LABELS["capacity"] if coverage >= 1 or signs is None else f"{CATEGORY_LABELS['capacity']} ({known} of {possible} signs known)"
     return {
         "pastGiving": {"label": CATEGORY_LABELS["pastGiving"], "score": _average(past), "items": past},
-        "capacity": {"label": CATEGORY_LABELS["capacity"], "score": _average(capacity), "items": capacity,
-                     "coverage": round(min(1.0, known / possible), 2)},
+        "capacity": {"label": label, "score": shown, "knownSignsScore": signs, "items": capacity, "coverage": coverage},
     }
 
 

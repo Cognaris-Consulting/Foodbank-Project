@@ -65,6 +65,8 @@ The food bank wants to know two things about each donor: will they give, and how
 - **A blank means unknown.** It is left out of the average. It never counts as zero.
 - **Every weight and every score band is a setting** staff can change. The numbers below are starting guesses until the food bank says which signals they trust.
 - **"Similar donors"** means people are compared with people, and organizations with organizations.
+- **Past giving, top tenth by dollars.** Up to the top tenth, a past-giving item is the donor's place in the group: bottom 5% is 0 and the start of the top tenth is 80. Inside the top tenth the last 20 points go by dollars (on a ratio scale, up to the largest in the group), so a $36,000-a-year donor scores above a $1,200-a-year donor instead of both reading 100.
+- **Capacity with few signs known.** A person has five possible capacity signs. When only some are known, the Capacity bar is pulled toward the middle by that share (one "yes" of five reads 60, one "no" reads 40) and is labelled "1 of 5 signs known". Size is still worked out from the known signs, weighted by how much is known.
 - This replaces the earlier "size × risk × boosts" formula. The risk situations are now the Timing category.
 
 ### Value 1: Likelihood (will they give?)
@@ -89,9 +91,9 @@ The food bank wants to know two things about each donor: will they give, and how
 
 | Category | Item | From | 100 when | Low end |
 |---|---|---|---|---|
-| **Past giving** (weight 60%) | Typical gift (median one-time gift) | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
-| | Largest gift | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
-| | Yearly total | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
+| **Past giving** (weight 60%) | Typical gift (median one-time gift) | Gift ledger | The largest in the group (see below) | 0: bottom 5% |
+| | Largest gift | Gift ledger | The largest in the group (see below) | 0: bottom 5% |
+| | Yearly total | Gift ledger | The largest in the group (see below) | 0: bottom 5% |
 | **Capacity** (weight 40%) | Gave by stock, donor-advised fund or workplace giving | `payment_method` | Has done so | 0: never |
 | | Home value | Capacity file | `2m_plus` | 0: `under_200k` |
 | | Other properties owned | Capacity file | 3 or more | 0: just the home |

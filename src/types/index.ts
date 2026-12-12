@@ -168,8 +168,12 @@ export interface ScoredItem {
 
 export interface CategoryScore {
   label: string;
-  /** Average of the items that have data. null when none do. */
+  /** Average of the items that have data. null when none do. For Capacity with few signs known, pulled toward 50. */
   score: number | null;
+  /** Capacity only: the plain average of the known signs, which Size is worked out from. Python back end only. */
+  knownSignsScore?: number | null;
+  /** Capacity only: how much of the category is known, 0 to 1. Python back end only. */
+  coverage?: number;
   items: ScoredItem[];
 }
 
