@@ -7,6 +7,9 @@
 3. **`drag-in/`**: one Excel workbook per test, with donors, gifts and contacts on separate sheets and the rows in no order. Drop one on the board and it should sort everything itself. The clean and messy ones work today. The one that "breaks the board" has a gift dated 2062: the whole board moves to 2062, every chance drops to 0%, and it stays that way until the back end restarts. `Donor system export (old Excel format).xls` is the clean one saved in the old Excel format, which is what Raiser's Edge exports; `node scripts/make-old-excel-export.mjs` remakes it.
 4. **The single files below**: one problem each.
 
+**Assigned to:** "Maria T.", "Tom R.", "Priya S." and "Sam K." are invented staff for the demo video, spread across the 40 donors by a seeded rule (8 are left with nobody), the same for each donor ID in every file.
+To redo it: `backend/.venv/bin/python docs/flex-video/test-files/assign_staff.py`, then `node scripts/make-old-excel-export.mjs`. Only the assigned-to column changes.
+
 ## Correct and incorrect sets
 
 Each folder has `donors.csv`, `gifts.csv` and `contacts.csv`, ready to drop on the board together. `incorrect/LIST-OF-MISTAKES.csv` says what is wrong in each place and what should happen. Don't drop that file on the board.
