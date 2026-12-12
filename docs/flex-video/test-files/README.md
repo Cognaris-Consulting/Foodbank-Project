@@ -1,10 +1,14 @@
 # Test files
 
-**Every donor here is invented.** There are three kinds of test:
+**Every donor here is invented.** There are four kinds of test:
 
 1. **`correct/` and `incorrect/`**: the same 40 donors twice, once clean and once with 29 mistakes. Start here.
 2. **[`crm-export/`](crm-export/README.md)**: the same donors, laid out like an export from a donor system. **The tool cannot read these yet.**
-3. **The single files below**: one problem each.
+3. **`drag-in/`**: one Excel workbook per test, with donors, gifts and contacts on separate sheets and the rows in no order. Drop one on the board and it should sort everything itself. The clean and messy ones work today. The one that "breaks the board" has a gift dated 2062: the whole board moves to 2062, every chance drops to 0%, and it stays that way until the back end restarts. `Donor system export (old Excel format).xls` is the clean one saved in the old Excel format, which is what Raiser's Edge exports; `node scripts/make-old-excel-export.mjs` remakes it.
+4. **The single files below**: one problem each.
+
+**Assigned to:** "Maria T.", "Tom R.", "Priya S." and "Sam K." are invented staff for the demo video, spread across the 40 donors by a seeded rule (8 are left with nobody), the same for each donor ID in every file.
+To redo it: `backend/.venv/bin/python docs/flex-video/test-files/assign_staff.py`, then `node scripts/make-old-excel-export.mjs`. Only the assigned-to column changes.
 
 ## Correct and incorrect sets
 

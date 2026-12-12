@@ -129,7 +129,8 @@ test("on the sample, every row keeps its situation and its connection notes (dat
   const table = parseCsv(fileForClaude(lists, data).content);
   const at = (name: string) => table.header.indexOf(name);
   for (const row of table.rows) expect(row[at("situation")]).not.toBe("");
-  const listed = [...lists.thisWeek, ...lists.forDirector];
+  const directors = new Set(lists.forDirector.map((r) => r.constituent_id));
+  const listed = [...lists.all.filter((r) => !directors.has(r.constituent_id)), ...lists.forDirector, ...(lists.gaveThisYear ?? [])];
   const expected = listed.map((r) => r.factors.filter((f) => f.group !== "capacity")
     .map((f) => f.label.replace(/ on [A-Z][a-z]{2} \d{1,2}, \d{4}/, "")).join("; "));
   expect(table.rows.slice(lists.thankFirst.length).map((r) => r[at("connections")])).toEqual(expected);

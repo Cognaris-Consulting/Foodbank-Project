@@ -20,7 +20,7 @@ export function LoadFilesButton({ busy, onFiles }: { busy: boolean; onFiles: (fi
         type="button"
         disabled={busy}
         onClick={() => input.current?.click()}
-        title="Choose the donor, gift and contact files you exported from Raiser's Edge. They are read on this laptop; nothing is uploaded."
+        title="Choose the donor, gift and contact files you exported from Raiser's Edge: Excel (.xlsx or .xls) or CSV, or one workbook with a sheet for each. They are read on this laptop; nothing is uploaded."
         className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border whitespace-nowrap border-border bg-card px-3 text-[13px] font-medium text-foreground transition-colors outline-none hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-foreground/60 disabled:opacity-60"
       >
         {busy ? <Loader2 className="size-4 animate-spin" /> : <FileUp className="size-4" />}
@@ -101,7 +101,7 @@ export function DropZone({ busy, onFiles }: { busy: boolean; onFiles: (files: Fi
         {busy ? <Loader2 className="size-[18px] shrink-0 animate-spin text-muted-foreground" /> : <FileUp className={cn("size-[18px] shrink-0", over ? "text-leaf-ink" : "text-foreground/70")} />}
         <span className="min-w-0 flex-1 truncate text-sm">
           <span className="font-semibold">{busy ? "Reading the files" : over ? "Let go to load these files" : "Drop this week's export files here"}</span>
-          {!busy && !over && <span className="text-muted-foreground"> or click to choose them. Donors, gifts and the contact log, as Excel or CSV, all at once.</span>}
+          {!busy && !over && <span className="text-muted-foreground"> or click to choose them. Donors, gifts and the contact log, as Excel (.xlsx or .xls) or CSV, all at once.</span>}
         </span>
         <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground lg:flex">
           <LockKeyhole className="size-3.5" />

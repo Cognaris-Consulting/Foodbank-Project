@@ -65,6 +65,10 @@ The food bank wants to know two things about each donor: will they give, and how
 - **A blank means unknown.** It is left out of the average. It never counts as zero.
 - **Every weight and every score band is a setting** staff can change. The numbers below are starting guesses until the food bank says which signals they trust.
 - **"Similar donors"** means people are compared with people, and organizations with organizations.
+- **Past giving is scored in dollars.** Each past-giving item (typical gift, largest gift, given in a usual year) is a dollar figure on a ratio scale: $25 or less is 0, $50,000 or more is 100, and each doubling adds about 9 points ($100 = 18, $1,000 = 49, $10,000 = 79). Place among similar donors is shown in the note but does not set the score, because it reads the same for a $1,200-a-year donor and a $36,000-a-year one. Back-tested on the sample against the gifts that followed five past dates: this order found more dollars than place did in the top 100 on four of the five (level on the fifth) and in the top 50 on four of the five. In the top 20 it found more dollars on three of the five, with up to three fewer donors who gave. The sample is invented, so this shows the direction, not a promise.
+- **On screen the two values are called "Chance to give" and "Gift size"**, and the result "Score". The field names in the code stay `likelihood`, `size` and `priority`.
+- **Facts per donor.** Every listed donor carries about 20 plain facts (gifts on record, last gift, usual time between gifts, last contact and so on), worked out from the loaded files. Nothing new is collected, and no name, address, phone or email is in them.
+- **Capacity with few signs known.** A person has five possible capacity signs. When only some are known, the Capacity bar is pulled toward the middle by that share (one "yes" of five reads 60, one "no" reads 40) and is labelled "1 of 5 signs known". Size is still worked out from the known signs, weighted by how much is known.
 - This replaces the earlier "size × risk × boosts" formula. The risk situations are now the Timing category.
 
 ### Value 1: Likelihood (will they give?)
@@ -89,9 +93,9 @@ The food bank wants to know two things about each donor: will they give, and how
 
 | Category | Item | From | 100 when | Low end |
 |---|---|---|---|---|
-| **Past giving** (weight 60%) | Typical gift (median one-time gift) | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
-| | Largest gift | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
-| | Yearly total | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
+| **Past giving** (weight 60%) | Typical gift (median one-time gift) | Gift ledger | $50,000 or more (see below) | 0: $25 or less |
+| | Largest gift | Gift ledger | $50,000 or more (see below) | 0: $25 or less |
+| | Yearly total | Gift ledger | $50,000 or more (see below) | 0: $25 or less |
 | **Capacity** (weight 40%) | Gave by stock, donor-advised fund or workplace giving | `payment_method` | Has done so | 0: never |
 | | Home value | Capacity file | `2m_plus` | 0: `under_200k` |
 | | Other properties owned | Capacity file | 3 or more | 0: just the home |

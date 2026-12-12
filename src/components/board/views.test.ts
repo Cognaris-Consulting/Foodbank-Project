@@ -28,9 +28,9 @@ describe("one list on the board", () => {
     for (const id of ids) expect(isDirectors(donor.get(id)!)).toBe(false);
   });
 
-  test("the toolbar has no list switch and no label filter; Last contacted is its only menu", () => {
+  test("the toolbar has no list switch and no label filter; Last contacted and Assigned to are its only menus", () => {
     const menus = [...board.matchAll(/<FilterMenu[^>]*label="([^"]+)"/g)].map((m) => m[1]);
-    expect(menus).toEqual(["Last contacted"]);
+    expect(menus).toEqual(["Last contacted", "Assigned to"]);
     expect(board).not.toMatch(/setView|otherLists|For the Director|Gave this year/);
   });
 

@@ -36,10 +36,18 @@ export function claudeCodes(lists: CallLists): Map<string, string> {
   return codes;
 }
 
-const listRows = (lists: CallLists): { list: string; item: RankedDonor }[] => [
-  ...lists.thisWeek.map((item) => ({ list: "This week", item })),
-  ...lists.forDirector.map((item) => ({ list: "For the Director", item })),
-];
+/**
+ * Every donor on the board, not a short list: the whole To contact column in its order, then the Director's
+ * donors, then donors who gave this year. Ranks run 1, 2, 3... within each list, as on screen.
+ */
+const listRows = (lists: CallLists): { list: string; item: RankedDonor }[] => {
+  const directors = new Set(lists.forDirector.map((r) => r.constituent_id));
+  return [
+    ...lists.all.filter((r) => !directors.has(r.constituent_id)).map((item, i) => ({ list: "To contact", item: { ...item, rank: i + 1 } })),
+    ...lists.forDirector.map((item) => ({ list: "For the Director", item })),
+    ...(lists.gaveThisYear ?? []).map((item) => ({ list: "Gave this year", item })),
+  ];
+};
 
 /** This week's list, with names, for staff. Includes Thank first at the top. */
 export function thisWeekFile(lists: CallLists): ExportFile {

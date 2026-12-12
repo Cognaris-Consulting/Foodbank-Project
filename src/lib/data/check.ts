@@ -29,14 +29,39 @@ export interface FileCheck {
   summary: string;
   /** Plain sentences about gaps that do not stop the load. */
   cautions: string[];
+  /** The workbook's name when everything came from the sheets of one workbook, as a Raiser's Edge .xls export does. */
+  workbook: string | null;
 }
 
-const SPEC: { kind: FileCheckItem["kind"]; label: string; needed: FileCheckItem["needed"]; missing: string }[] = [
-  { kind: "donors", label: "Donors", needed: "required", missing: "The donor file is missing. Without it there is nobody to list." },
-  { kind: "gifts", label: "Gifts", needed: "required", missing: "The gift file is missing. Without gifts nobody can be ranked." },
-  { kind: "contacts", label: "Contact log", needed: "recommended", missing: "The contact log is missing, so donors you reached recently cannot be left off the list. Add it if you have it." },
-  { kind: "capacity", label: "Capacity file", needed: "optional", missing: "" },
+/** missing(book): what to say when it is absent. book is the workbook's name when everything came from one workbook. */
+const SPEC: { kind: FileCheckItem["kind"]; label: string; needed: FileCheckItem["needed"]; missing: (book: string | null) => string }[] = [
+  {
+    kind: "donors",
+    label: "Donors",
+    needed: "required",
+    missing: (book) => `${book ? `"${book}" has no donor sheet.` : "The donor file is missing."} Without it there is nobody to list.`,
+  },
+  {
+    kind: "gifts",
+    label: "Gifts",
+    needed: "required",
+    missing: (book) => `${book ? `"${book}" has no gift sheet.` : "The gift file is missing."} Without gifts nobody can be ranked.`,
+  },
+  {
+    kind: "contacts",
+    label: "Contact log",
+    needed: "recommended",
+    missing: (book) =>
+      `${book ? `"${book}" has no contact log sheet` : "The contact log is missing"}, so donors you reached recently cannot be left off the list. Add it if you have it.`,
+  },
+  { kind: "capacity", label: "Capacity file", needed: "optional", missing: () => "" },
 ];
+
+/** "Export.xls (Gifts)" is the Gifts sheet of Export.xls: the name both readers give a sheet of a workbook. */
+export function sheetOf(fileName: string): { book: string; sheet: string } | null {
+  const m = /^(.+\.(?:xlsx|xlsm|xls)) \((.+)\)$/i.exec(fileName);
+  return m ? { book: m[1], sheet: m[2] } : null;
+}
 
 /** More than this share of rows unreadable means the file is probably the wrong export or a damaged one. */
 const TOO_MANY_SKIPPED = 0.05;
@@ -49,14 +74,18 @@ export function checkFiles(data: DonorData): FileCheck {
     capacity: data.capacity.length,
   };
   const cautions: string[] = [];
+  const books = new Set(data.files.map((f) => sheetOf(f.fileName)?.book ?? null));
+  const workbook = books.size === 1 ? ([...books][0] ?? null) : null;
   const items: FileCheckItem[] = SPEC.map((spec) => {
     const reports = data.files.filter((f) => f.kind === spec.kind);
     const skipped = reports.reduce((total, f) => total + f.skipped, 0);
     const total = reports.reduce((sum, f) => sum + f.rows, 0);
     const found = used[spec.kind] > 0;
-    let note = found ? "" : spec.missing;
+    let note = found ? "" : spec.missing(workbook);
     if (found && total > 0 && skipped / total > TOO_MANY_SKIPPED) {
-      note = `${skipped.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows in the ${spec.label.toLowerCase()} file could not be read. Check it is the right export.`;
+      const sheet = reports.length === 1 ? sheetOf(reports[0].fileName) : null;
+      const where = sheet ? `the ${sheet.sheet} sheet of "${sheet.book}"` : `the ${spec.label.toLowerCase()} file`;
+      note = `${skipped.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows in ${where} could not be read. Check it is the right export.`;
     }
     if (note && (found || spec.needed === "recommended")) cautions.push(note);
     return { kind: spec.kind, label: spec.label, needed: spec.needed, found, rows: used[spec.kind], skipped, fileName: reports[0]?.fileName ?? null, note };
@@ -79,5 +108,17 @@ export function checkFiles(data: DonorData): FileCheck {
   const summary = items
     .map((i) => (i.found ? `${i.label} ${i.rows.toLocaleString("en-US")}` : `${i.label} ${i.needed === "optional" ? "not loaded (optional)" : "MISSING"}`))
     .join(" · ");
-  return { ok: missingRequired.length === 0, items, missingRequired, summary, cautions };
+  return { ok: missingRequired.length === 0, items, missingRequired, summary, cautions, workbook };
+}
+
+/** The message when a required file is missing, so the board did not load. */
+export function notLoadedMessage(check: FileCheck): string {
+  const many = check.missingRequired.length > 1;
+  if (check.workbook) {
+    const sheets = check.missingRequired.map((label) => label.toLowerCase()).join(" or ");
+    const exports = check.missingRequired.map((label) => label.toLowerCase().replace(/s$/, "")).join(" and ");
+    return `Not loaded yet: "${check.workbook}" has no ${sheets} sheet. Drop the ${exports} export${many ? "s" : ""} as well and the board will load.`;
+  }
+  const what = check.missingRequired.map((label) => `the ${label.toLowerCase()} file`).join(" and ");
+  return `Not loaded yet: ${what} ${many ? "are" : "is"} missing. Drop ${many ? "them" : "it"} and the board will load.`;
 }

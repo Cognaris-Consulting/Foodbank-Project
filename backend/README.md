@@ -23,7 +23,7 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 |---|---|---|
 | `GET /health` | nothing | `{ ok: true, engine, version }`. Use it to check the back end is running. |
 | `GET /sample` | optional `?model=false` to skip the models | `EngineResult` for the invented sample files |
-| `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
+| `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB; the screen sends an old-format `.xls` workbook as one CSV per sheet, named `<file> (<sheet>)`, because this back end cannot open `.xls`), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
 
 | `POST /rank` | JSON of any `Settings` fields, for example `{"weights": {"timing": 60}}` | `EngineResult` for the files loaded last. **Use this when a slider moves:** it answers in under a second, because the models are kept and not retrained |
 | `GET /state` | nothing | What a refreshed page needs: `loaded`, `source`, the files as read (`data`), the latest `result`, `activities` and `labels`. The files are held in memory only, so a restart of the back end forgets them; the log and labels are on disk |

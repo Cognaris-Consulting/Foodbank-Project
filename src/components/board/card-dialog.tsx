@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
-import { ArrowRight, Check, Clock, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Clock, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, UserRound, Voicemail, X } from "lucide-react";
 import { motion } from "motion/react";
 import type { CallResult, Channel, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
@@ -9,8 +9,9 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry, type ScorePart } from "./pipeline";
+import { NOBODY, STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry, type ScorePart } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -194,6 +195,86 @@ function Reach({ icon: Icon, what, value, href, known }: { icon: ComponentType<{
   );
 }
 
+/** Who the donor is assigned to, and a small menu to change it: the names already in use, a typed name, or nobody.
+ *  Saved on this laptop only. When it differs from the export, "set here" says the CRM still needs updating. */
+function Assignee({ card, assignees, onAssign }: { card: BoardCard; assignees: string[]; onAssign: (constituentId: string, name: string | null, exportOwner: string | null) => void }) {
+  const [typing, setTyping] = useState(false);
+  const [name, setName] = useState("");
+  const names = card.owner && !assignees.includes(card.owner) ? [...assignees, card.owner].sort((a, b) => a.localeCompare(b)) : assignees;
+  const assign = (next: string | null) => onAssign(card.constituentId, next, card.exportOwner);
+  const pill = "inline-flex h-6 max-w-56 items-center gap-1 rounded-full border border-border bg-card px-2 text-xs font-medium text-foreground/80 transition-colors outline-none hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-foreground/60";
+
+  if (typing) {
+    return (
+      <form
+        className="flex items-center gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!name.trim()) return;
+          assign(name);
+          setName("");
+          setTyping(false);
+        }}
+      >
+        <input
+          autoFocus
+          value={name}
+          maxLength={40}
+          aria-label="Assign to"
+          placeholder="Name, such as Maria T."
+          onChange={(event) => setName(event.target.value)}
+          className="h-6 w-44 rounded-full border border-border bg-card px-2.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-foreground/60"
+        />
+        <Button type="submit" variant="outline" size="sm" className="h-6" disabled={!name.trim()}>
+          Assign
+        </Button>
+        <button type="button" aria-label="Cancel" onClick={() => setTyping(false)} className="flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground/60">
+          <X className="size-3.5" />
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <DropdownMenu>
+        <DropdownMenuTrigger aria-label={`Assigned to ${card.owner ?? "nobody"}. Change`} title="Who this donor is assigned to. Change it here; it is saved on this laptop only." className={pill}>
+          <UserRound className="size-3 shrink-0" />
+          <span className="truncate">{card.owner ?? "Assign to someone"}</span>
+          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuRadioGroup value={card.owner ?? NOBODY} onValueChange={(next) => assign(next === NOBODY ? null : String(next))}>
+            {names.map((n) => (
+              <DropdownMenuRadioItem key={n} value={n} closeOnClick>
+                <span className="min-w-0 flex-1 truncate">{n}</span>
+              </DropdownMenuRadioItem>
+            ))}
+            <DropdownMenuItem onClick={() => setTyping(true)}>Type a name…</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioItem value={NOBODY} closeOnClick>
+              Nobody
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          {card.ownerSetHere && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => assign(card.exportOwner)}>
+                <span className="min-w-0 flex-1 truncate">As in the export: {card.exportOwner ?? "nobody"}</span>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {card.ownerSetHere && (
+        <span className="rounded border border-dashed border-foreground/30 px-1 text-[10px] text-muted-foreground" title={`Set in this tool. The export says ${card.exportOwner ?? "nobody"}: update the CRM to match.`}>
+          set here
+        </span>
+      )}
+    </span>
+  );
+}
+
 function HistoryRow({ entry, asOf, last }: { entry: HistoryEntry; asOf: string; last: boolean }) {
   return (
     <li className="relative grid grid-cols-[0.75rem_4rem_1fr] gap-x-3 pb-3 text-[13px] leading-5 last:pb-0">
@@ -216,6 +297,8 @@ function CardDialogBody({
   asOf,
   allLabels,
   onToggleLabel,
+  assignees,
+  onAssign,
   onLog,
   onMove,
   onClose,
@@ -228,6 +311,8 @@ function CardDialogBody({
   asOf: string;
   allLabels: string[];
   onToggleLabel: (constituentId: string, label: string) => void;
+  assignees: string[];
+  onAssign: (constituentId: string, name: string | null, exportOwner: string | null) => void;
   onLog: (card: BoardCard, choice: LogChoice) => void;
   onMove: (card: BoardCard, step: string) => void;
   onClose: () => void;
@@ -258,16 +343,12 @@ function CardDialogBody({
           </motion.div>
           <div className="min-w-0 flex-1">
             <DialogTitle className="truncate text-xl leading-7 font-semibold tracking-[-0.015em]">{card.name}</DialogTitle>
-            <DialogDescription className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+            <DialogDescription render={<div />} className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
               <span className="font-mono text-xs">{card.constituentId}</span>
               <span aria-hidden>·</span>
               <span>{card.type}</span>
-              {card.owner && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{card.owner}</span>
-                </>
-              )}
+              <span aria-hidden>·</span>
+              <Assignee card={card} assignees={assignees} onAssign={onAssign} />
             </DialogDescription>
           </div>
         </div>
@@ -346,7 +427,7 @@ function CardDialogBody({
                   How this donor was ranked
                   {ranked.likelihood !== undefined && ranked.size !== undefined && (
                     <span className="ml-2 font-normal text-muted-foreground">
-                      Likely to give: {ranked.likelihood} of 100 · Size of gift: {ranked.size} of 100
+                      Chance to give: {ranked.likelihood} of 100 · Gift size: {ranked.size} of 100
                     </span>
                   )}
                 </summary>
@@ -375,6 +456,22 @@ function CardDialogBody({
                   </div>
                 ))}
               </div>
+              </details>
+            )}
+            {ranked.facts && ranked.facts.length > 0 && (
+              <details className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]" open>
+                <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
+                  More about this donor
+                  <span className="ml-2 font-normal text-muted-foreground">{ranked.facts.length} facts from the files you loaded</span>
+                </summary>
+                <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                  {ranked.facts.map((fact) => (
+                    <div key={fact.label} className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1 text-xs">
+                      <dt className="shrink-0 text-muted-foreground">{fact.label}</dt>
+                      <dd className="min-w-0 text-right font-medium text-foreground/90">{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
               </details>
             )}
             {factors.length > 0 && (
@@ -534,6 +631,8 @@ export function CardDialog({
   asOf,
   allLabels,
   onToggleLabel,
+  assignees,
+  onAssign,
   onLog,
   onMove,
   onClose,
@@ -543,6 +642,8 @@ export function CardDialog({
   asOf: string;
   allLabels: string[];
   onToggleLabel: (constituentId: string, label: string) => void;
+  assignees: string[];
+  onAssign: (constituentId: string, name: string | null, exportOwner: string | null) => void;
   onLog: (card: BoardCard, choice: LogChoice) => void;
   onMove: (card: BoardCard, step: string) => void;
   onClose: () => void;
@@ -556,7 +657,7 @@ export function CardDialog({
   return (
     <Dialog open={card !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" initialFocus={scroller} style={{ "--ac": shown ? stepColor(shown.step) : "#3b6fe0" } as CSSProperties}>
-        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} />}
+        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} assignees={assignees} onAssign={onAssign} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} />}
       </DialogContent>
     </Dialog>
   );

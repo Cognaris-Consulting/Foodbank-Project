@@ -168,8 +168,12 @@ export interface ScoredItem {
 
 export interface CategoryScore {
   label: string;
-  /** Average of the items that have data. null when none do. */
+  /** Average of the items that have data. null when none do. For Capacity with few signs known, pulled toward 50. */
   score: number | null;
+  /** Capacity only: the plain average of the known signs, which Size is worked out from. Python back end only. */
+  knownSignsScore?: number | null;
+  /** Capacity only: how much of the category is known, 0 to 1. Python back end only. */
+  coverage?: number;
   items: ScoredItem[];
 }
 
@@ -218,7 +222,7 @@ export interface RankedDonor {
   kind: DonorKind;
   /** 1 = first. Rank within the list it was built for. */
   rank: number;
-  /** The rank is by this. Python back end: Likelihood x Size / 100. Browser fallback: the earlier formula. */
+  /** The rank is by this. Python back end: Likelihood (chance to give) x Size (gift size, in dollars) / 100. Browser fallback: the earlier formula. */
   priority: number;
   /** Will they give? 0 to 100. Python back end only. */
   likelihood?: number;
@@ -226,6 +230,8 @@ export interface RankedDonor {
   size?: number;
   /** The five category scores behind Likelihood and Size, with every item. Python back end only. */
   categories?: Record<CategoryKey, CategoryScore>;
+  /** Plain facts about the donor, worked out from the loaded files: label and value. Python back end only. */
+  facts?: { label: string; value: string }[];
   /** Median of their past one-time gifts, rounded. null when they have none. Python back end only. */
   likelyGift?: number | null;
   /** Average given per fiscal year in the years they gave; monthly x 12 if higher. */

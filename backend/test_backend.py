@@ -49,7 +49,8 @@ def test_two_value_formula(data):
             known = [i["score"] for i in cat["items"] if i["score"] is not None]
             assert all(0 <= v <= 100 for v in known)
             # A category's score is the average of the items that have data; a blank is never a zero.
-            assert cat["score"] == (None if not known else pytest.approx(sum(known) / len(known), abs=0.51))
+            # (Capacity shows a bar pulled toward the middle when few signs are known; the plain average is kept beside it.)
+            assert cat.get("knownSignsScore", cat["score"]) == (None if not known else pytest.approx(sum(known) / len(known), abs=0.51))
     priorities = [r["priority"] for r in lists["all"]]
     assert priorities == sorted(priorities, reverse=True)
 
@@ -223,9 +224,9 @@ def test_file_for_claude_keeps_ids_and_real_values_but_never_names(data):
     rows = _rows(built)
     assert rows[0] == exports.CLAUDE_COLUMNS
     assert not ({"display_name", "zip", "has_email", "has_phone", "assigned_to"} & set(rows[0]))
-    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"]) + len(lists["gaveThisYear"])
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["all"]) + len(lists["gaveThisYear"])
     first = lists["thisWeek"][0]
-    row = next(r for r in rows if r[0] == first["constituent_id"] and r[1] == "This week")
+    row = next(r for r in rows if r[0] == first["constituent_id"] and r[1] == "To contact")
     col = {name: row[i] for i, name in enumerate(rows[0])}
     # The real values, not bands.
     assert float(col["priority"]) == first["priority"] and int(col["likelihood"]) == first["likelihood"]
@@ -269,9 +270,9 @@ def test_file_for_claude_refuses_to_build_with_a_name_in_it(data):
     from data import exports
 
     lists = build_call_lists(data)
-    first = lists["thisWeek"][0]
-    leaky = {**lists, "thisWeek": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
-             + lists["thisWeek"][1:]}
+    first = lists["all"][0]
+    leaky = {**lists, "all": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
+             + lists["all"][1:]}
     # A label that is not one of the tool's own sentences is dropped before the file is built, so the name never gets in.
     # (The last check that refuses a name is tested on its own in test_file_for_claude.py.)
     for detail in ("full", "deidentified"):
@@ -291,7 +292,7 @@ def test_staff_files_as_csv_and_excel(data):
     assert as_csv["hasNames"] and "CONTAINS-NAMES" in as_csv["fileName"]
     rows = list(csv.reader(io.StringIO(as_csv["content"].decode("utf-8"))))
     assert rows[0][-5:] == ["decision", "decided_by", "contacted_on", "outcome", "notes"]
-    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"]) + len(lists["gaveThisYear"])
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["all"]) + len(lists["gaveThisYear"])
     assert any(row[3] == lists["thisWeek"][0]["display_name"] for row in rows)
 
     sheet = load_workbook(io.BytesIO(exports.this_week_file(lists, "xlsx")["content"])).active
@@ -433,7 +434,7 @@ def test_six_months_rest_after_a_gift(data):
     # ...and fills once they have. With a shorter rest the same donors come back, best first, never by mistake.
     sooner = build_call_lists(data, {"restDaysAfterGift": 30})
     again = sooner["gaveThisYear"]
-    assert 0 < len(again) <= 20 and sooner["gaveThisYearCount"] >= len(again)
+    assert 0 < len(again) == sooner["gaveThisYearCount"]  # the whole list, not the first 20
     donors = {d["constituent_id"]: d for d in data.donors}
     listed = {r["constituent_id"] for r in sooner["all"]}
     for r in again:
@@ -592,3 +593,97 @@ def test_fixes_from_the_algorithm_audit():
     for r in rows.values():
         capacity = r["categories"]["capacity"]
         assert capacity["coverage"] <= 0.2 and abs(r["size"] - r["categories"]["pastGiving"]["score"]) <= 12
+
+
+def test_size_is_scored_in_dollars(data):
+    """Gift size is a dollar scale, so a very large giver scores above a large one; place among donors flattened that."""
+    from logic.two_value import amount_score
+
+    assert amount_score(None) == 0 and amount_score(25) == 0 and amount_score(50_000) == 100 and amount_score(900_000) == 100
+    assert [amount_score(v) for v in (100, 1_000, 10_000)] == [18, 49, 79]
+    assert amount_score(2_000) - amount_score(1_000) == pytest.approx(amount_score(20_000) - amount_score(10_000), abs=1)  # a doubling is a doubling
+
+    ranked = build_call_lists(data)["all"]
+    usual = lambda r: next(i["score"] for i in r["categories"]["pastGiving"]["items"] if i["label"] == "Given in a usual year")  # noqa: E731
+    by_dollars = sorted(ranked, key=lambda r: r["yearlyValue"])
+    assert all(usual(a) <= usual(b) + 1 for a, b in zip(by_dollars, by_dollars[1:]))  # more dollars never scores lower
+    biggest = by_dollars[-1]
+    assert usual(biggest) > 90 and all(usual(r) < usual(biggest) - 15 for r in ranked if r["yearlyValue"] < biggest["yearlyValue"] / 10)
+    # The default order is chance to give x gift size: the biggest giver on the list is near the top, not buried.
+    assert biggest["rank"] <= 25
+    for r in ranked:
+        assert 0 <= r["size"] <= 100 and r["priority"] == pytest.approx(r["likelihood"] * r["size"] / 100, abs=0.051)
+
+
+def test_every_listed_donor_carries_plain_facts(data):
+    """Facts come only from the loaded files, are plain text, and never include a name, address or contact detail."""
+    for r in build_call_lists(data)["all"]:
+        facts = r["facts"]
+        labels = [f["label"] for f in facts]
+        assert len(facts) >= 8 and len(labels) == len(set(labels))
+        assert {"Gifts on record", "Last gift", "Can be reached by"} <= set(labels)
+        for f in facts:
+            assert isinstance(f["value"], str) and f["value"]
+            assert "@" not in f["value"] and r["display_name"] not in f["value"]
+            assert (r.get("phone") or "no-phone") not in f["value"]
+
+
+def test_one_capacity_sign_does_not_show_a_full_bar(data):
+    """One yes-or-no sign out of five reads 60 or 40, never 100 or 0, and the label says how much is known."""
+    seen = 0
+    for r in build_call_lists(data)["all"]:
+        cap = r["categories"]["capacity"]
+        if cap["score"] is None or cap["coverage"] >= 1:
+            continue
+        seen += 1
+        assert "signs known" in cap["label"]
+        assert abs(cap["score"] - 50) <= 50 * cap["coverage"] + 0.5
+        if cap["coverage"] <= 0.2:
+            assert cap["score"] in (40, 60)
+    assert seen > 0
+
+
+# The old Excel format (.xls) is what Raiser's Edge exports. The back end cannot open it (openpyxl reads only
+# .xlsx and .xlsm), so the screen reads it in the browser and sends one CSV per sheet, named
+# "<file> (<sheet>)" (src/lib/data/engine.ts, filesForEngine). The payload below is exactly what the screen
+# sends for docs/flex-video/test-files/drag-in/Donor system export (old Excel format).xls; a browser test
+# (src/lib/data/old-excel.test.ts) checks it still matches.
+DRAG_IN = ROOT / "docs" / "flex-video" / "test-files" / "drag-in"
+OLD_EXCEL_PAYLOAD = Path(__file__).resolve().parent / "fixtures" / "old-excel-payload.json"
+
+
+def _ranked(result: dict) -> list[tuple]:
+    return [(r["constituent_id"], r["priority"], r["likelihood"], r["size"]) for r in result["lists"]["all"]]
+
+
+def test_old_excel_sent_as_sheets_ranks_like_the_xlsx():
+    client = TestClient(app)
+    payload = json.loads(OLD_EXCEL_PAYLOAD.read_text(encoding="utf-8"))
+    sheets = [("files", (f["name"], f["text"].encode("utf-8"), "text/csv")) for f in payload]
+    old = client.post("/analyze", files=sheets, data={"model": "false"})
+    assert old.status_code == 200
+    old = old.json()
+    name = "Donor system export (old Excel format).xls"
+    assert [f["fileName"] for f in old["files"]] == [f"{name} ({s})" for s in ("Constituents", "Gifts", "Actions")]
+    assert [f["kind"] for f in old["files"]] == ["donors", "gifts", "contacts"]
+    assert old["fileCheck"]["ok"] and old["fileCheck"]["missingRequired"] == []
+
+    xlsx = (DRAG_IN / "Donor system export.xlsx").read_bytes()
+    new = client.post("/analyze", files=[("files", ("Donor system export.xlsx", xlsx, "application/octet-stream"))], data={"model": "false"}).json()
+    assert old["fileCheck"]["summary"] == new["fileCheck"]["summary"]
+    assert old["latestGiftDate"] == new["latestGiftDate"]
+    assert len(_ranked(old)) > 0
+    assert _ranked(old) == _ranked(new)
+    assert [r["constituent_id"] for r in old["lists"]["thisWeek"]] == [r["constituent_id"] for r in new["lists"]["thisWeek"]]
+
+
+def test_a_file_that_is_not_a_spreadsheet_gets_a_plain_message():
+    client = TestClient(app)
+    for name, content in (("notes.pdf", b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n"), ("photo.jpg", bytes([0xFF, 0xD8, 0xFF, 0xE0, 0, 16]) + b"JFIF\0")):
+        response = client.post("/analyze", files=[("files", (name, content, "application/octet-stream"))], data={"model": "false"})
+        assert response.status_code == 200
+        body = response.json()
+        assert f'"{name}" was not recognised, so it was not used.' in body["warnings"]
+        assert body["fileCheck"]["ok"] is False and body["lists"]["all"] == []
+    broken = client.post("/analyze", files=[("files", ("broken.xlsx", b"not a workbook", "application/octet-stream"))], data={"model": "false"})
+    assert '"broken.xlsx" could not be opened. Save it as CSV or .xlsx and try again.' in broken.json()["warnings"]

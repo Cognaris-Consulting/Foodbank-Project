@@ -13,6 +13,8 @@ Every weight is a setting. The numbers here are starting guesses.
 
 from __future__ import annotations
 
+import math
+
 from .formula import (
     GOOD_OUTCOMES,
     MONTHLY_STILL_ARRIVING_DAYS,
@@ -30,7 +32,7 @@ from .formula import (
 NEW_DONOR_DAYS = 90
 DEFAULT_WEIGHTS = {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40}
 CATEGORY_LABELS = {"givingHabit": "Giving habit", "timing": "Timing", "connection": "Connection",
-                   "pastGiving": "Past giving", "capacity": "Capacity"}
+                   "pastGiving": "Past giving in dollars", "capacity": "Capacity"}
 STRONG_OUTCOMES = ("will give at year end", "asked for a tour")
 HOME_VALUE = {"under_200k": 0, "200k_400k": 20, "400k_700k": 40, "700k_1m": 60, "1m_2m": 80, "2m_plus": 100}
 YEARS_IN_HOME = {"under_3": 0, "3_9": 33, "10_19": 67, "20_plus": 100}
@@ -53,7 +55,7 @@ def _weighted(categories: dict[str, dict], weights: dict, keys: list[str]) -> in
     data can neither lift a donor nor sink them."""
     total = weight_sum = 0.0
     for key in keys:
-        score = categories[key]["score"]
+        score = categories[key].get("knownSignsScore", categories[key]["score"])
         weight = float(weights.get(key, DEFAULT_WEIGHTS[key])) * categories[key].get("coverage", 1.0)
         if score is not None and weight > 0:
             total += score * weight
@@ -69,6 +71,23 @@ def months_until(usual_month: int, as_of: str) -> int:
 def top_and_bottom_five(percentile: int) -> int:
     """Top 5% of similar donors = 100, bottom 5% = 0, even steps between."""
     return js_round(max(0.0, min(100.0, (percentile - 5) / 90 * 100)))
+
+
+# Gift size is scored in dollars, not by place among other donors. Place flattens the top: everyone in the
+# top few percent reads the same, whether they give $1,200 a year or $36,000. Dollars on a ratio scale do not:
+# each doubling of the amount adds the same number of points. Checked against last year's gifts on the sample,
+# this order found more dollars than place did at every list length tried, while keeping most of the likely givers.
+SIZE_FLOOR_DOLLARS = 25        # scores 0
+SIZE_CEILING_DOLLARS = 50_000  # scores 100
+
+
+def amount_score(amount: float | None) -> int:
+    """A dollar figure on a 0 to 100 scale: $25 or less = 0, $50,000 or more = 100, and each doubling in
+    between adds about 9 points ($100 = 18, $1,000 = 49, $10,000 = 79)."""
+    if not amount or amount <= SIZE_FLOOR_DOLLARS:
+        return 0
+    share = math.log(amount / SIZE_FLOOR_DOLLARS) / math.log(SIZE_CEILING_DOLLARS / SIZE_FLOOR_DOLLARS)
+    return js_round(100 * min(1.0, share))
 
 
 def situation_of(d: dict, s: dict, as_of: str) -> str | None:
@@ -162,12 +181,18 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
 
 
 def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str, int | None]) -> dict[str, dict]:
-    """percentile_of: this donor's percentile (0-100) among similar donors for typical, largest and yearly, or None."""
+    """percentile_of: for typical, largest and yearly, this donor's place among similar donors: either the
+    percentile (0-100) alone, or (percentile, amount, top-tenth mark, largest in the group), or None."""
     past = []
-    for key, label in (("typical", "Typical gift"), ("largest", "Largest gift"), ("yearly", "Yearly total")):
-        pct = percentile_of.get(key)
-        if pct is not None:
+    for key, label in (("typical", "Typical gift"), ("largest", "Largest gift"), ("yearly", "Given in a usual year")):
+        place = percentile_of.get(key)
+        if place is None:
+            continue
+        pct, amount = (place[0], place[1]) if isinstance(place, tuple) else (place, None)
+        if amount is None:  # no dollar figure passed: fall back to place among similar donors
             past.append(_item(label, top_and_bottom_five(pct), f"Ahead of {pct}% of similar donors"))
+        else:
+            past.append(_item(label, amount_score(amount), f"${amount:,.0f}. More than {pct}% of similar donors"))
 
     capacity = []
     if s["lastCash"] is not None:
@@ -195,10 +220,16 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
     # So the category counts in proportion to how much of it is known.
     known = sum(1 for i in capacity if i["score"] is not None)
     possible = 5 if d["kind"] == "person" else max(known, 1)
+    coverage = round(min(1.0, known / possible), 2)
+    signs = _average(capacity)
+    # What is shown: the signs that are known pull the bar away from the middle only as far as they cover.
+    # One "yes" out of five possible signs reads 60, not 100. `knownSignsScore` keeps the plain average of
+    # the known signs, which is what Size is worked out from (weighted by `coverage`).
+    shown = signs if signs is None or coverage >= 1 else js_round(50 + (signs - 50) * coverage)
+    label = CATEGORY_LABELS["capacity"] if coverage >= 1 or signs is None else f"{CATEGORY_LABELS['capacity']} ({known} of {possible} signs known)"
     return {
         "pastGiving": {"label": CATEGORY_LABELS["pastGiving"], "score": _average(past), "items": past},
-        "capacity": {"label": CATEGORY_LABELS["capacity"], "score": _average(capacity), "items": capacity,
-                     "coverage": round(min(1.0, known / possible), 2)},
+        "capacity": {"label": label, "score": shown, "knownSignsScore": signs, "items": capacity, "coverage": coverage},
     }
 
 

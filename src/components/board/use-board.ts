@@ -7,14 +7,15 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Activity, CallResult, Channel, DonorData, EngineResult, Settings } from "@/types";
-import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
+import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, notLoadedMessage, readDroppedFiles, type DonorLabels } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
   buildModel,
   CORE_STEPS,
   NO_FILTERS,
-  ownersOf,
+  NOBODY,
+  assigneesOf,
   STEP_DONATED,
   STEP_THANKED,
   isDonatedStep,
@@ -27,6 +28,10 @@ const ACTIVITY_KEY = "donors-to-call.activities.v1";
 const SETTINGS_KEY = "donors-to-call.settings.v1";
 const LABELS_KEY = "donors-to-call.labels.v1";
 const NO_LABELS: DonorLabels = { all: [], byDonor: {} };
+// Who each donor was assigned to in this tool, and the "Assigned to" choice. Kept in this browser only:
+// unlike the labels, assignments are not sent to the back end, so a staff member's name never reaches its files.
+const ASSIGNMENTS_KEY = "donors-to-call.assignments.v1";
+const ASSIGNEE_FILTER_KEY = "donors-to-call.assignee-filter.v1";
 
 export type BoardStatus = "loading" | "ready" | "empty" | "error";
 export type DataSource = "sample" | "files";
@@ -94,7 +99,19 @@ export function useBoard() {
     const saved = readStored<DonorLabels>(LABELS_KEY);
     return saved && Array.isArray(saved.all) && saved.byDonor ? saved : NO_LABELS;
   });
-  const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
+  const [assignments, setAssignments] = useState<Record<string, string | null>>(() => {
+    const saved = readStored<Record<string, string | null>>(ASSIGNMENTS_KEY);
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  });
+  const [filters, setFiltersState] = useState<BoardFilters>(() => {
+    const owner = readStored<string>(ASSIGNEE_FILTER_KEY);
+    return typeof owner === "string" && owner ? { ...NO_FILTERS, owner } : NO_FILTERS;
+  });
+  /** Sets the filters. The "Assigned to" choice is remembered in this browser, like the settings. */
+  const setFilters = useCallback((next: BoardFilters) => {
+    setFiltersState(next);
+    store(ASSIGNEE_FILTER_KEY, next.owner);
+  }, []);
   const loadCount = useRef(0);
   // The files loaded last, by what they are (donors, gifts, contacts, capacity), so a missing file can be
   // added on its own afterwards without dropping the others again.
@@ -272,6 +289,19 @@ export function useBoard() {
     [changeLabels],
   );
 
+  /** Assigns a donor to a person (or to nobody, with null), on this laptop only. `exportOwner` is the export's
+   *  value: choosing it again takes the tool's assignment back. Nothing is written to the export or the back end. */
+  const assignDonor = useCallback((constituentId: string, name: string | null, exportOwner: string | null) => {
+    const clean = name === null ? null : name.trim().replace(/\s+/g, " ").slice(0, 40) || null;
+    setAssignments((current) => {
+      const next = { ...current };
+      if (clean === (exportOwner || null)) delete next[constituentId];
+      else next[constituentId] = clean;
+      store(ASSIGNMENTS_KEY, next);
+      return next;
+    });
+  }, []);
+
   const resetFormula = useCallback(() => {
     setSettings((current) => {
       const next = { ...DEFAULT_SETTINGS, weights: { ...DEFAULT_WEIGHTS }, asOf: current.asOf, steps: current.steps };
@@ -307,9 +337,7 @@ export function useBoard() {
         // A missing donor or gift file stops the load: nobody works from half the picture.
         if (!check.ok) {
           remember(); // so the missing file can be added by itself
-          const what = check.missingRequired.map((label) => `the ${label.toLowerCase()} file`).join(" and ");
-          const many = check.missingRequired.length > 1;
-          return { ok: false, message: `Not loaded yet: ${what} ${many ? "are" : "is"} missing. Drop ${many ? "them" : "it"} and the board will load.`, warnings: [check.summary, ...next.warnings] };
+          return { ok: false, message: notLoadedMessage(check), warnings: [check.summary, ...next.warnings] };
         }
         keptFiles.current = new Map();
         remember();
@@ -357,12 +385,16 @@ export function useBoard() {
     // The back end's lists when it has answered; otherwise the browser's own formula.
     const lists = engine?.lists ?? buildCallLists(data, liveSettings);
     const everyone = engine?.everyone ?? buildCallLists(data, { ...liveSettings, quietDays: -1 }).all;
-    return buildModel({ data, lists, everyone, settings: liveSettings, activities, labels: labels.byDonor });
-  }, [data, liveSettings, activities, engine, labels]);
+    return buildModel({ data, lists, everyone, settings: liveSettings, activities, labels: labels.byDonor, assignments });
+  }, [data, liveSettings, activities, engine, labels, assignments]);
 
-  const columns = useMemo(() => (model ? buildColumns(model, filters) : []), [model, filters]);
-  const counts = useMemo(() => (model ? waitingCount(model) : { waiting: 0, reached: 0 }), [model]);
-  const owners = useMemo(() => (data ? ownersOf(data) : []), [data]);
+  const assignees = useMemo(() => (model ? assigneesOf(model) : { names: [], nobody: 0 }), [model]);
+  // The remembered choice shows once the board is built (so the first render matches the server's), and a
+  // choice nobody on this board has any more (other files were loaded) falls back to Everyone.
+  const owner = !model ? "all" : filters.owner === "all" || filters.owner === NOBODY || assignees.names.some((a) => a.name === filters.owner) ? filters.owner : "all";
+  const shownFilters = useMemo(() => (owner === filters.owner ? filters : { ...filters, owner }), [filters, owner]);
+  const columns = useMemo(() => (model ? buildColumns(model, shownFilters) : []), [model, shownFilters]);
+  const counts = useMemo(() => (model ? waitingCount(model, owner) : { waiting: 0, reached: 0 }), [model, owner]);
 
   const stepOf = useCallback(
     (constituentId: string) => model?.progress.get(constituentId)?.step ?? settings.steps[0],
@@ -437,10 +469,12 @@ export function useBoard() {
     tracking: engine?.tracking ?? null,
     lists: model?.source.lists ?? null,
     columns,
-    /** Donors still in the first column, before any filter. */
+    /** Donors still in the first column, for the person chosen in "Assigned to" (everyone by default). */
     waiting: counts.waiting,
-    owners,
-    filters,
+    /** The "Assigned to" choices, with counts. */
+    assignees,
+    assignDonor,
+    filters: shownFilters,
     setFilters,
     loadSampleData,
     loadFiles,
