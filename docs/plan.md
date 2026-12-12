@@ -1,5 +1,7 @@
 # Plan: Donors to call
 
+> **A working document from the build day, kept as a record.** It is behind the finished tool in places (for example, it describes a re-sync feature that was not merged, and an earlier ranking formula). The current description is the main `README.md`.
+
 This is the team's plan, copied from the whiteboard so every Claude session can read it.
 Whiteboard (the visual version): https://claude.ai/artifact/PXfez2Dor6dLPK5vfjQtMK
 
