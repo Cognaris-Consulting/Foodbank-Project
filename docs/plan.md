@@ -76,7 +76,7 @@ Rules for builders:
 
 ### The factors
 
-Seven factors feed the boosts. Four need nothing but the export, so they are real in today's demo.
+Seven factors feed the boosts. Three need nothing but the export, so they are real in today's demo.
 
 | # | Factor | Boost | Where it comes from | Today |
 |---|---|---|---|---|
