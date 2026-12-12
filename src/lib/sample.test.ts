@@ -107,9 +107,10 @@ describe("the three export files", () => {
     expect(table.rows.length).toBe(lists.thankFirst.length + lists.thisWeek.length + lists.forDirector.length);
     for (const row of table.rows) expect(row[0]).toMatch(/^Donor \d{3}$/);
   });
-  test("the file for Claude refuses to build if a name gets in", () => {
+  test("a name put into a connection note is dropped before the file for Claude is built", () => {
+    // The last check that refuses a name is tested on its own in src/lib/data/exports.test.ts.
     const leaky = { ...lists, thisWeek: lists.thisWeek.map((r, i) => (i === 0 ? { ...r, factors: [{ group: "connection" as const, label: r.display_name, boost: 0.1, invented: false }] } : r)) };
-    expect(() => fileForClaude(leaky, data)).toThrow(/not built/);
+    expect(fileForClaude(leaky, data).content.toLowerCase()).not.toContain(lists.thisWeek[0].display_name.toLowerCase());
   });
   test("the staff list has names and a row for every listed donor", () => {
     const file = thisWeekFile(lists);

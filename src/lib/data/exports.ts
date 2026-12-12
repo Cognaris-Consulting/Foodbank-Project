@@ -7,6 +7,7 @@
 // The first two are CSV files that open directly in Excel.
 
 import type { Activity, CallLists, DonorData, ExportFile, RankedDonor } from "@/types";
+import vocabularyFile from "../../../backend/data/claude_vocabulary.json";
 import { toCsv } from "./csv";
 
 const CSV = "text/csv;charset=utf-8";
@@ -81,11 +82,43 @@ export function activitiesFile(activities: Activity[], data: DonorData, asOf: st
   return { fileName: `activities-for-raisers-edge-${asOf}-CONTAINS-NAMES.csv`, mimeType: CSV, content: toCsv(header, rows), hasNames: true };
 }
 
+// ------------------------------------------------------------------------------------------- the file for Claude
+//
+// The rule: nothing a person typed can reach this file. Every cell goes through claudeCell(), which lets out only
+// a number, a code the tool made, or words from claude_vocabulary.json. That file is shared with the back end's
+// builder (backend/data/exports.py), so the two cannot drift. Input text is mapped to one of the tool's own
+// categories, or dropped; it is never copied. checkClaudeRows() then checks the built rows a second time.
+
+interface Vocabulary {
+  lists: string[];
+  donorKinds: string[];
+  nextSteps: string[];
+  situations: string[];
+  checkStatus: string[];
+  contactTypes: string[];
+  contactTypeMap: Record<string, string>;
+  bands: string[];
+  shapes: Record<"isoDate" | "donorId" | "donorCode", string>;
+  placeholders: Record<string, string>;
+  dateInText: string;
+  connectionTemplates: string[];
+  reasonTemplates: string[];
+}
+export const VOCAB = vocabularyFile as Vocabulary;
+
 /** The only columns that may go to Claude. Adding one here is a privacy decision, not a formatting one. */
 export const CLAUDE_COLUMNS = [
   "donor_code", "list", "rank", "donor_kind", "situation", "next_step", "priority", "yearly_value_band",
   "chance_of_giving_by_june_pct", "years_given_in_a_row", "connections", "check_status",
 ] as const;
+type ClaudeColumn = (typeof CLAUDE_COLUMNS)[number];
+type CellKind = "code" | "list" | "number" | "donorKind" | "situation" | "nextStep" | "band" | "connections" | "checkStatus" | "contactType";
+/** What each column may hold. */
+const KIND: Record<ClaudeColumn, CellKind> = {
+  donor_code: "code", list: "list", rank: "number", donor_kind: "donorKind", situation: "situation", next_step: "nextStep",
+  priority: "number", yearly_value_band: "band", chance_of_giving_by_june_pct: "number", years_given_in_a_row: "number",
+  connections: "connections", check_status: "checkStatus",
+};
 
 const SITUATION_LABEL = {
   card_failed: "Monthly card failed",
@@ -96,35 +129,131 @@ const SITUATION_LABEL = {
   lapsed_longer: "Gave before, but not in the last two fiscal years",
 } as const;
 
+const WORD = /[a-z]+(?:['-][a-z]+)*/g;
+const words = (text: string): string[] => text.toLowerCase().match(WORD) ?? [];
+const squash = (text: string): string => text.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+
+/** "Came to {count} events" -> a regex source: the words exactly, each {slot} only digits, dollars, dates or a month. */
+function template(text: string): string {
+  return text.split(/\{(\w+)\}/).map((part, i) => (i % 2 === 0 ? escapeRe(part) : `(?:${VOCAB.placeholders[part]})`)).join("");
+}
+const CONNECTION = new RegExp(`^(?:${VOCAB.connectionTemplates.map(template).join("|")})$`);
+const DATE_IN_TEXT = new RegExp(template(VOCAB.dateInText), "g");
+const SHAPE = {
+  isoDate: new RegExp(VOCAB.shapes.isoDate),
+  donorId: new RegExp(VOCAB.shapes.donorId),
+  donorCode: new RegExp(VOCAB.shapes.donorCode),
+};
+const FIXED: Partial<Record<CellKind, Set<string>>> = {
+  list: new Set(VOCAB.lists), donorKind: new Set(VOCAB.donorKinds), nextStep: new Set(VOCAB.nextSteps),
+  situation: new Set(VOCAB.situations), checkStatus: new Set(VOCAB.checkStatus), band: new Set(VOCAB.bands),
+};
+/** Every word the tool itself can write in a text cell. The last check refuses any other word. */
+export const VOCABULARY_WORDS = new Set<string>([
+  ...[...VOCAB.connectionTemplates, ...VOCAB.reasonTemplates].flatMap((t) => words(t.replace(/\{\w+\}/g, " "))),
+  ...[...VOCAB.lists, ...VOCAB.donorKinds, ...VOCAB.nextSteps, ...VOCAB.situations, ...VOCAB.checkStatus, ...VOCAB.contactTypes, ...VOCAB.bands]
+    .flatMap(words),
+  ...words(`${VOCAB.placeholders.date} ${VOCAB.placeholders.month}`),
+]);
+
 /**
- * The file for Claude. Built only from CLAUDE_COLUMNS: a code, the list, the score, banded amounts and
- * fixed phrases. No names, IDs, addresses, contact details, ZIP codes, exact amounts, dates or free text.
- * As a last check it refuses to build if any donor's name or ID appears in the result.
+ * The one gate every cell of the file for Claude passes through. Returns the value only if it is the tool's own:
+ * a number, a code, a word from the vocabulary, or connection notes that are the tool's own sentences (dates taken out,
+ * because this file carries no dates). Typed text is mapped to a category ("other") or dropped, never copied.
+ */
+export function claudeCell(kind: CellKind, value: unknown): string | number {
+  if (kind === "contactType") {
+    if (typeof value !== "string" || !value.trim()) return "";
+    return VOCAB.contactTypeMap[squash(value)] ?? "other";
+  }
+  if (kind === "connections") {
+    const labels = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+    return labels.map((label) => label.replace(DATE_IN_TEXT, "")).filter((label) => CONNECTION.test(label)).join("; ");
+  }
+  if (kind === "number") return typeof value === "number" && Number.isFinite(value) ? value : "";
+  if (typeof value !== "string" || value === "") return "";
+  if (kind === "code") return SHAPE.donorCode.test(value) ? value : "";
+  return FIXED[kind]?.has(value) ? value : "";
+}
+
+const EMAIL = /@/;
+const PHONE = new RegExp("(?<!\\d)(?:\\(?\\d{3}\\)?[\\s.\\-]?)?\\d{3}[\\s.\\-]\\d{4}(?!\\d)|(?<!\\d)\\d{10}(?!\\d)");
+const ZIP = new RegExp("(?<![\\d,.$])\\d{5}(?:-\\d{4})?(?![\\d,])");
+const STREET = new RegExp(
+  "\\b\\d{1,6}\\s+(?:[A-Za-z.']+\\s+){0,3}(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|ln|lane|ct|court|" +
+    "way|pkwy|parkway|hwy|highway|cir|circle|pl|place|trl|trail|box)\\b\\.?",
+  "i",
+);
+
+/** Text from the input files that is not the tool's own words: it must never show up in a text cell. */
+function inputStrings(data: DonorData): string[] {
+  const found = new Set<string>();
+  const add = (value: unknown): void => {
+    if (typeof value === "string") {
+      const text = squash(value);
+      for (const piece of [text, ...text.split(/[^a-z0-9@.'-]+/).filter(Boolean)]) {
+        if (piece.length >= 4 && !words(piece).every((w) => VOCABULARY_WORDS.has(w))) found.add(piece);
+      }
+    } else if (Array.isArray(value)) value.forEach(add);
+  };
+  for (const row of [...data.donors, ...data.gifts, ...data.contacts]) Object.values(row).forEach(add);
+  return [...found].sort((a, b) => b.length - a.length);
+}
+
+/** The last check, after every cell has passed claudeCell(). Throws, naming the column, never the value. */
+export function checkClaudeRows(header: readonly string[], rows: (string | number)[][], data: DonorData): void {
+  const refuse = (column: string, what: string): never => {
+    throw new Error(`The file for Claude was not built: the ${column} column held ${what}. Nothing was saved.`);
+  };
+  const typed = inputStrings(data);
+  // Whole words only, so a surname such as "Mont" does not trip on "month".
+  const typedRe = typed.length ? new RegExp(`(?<![a-z0-9])(?:${typed.map(escapeRe).join("|")})(?![a-z0-9])`) : null;
+  header.forEach((column, i) => {
+    const kind = KIND[column as ClaudeColumn];
+    if (!kind) refuse(column, "a column the tool does not allow");
+    const cells = rows.map((r) => String(r[i] ?? ""));
+    for (const cell of cells) {
+      if (EMAIL.test(cell)) refuse(column, "an email address");
+      if (PHONE.test(cell)) refuse(column, "a phone number");
+      if (kind === "number" || kind === "code") continue;
+      if (ZIP.test(cell)) refuse(column, "a ZIP code");
+      if (STREET.test(cell)) refuse(column, "a street address");
+      if (!words(cell).every((w) => VOCABULARY_WORDS.has(w))) refuse(column, "text the tool did not write");
+    }
+    if (kind !== "number" && kind !== "code" && typedRe && typedRe.test(cells.map(squash).join("\n"))) {
+      refuse(column, "text the tool did not write");
+    }
+  });
+  const content = rows.flatMap((r) => r.map((c) => squash(String(c)))).join("\n");
+  for (const d of data.donors) {
+    const name = squash(d.display_name ?? "");
+    if ((name.length >= 3 && content.includes(name)) || (d.constituent_id && content.includes(d.constituent_id.toLowerCase()))) {
+      throw new Error("The file for Claude was not built: a donor name or ID was found in it. Nothing was saved.");
+    }
+  }
+}
+
+/**
+ * The file for Claude. Built only from CLAUDE_COLUMNS: a code, the list, the score, banded amounts and the tool's
+ * own phrases. No names, IDs, addresses, contact details, ZIP codes, exact amounts, dates or anything a person typed.
+ * Every cell passes claudeCell(); as a last check, checkClaudeRows() refuses to build if anything else got in.
  */
 export function fileForClaude(lists: CallLists, data: DonorData): ExportFile {
   const codes = claudeCodes(lists);
-  const row = (list: string, r: RankedDonor) => [
-    codes.get(r.constituent_id) ?? "", list, r.rank, r.kind, SITUATION_LABEL[r.situation], r.nextStep, r.priority, amountBand(r.yearlyValue),
-    r.chance?.percent ?? "", r.yearsInARow,
-    // Connection and momentum notes are fixed phrases with counts. Capacity notes stay out: they describe a person's property.
-    r.factors.filter((f) => f.group !== "capacity").map((f) => f.label).join("; "),
-    r.checkStatus ? "check status" : "",
-  ];
-  const rows = [
+  // Capacity notes stay out: they describe a person's property.
+  const factors = (r: RankedDonor) => r.factors.filter((f) => f.group !== "capacity").map((f) => f.label);
+  const raw: unknown[][] = [
     ...lists.thankFirst.map((t, i) => [
-      codes.get(t.constituent_id) ?? "", "Thank first", i + 1, "", t.thankOnly ? "Thank only: do not ask for money" : "Gift not thanked yet",
-      t.nextStep, "", t.in_kind_pounds !== null ? "food drive" : amountBand(t.amount), "", "", "", "",
+      codes.get(t.constituent_id), "Thank first", i + 1, "", t.thankOnly ? "Thank only: do not ask for money" : "Gift not thanked yet",
+      t.nextStep, "", t.in_kind_pounds !== null ? "food drive" : amountBand(t.amount), "", "", [], "",
     ]),
-    ...listRows(lists).map(({ list, item }) => row(list, item)),
+    ...listRows(lists).map(({ list, item: r }) => [
+      codes.get(r.constituent_id), list, r.rank, r.kind, SITUATION_LABEL[r.situation], r.nextStep, r.priority, amountBand(r.yearlyValue),
+      r.chance?.percent ?? "", r.yearsInARow, factors(r), r.checkStatus ? "check status" : "",
+    ]),
   ];
-  const content = toCsv([...CLAUDE_COLUMNS], rows);
-
-  const lower = content.toLowerCase();
-  for (const d of data.donors) {
-    const name = d.display_name.trim().toLowerCase();
-    if ((name.length >= 3 && lower.includes(name)) || lower.includes(d.constituent_id.toLowerCase())) {
-      throw new Error("The file for Claude was not built: a donor name or ID was found in it.");
-    }
-  }
-  return { fileName: `for-claude-${lists.asOf}-no-names.csv`, mimeType: CSV, content, hasNames: false };
+  const rows = raw.map((row) => CLAUDE_COLUMNS.map((column, i) => claudeCell(KIND[column], row[i])));
+  checkClaudeRows(CLAUDE_COLUMNS, rows, data);
+  return { fileName: `for-claude-${lists.asOf}-no-names.csv`, mimeType: CSV, content: toCsv([...CLAUDE_COLUMNS], rows), hasNames: false };
 }

@@ -272,8 +272,10 @@ def test_file_for_claude_refuses_to_build_with_a_name_in_it(data):
     first = lists["thisWeek"][0]
     leaky = {**lists, "thisWeek": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
              + lists["thisWeek"][1:]}
-    with pytest.raises(exports.NamesInClaudeFile):
-        exports.file_for_claude(leaky, data.donors)
+    # A label that is not one of the tool's own sentences is dropped before the file is built, so the name never gets in.
+    # (The last check that refuses a name is tested on its own in test_file_for_claude.py.)
+    for detail in ("full", "deidentified"):
+        assert first["display_name"].lower().encode() not in exports.file_for_claude(leaky, data.donors, detail)["content"].lower()
 
 
 def test_staff_files_as_csv_and_excel(data):
