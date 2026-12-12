@@ -115,6 +115,24 @@ describe("Donated: big gifts at the top for a thank-you call", () => {
     const model = buildModel({ data, lists, everyone, settings: { ...DEFAULT_SETTINGS, bigGiftAmount: 0 }, activities: [] });
     for (const c of buildColumns(model, NO_FILTERS).find((col) => col.step === STEP_THANKED)!.cards) expect(c.bigGift).toBe(false);
   });
+
+  test("a gift of exactly the threshold is tagged; a dollar less is not", () => {
+    const top = donatedOf(0).cards[0];
+    expect(donatedOf(top.givenSinceContact).cards.find((c) => c.key === top.key)!.bigGift).toBe(true);
+    expect(donatedOf(top.givenSinceContact + 1).cards.find((c) => c.key === top.key)!.bigGift).toBe(false);
+  });
+
+  test("a tagged card marked thanked moves to Thanked and loses the tag", () => {
+    const top = donatedOf(0).cards[0];
+    expect(top.bigGift).toBe(true);
+    const thanked = { id: "t1", constituent_id: top.constituentId, date: DEFAULT_SETTINGS.asOf, step: STEP_THANKED, channel: "called" as const, result: "spoke" as const, notes: "" };
+    const model = buildModel({ data, lists, everyone, settings: { ...DEFAULT_SETTINGS, bigGiftAmount: 0 }, activities: [thanked] });
+    const columns = buildColumns(model, NO_FILTERS);
+    expect(columns.find((c) => c.step === STEP_DONATED)!.cards.some((c) => c.key === top.key)).toBe(false);
+    const card = columns.find((c) => c.step === STEP_THANKED)!.cards.find((c) => c.key === top.key);
+    expect(card).toBeDefined();
+    expect(card!.bigGift).toBe(false);
+  });
 });
 
 describe("a donor with two gifts waiting for a thank-you", () => {
