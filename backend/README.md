@@ -31,6 +31,7 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `GET /export/for-claude` | optional `?detail=deidentified` | The file for Claude: CSV, never names. By default it has the donor ID and the real values. With `detail=deidentified` it has a random code and bands. The header `X-Has-Names` says `no` |
 | `GET /activities` | nothing | `{ activities: [...] }`. With files loaded, each has `givenSinceContact`, which fills the Donated column |
 | `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes? }` | The saved activity, with its `id` |
+| `PUT /activities` | JSON list: the screen's whole log | `{ saved: n }`. The screen sends this after every change, so an Undo on screen is an undo here too |
 | `DELETE /activities` | nothing | `{ cleared: n }`, for a "Clear saved activity" button |
 
 `/rank` and the exports answer `409` until files or the sample have been loaded. Loading takes about ten seconds
@@ -40,9 +41,12 @@ with the models (show a loading state); send `model=false` to skip them and answ
 
 - `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
 - Send `settings` with `weights` to move the sliders, for example `{"weights": {"timing": 60, "capacity": 0}}`. Any weight left out keeps its default.
+- `everyone`: every donor with a reason to contact, with nobody left out for a recent contact. The board uses it for cards that have moved past the first column.
 - `tracking`: `TrackingCount[]`, for example "5 of 23 meetings were followed by a gift within 60 days".
 - `modelReport`: how the prediction models did when tested against the same date last year. Show it on screen.
 - `files`, `warnings`, `latestGiftDate`: what was read, and plain sentences to show if something was wrong with a file.
+
+Requests are handled one at a time, and loading the same files again reuses the trained models, so a page that asks twice is safe.
 
 Errors come back as `{ "detail": "plain sentence" }` with status 400, 413 or 500. File contents are never echoed.
 

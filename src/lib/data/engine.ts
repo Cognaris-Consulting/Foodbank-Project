@@ -96,6 +96,12 @@ export async function engineLogActivity(activity: Omit<Activity, "id">): Promise
   return json<Activity>("/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(activity) });
 }
 
+/** Sends the screen's whole log, so the back end's copy (and its export) always matches what is on screen. */
+export async function engineSaveActivities(activities: Activity[]): Promise<boolean> {
+  const saved = await json<{ saved: number }>("/activities", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(activities) });
+  return saved !== null;
+}
+
 /** For a "Clear saved activity" button. Export the activities first. */
 export async function engineClearActivities(): Promise<number | null> {
   return (await json<{ cleared: number }>("/activities", { method: "DELETE" }))?.cleared ?? null;

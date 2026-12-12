@@ -3,6 +3,9 @@
 
 import type { Settings } from "@/types";
 
+/** The two-value formula's starting weights (Python back end). Each is a slider. */
+export const DEFAULT_WEIGHTS = { givingHabit: 40, timing: 35, connection: 25, pastGiving: 60, capacity: 40 } as const;
+
 export const DEFAULT_SETTINGS: Settings = {
   asOf: "2026-12-11",
   risk: {

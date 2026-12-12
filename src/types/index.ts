@@ -295,6 +295,8 @@ export interface ModelReport {
 export interface EngineResult {
   engine: { name: string; version: string };
   lists: CallLists;
+  /** Every donor with a reason to contact, with nobody left out for a recent contact. For cards past the first column. */
+  everyone: RankedDonor[];
   tracking: TrackingCount[];
   modelReport: ModelReport;
   files: FileReport[];

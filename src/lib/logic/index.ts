@@ -4,7 +4,7 @@
 //   const lists = buildCallLists(data, { ...DEFAULT_SETTINGS, asOf: "2026-12-11" });
 
 export { buildCallLists, buildThankFirst, suggestedAsk } from "./lists";
-export { DEFAULT_SETTINGS, FACTOR_WEIGHTS } from "./settings";
+export { DEFAULT_SETTINGS, DEFAULT_WEIGHTS, FACTOR_WEIGHTS } from "./settings";
 export { trackingCounts, FOLLOW_UP_DAYS } from "./tracking";
 export { MIN_SIMILAR } from "./chance";
 export { dollars, shortDate, fiscalYearOf } from "./dates";
