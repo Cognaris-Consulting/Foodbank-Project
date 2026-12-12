@@ -140,7 +140,8 @@ def export(kind: str, format: str = "csv", detail: str = "full") -> Response:
         raise HTTPException(status_code=400, detail="The detail must be full or deidentified.")
     try:
         # Random codes, the same for a donor every week. The key stays in one file on this laptop.
-        codes = claude_codes.codes_for([t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]])
+        codes = claude_codes.codes_for([t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]
+                                       + [r["constituent_id"] for r in lists.get("gaveThisYear", [])])
         if kind == "this-week":
             built = exports.this_week_file(lists, format, codes)
         elif kind == "activities":

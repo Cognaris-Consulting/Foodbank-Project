@@ -88,13 +88,15 @@ def score_band(score: int | None) -> str:
 def claude_codes(lists: dict) -> dict[str, str]:
     """'Donor 001', 'Donor 002'... by place in this export, so the code says nothing about who they are."""
     codes: dict[str, str] = {}
-    for cid in [t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]:
+    for cid in ([t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]
+                + [r["constituent_id"] for r in lists.get("gaveThisYear", [])]):
         codes.setdefault(cid, f"Donor {len(codes) + 1:03d}")
     return codes
 
 
 def _listed(lists: dict) -> list[tuple[str, dict]]:
-    return [("This week", r) for r in lists["thisWeek"]] + [("For the Director", r) for r in lists["forDirector"]]
+    return ([("This week", r) for r in lists["thisWeek"]] + [("For the Director", r) for r in lists["forDirector"]]
+            + [("Gave this year", r) for r in lists.get("gaveThisYear", [])])
 
 
 def this_week_file(lists: dict, fmt: str = "csv", codes: dict[str, str] | None = None) -> dict:
@@ -150,6 +152,7 @@ SITUATION_LABEL = {
     "lapsed_two_years": "Gave the last two fiscal years, nothing yet this year",
     "lapsed_one_year": "Gave last fiscal year only, nothing yet this year",
     "first_gift_this_season": "First gift this season",
+    "gave_this_year": "Gave this fiscal year; could be asked again",
 }
 _DATE_IN_TEXT = re.compile(r" on [A-Z][a-z]{2} \d{1,2}, \d{4}")
 

@@ -117,11 +117,33 @@ export function SettingsSheet({
       <SheetContent side="right" className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[440px]">
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="text-lg font-semibold">Settings</SheetTitle>
-          <SheetDescription>Change how donors are ranked and which steps the board has. The board updates as you drag.</SheetDescription>
+          <SheetDescription>How many donors to list, how long to leave people alone, and the steps on the board.</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-5 py-5">
           <section className="grid gap-4">
+            <SectionTitle>This week</SectionTitle>
+            <SliderRow label="How many donors can you contact this week?" value={settings.listSize} min={5} max={40} step={1} format={(value) => String(value)} onChange={(value) => onChange({ listSize: value })} />
+            <SliderRow
+              label="Leave donors alone after a call, meeting or tour"
+              hint="Anyone reached within this many days is left off the list. Thank-you cards do not count."
+              value={settings.quietDays}
+              min={0}
+              max={90}
+              step={5}
+              format={(value) => `${value} days`}
+              onChange={(value) => onChange({ quietDays: value })}
+            />
+            {leftOut && (
+              <p className="text-xs leading-4 text-muted-foreground">
+                Left off every list right now: {leftOut.doNotSolicit} marked do not solicit, {leftOut.contactedRecently} reached within the quiet period.
+              </p>
+            )}
+          </section>
+
+          <details className="group">
+            <summary className="cursor-pointer text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">Advanced: how donors are ranked</summary>
+          <section className="mt-4 grid gap-4">
             <div className="flex items-center justify-between gap-3">
               <SectionTitle>The formula</SectionTitle>
               <Button variant="ghost" size="sm" disabled={!formulaChanged} onClick={onResetFormula}>
@@ -173,23 +195,8 @@ export function SettingsSheet({
               format={percent}
               onChange={(value) => onChange({ connectionBoostCap: value })}
             />}
-            <SliderRow label="Donors on This week's list" value={settings.listSize} min={5} max={40} step={1} format={(value) => String(value)} onChange={(value) => onChange({ listSize: value })} />
-            <SliderRow
-              label="Quiet period after a real contact"
-              hint="Anyone called, met or given a tour within this many days is left off the list. Thank-you cards do not count."
-              value={settings.quietDays}
-              min={0}
-              max={90}
-              step={5}
-              format={(value) => `${value} days`}
-              onChange={(value) => onChange({ quietDays: value })}
-            />
-            {leftOut && (
-              <p className="text-xs leading-4 text-muted-foreground">
-                Left off every list right now: {leftOut.doNotSolicit} marked do not solicit, {leftOut.contactedRecently} contacted in the quiet period.
-              </p>
-            )}
           </section>
+          </details>
 
           <section className="grid gap-3">
             <SectionTitle>Steps</SectionTitle>
@@ -245,7 +252,7 @@ export function SettingsSheet({
             <SectionTitle>Activity log</SectionTitle>
             <p className="text-[13px] leading-5">
               {activityCount === 0 ? "Nothing logged on this laptop yet." : `${activityCount} ${activityCount === 1 ? "activity" : "activities"} logged on this laptop.`}{" "}
-              <span className="text-muted-foreground">The log is kept in this browser only. Export it to put it into Raiser&apos;s Edge.</span>
+              <span className="text-muted-foreground">The log is kept on this laptop only: in this browser, and in the helper program&apos;s folder when it is running. Clearing it here clears both. Nothing is written to Raiser&apos;s Edge.</span>
             </p>
             {confirmClear ? (
               <div className="flex items-center gap-2">

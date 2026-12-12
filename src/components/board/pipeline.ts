@@ -110,16 +110,23 @@ export interface BoardColumn {
 
 export type LastActivityFilter = "any" | "never" | "week" | "month" | "older";
 
+/** The questions the brief asks: whose card failed, who gave last year and not this, who is new, who volunteers. */
+export type ReasonFilter = "all" | "card_failed" | "lapsed" | "new" | "volunteer" | "pledge";
+
 export interface BoardFilters {
   query: string;
+  reason: ReasonFilter;
   /** "all", "unassigned" or an owner's name. */
   owner: string;
   lastActivity: LastActivityFilter;
 }
 
-export const NO_FILTERS: BoardFilters = { query: "", owner: "all", lastActivity: "any" };
+export const NO_FILTERS: BoardFilters = { query: "", reason: "all", owner: "all", lastActivity: "any" };
 
-export const filtersActive = (f: BoardFilters) => f.query.trim() !== "" || f.owner !== "all" || f.lastActivity !== "any";
+/** A card stays in Donated this many days after the gift. Then the donor is a possible donor again. */
+export const DONATED_STAYS_DAYS = 60;
+
+export const filtersActive = (f: BoardFilters) => f.query.trim() !== "" || f.reason !== "all" || f.owner !== "all" || f.lastActivity !== "any";
 
 // --------------------------------------------------------------------- wording
 
@@ -285,7 +292,8 @@ export function buildModel(source: BoardSource): BoardModel {
   // Dollar gifts per donor, oldest first.
   const giftsById = new Map<string, { date: IsoDate; amount: number }[]>();
   for (const g of data.gifts) {
-    if (g.amount <= 0 || g.kind === "in_kind" || g.gift_date > asOf) continue;
+    // A monthly card charge would have arrived anyway, so it does not count as giving after a contact.
+    if (g.amount <= 0 || g.kind === "in_kind" || g.kind === "recurring" || g.gift_date > asOf) continue;
     const list = giftsById.get(g.constituent_id);
     if (list) list.push({ date: g.gift_date, amount: g.amount });
     else giftsById.set(g.constituent_id, [{ date: g.gift_date, amount: g.amount }]);
@@ -321,7 +329,11 @@ export function buildModel(source: BoardSource): BoardModel {
 
   const toolHistory = new Map<string, HistoryEntry[]>();
   const lastActivity = new Map<string, Activity>();
+  // "Back to the list": a card moved by hand to the first step starts a fresh round. Contacts and gifts
+  // from before that move stay in the history but no longer decide the column.
+  const freshFrom = new Map<string, { index: number; date: IsoDate }>();
   for (const a of activities) {
+    if (a.channel === null && a.step === steps[0]) freshFrom.set(a.constituent_id, { index: toolHistory.get(a.constituent_id)?.length ?? 0, date: a.date });
     const list = toolHistory.get(a.constituent_id);
     if (list) list.push(entryFromActivity(a));
     else toolHistory.set(a.constituent_id, [entryFromActivity(a)]);
@@ -339,12 +351,18 @@ export function buildModel(source: BoardSource): BoardModel {
     const quietExport = recentExport.filter((e) => e.real && e.date >= quietStart);
     if (tool.length === 0 && (recentExport.length === 0 || donor.do_not_solicit)) continue;
 
-    // Contacts that count towards "gave after we reached out".
-    const contacts = [...recentExport, ...tool.filter((e) => e.kind !== null)];
+    // Contacts that count towards "gave after we reached out": only those in the current round.
+    const fresh = freshFrom.get(id) ?? null;
+    const contacts = [...recentExport.filter((e) => fresh === null || e.date > fresh.date), ...tool.slice(fresh === null ? 0 : fresh.index + 1).filter((e) => e.kind !== null)];
     const firstContact = contacts.reduce<IsoDate | null>((first, e) => (first === null || e.date < first ? e.date : first), null);
-    const giftsAfter = firstContact === null ? [] : (giftsById.get(id) ?? []).filter((g) => g.date > firstContact);
+    const giftsAfter = firstContact === null ? [] : (giftsById.get(id) ?? []).filter((g) => g.date > firstContact && (fresh === null || g.date > fresh.date));
     const given = giftsAfter.reduce((total, g) => total + g.amount, 0);
     const lastGift = giftsAfter[giftsAfter.length - 1] ?? null;
+
+    // A gift is celebrated for a while, then the donor is a possible donor again: the card leaves Donated
+    // by itself and the donor goes back to being ranked like anyone else.
+    const lastTouch = contacts.reduce<IsoDate | null>((last, e) => (last === null || e.date > last ? e.date : last), null);
+    if (lastGift !== null && daysBetween(lastGift.date, asOf) > DONATED_STAYS_DAYS && (lastTouch === null || lastTouch <= lastGift.date)) continue;
 
     const lastTool = lastActivity.get(id);
     let step: string;
@@ -390,8 +408,11 @@ export function buildModel(source: BoardSource): BoardModel {
   };
 
   const pastContacts = new Map<string, HistoryEntry[]>();
-  for (const [id, entries] of exportHistory) {
-    if (!progress.has(id)) pastContacts.set(id, [...entries].sort((x, y) => (x.date > y.date ? -1 : x.date < y.date ? 1 : 0)));
+  for (const id of ids) {
+    if (progress.has(id)) continue;
+    // Keeps what staff logged here too, so a donor who has gone back to the list still shows their history.
+    const entries = [...(exportHistory.get(id) ?? []), ...(toolHistory.get(id) ?? [])];
+    pastContacts.set(id, entries.sort((x, y) => (x.date > y.date ? -1 : x.date < y.date ? 1 : 0)));
   }
 
   return { donorById, progress, pastContacts, rankedById, yearlyValueOf, source };
@@ -513,12 +534,23 @@ export function waitingCounts(model: BoardModel): Record<ListName, number> {
     this_week: waiting(lists.thisWeek.map((r) => r.constituent_id)),
     thank_first: waiting(lists.thankFirst.map((t) => t.constituent_id)),
     for_director: waiting(lists.forDirector.map((r) => r.constituent_id)),
+    gave_this_year: waiting((lists.gaveThisYear ?? []).map((r) => r.constituent_id)),
   };
 }
 
 function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean {
   const query = filters.query.trim().toLowerCase();
   if (query && !card.name.toLowerCase().includes(query) && !card.constituentId.toLowerCase().includes(query)) return false;
+  if (filters.reason !== "all") {
+    const r = card.ranked;
+    if (!r) return false;
+    const has = (text: string) => r.factors.some((f) => f.label.includes(text));
+    if (filters.reason === "card_failed" && r.situation !== "card_failed") return false;
+    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year") return false;
+    if (filters.reason === "new" && r.situation !== "first_gift_this_season") return false;
+    if (filters.reason === "volunteer" && !has("Volunteered")) return false;
+    if (filters.reason === "pledge" && !has("will give at year end")) return false;
+  }
   if (filters.owner === "unassigned" && card.owner) return false;
   if (filters.owner !== "all" && filters.owner !== "unassigned" && card.owner !== filters.owner) return false;
   if (filters.lastActivity !== "any") {
@@ -559,7 +591,7 @@ export function buildColumns(model: BoardModel, list: ListName, filters: BoardFi
       seen.add(t.constituent_id);
     }
   } else {
-    const members = list === "this_week" ? lists.thisWeek : lists.forDirector;
+    const members = list === "this_week" ? lists.thisWeek : list === "for_director" ? lists.forDirector : (lists.gaveThisYear ?? []);
     for (const r of members) {
       if (inProgress(model, r.constituent_id)) continue;
       byStep.get(first)!.push(cardFromRanked(model, r, r.rank, first));

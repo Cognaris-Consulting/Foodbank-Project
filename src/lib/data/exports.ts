@@ -92,6 +92,7 @@ const SITUATION_LABEL = {
   lapsed_two_years: "Gave the last two fiscal years, nothing yet this year",
   lapsed_one_year: "Gave last fiscal year only, nothing yet this year",
   first_gift_this_season: "First gift this season",
+  gave_this_year: "Gave this fiscal year; could be asked again",
 } as const;
 
 /**

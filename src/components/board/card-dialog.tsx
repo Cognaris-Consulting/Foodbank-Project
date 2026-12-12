@@ -146,29 +146,31 @@ function CardDialogBody({
                 <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
               ) : (
                 <Fact
-                  label="Chance by June"
-                  value={card.chance ? `${card.chance.percent}%` : "Not shown"}
-                  note={card.chance ? `${card.chance.similarCount} similar donors last year` : "No group of similar donors to count"}
+                  label="Donors like this"
+                  value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
+                  note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
                 />
               )}
-              {ranked?.likelihood !== undefined && <Fact label="Likelihood" value={`${ranked.likelihood} of 100`} note="Will they give?" />}
-              {ranked?.size !== undefined && <Fact label="Size" value={`${ranked.size} of 100`} note="How much?" />}
-              {ranked?.model && (
-                <Fact
-                  label="Model: next 60 days"
-                  value={`${ranked.model.chance60Pct}% chance`}
-                  note={ranked.model.giftLikely !== undefined ? `Likely ${dollars(ranked.model.giftLow ?? 0)} to ${dollars(ranked.model.giftHigh ?? 0)}. Learned from the gift history` : "Learned from the gift history"}
-                />
-              )}
-              {ranked?.suggestedAsk && <Fact label="Suggested ask" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
+              {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
               {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
             </>
           )}
         </dl>
 
+        {donated && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-leaf/10 px-3 py-2.5">
+            <p className="min-w-0 flex-1 text-[13px] leading-5 text-leaf-ink">
+              They gave after you reached out. Thank them. The card leaves this column by itself 60 days after the gift, and they become a possible donor again.
+            </p>
+            <Button variant="outline" size="lg" className="shrink-0 bg-card" onClick={() => onMove(card, steps[0])}>
+              Put back on the list now
+            </Button>
+          </section>
+        )}
+
         {(ranked || card.thank) && (
           <section>
-            <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Why now</h3>
+            <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Why this donor</h3>
             <p className="mt-1.5 text-sm leading-[22px]">{card.thank ? card.thank.reason : ranked!.reason}</p>
             {card.checkStatus && (
               <p className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 px-2.5 py-2 text-[13px] leading-5 text-amber-900">
@@ -177,7 +179,20 @@ function CardDialogBody({
               </p>
             )}
             {ranked?.categories && (
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <details className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]">
+                <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
+                  How this donor was ranked
+                  {ranked.likelihood !== undefined && ranked.size !== undefined && (
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      Likely to give: {ranked.likelihood} of 100 · Size of gift: {ranked.size} of 100
+                    </span>
+                  )}
+                </summary>
+                <p className="mt-2 text-xs leading-4 text-muted-foreground">
+                  Each line is scored 0 to 100 from the export. &quot;Unknown&quot; is left out and never counts against a donor. Lines marked invented come from a made-up capacity file used for the demo.
+                  {ranked.model && ` A separate prediction gives a ${ranked.model.chance60Pct}% chance of a gift in the next 60 days; it is shown for interest and is not used for the ranking.`}
+                </p>
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                 {(Object.values(ranked.categories) as NonNullable<typeof ranked.categories>[keyof NonNullable<typeof ranked.categories>][]).map((category) => (
                   <div key={category.label} className="rounded-lg border border-border px-3 py-2">
                     <p className="flex items-baseline justify-between text-[13px] font-semibold">
@@ -198,6 +213,7 @@ function CardDialogBody({
                   </div>
                 ))}
               </div>
+              </details>
             )}
             {factors.length > 0 && (
               <ul className="mt-2.5 flex flex-wrap gap-1.5">
@@ -213,7 +229,7 @@ function CardDialogBody({
         )}
 
         <section>
-          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Log what happened</h3>
+          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">What happened?</h3>
           <div className="mt-2 grid grid-cols-6 gap-2" role="group" aria-label="What happened">
             {OUTCOMES.map((o, i) => (
               <button
@@ -250,7 +266,7 @@ function CardDialogBody({
         </section>
 
         <section>
-          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Step</h3>
+          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Move to</h3>
           <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Move to another step">
             {steps.map((step, i) => (
               <span key={step} className="flex items-center gap-1.5">
@@ -270,7 +286,7 @@ function CardDialogBody({
               </span>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">Logging a contact moves the card for you. Use these to move it by hand; every move is added to the log.</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">Saying what happened moves the card for you. Use these only to move it by hand. Moving a donor back to the first step starts them afresh.</p>
         </section>
 
         {history.length > 0 && (
@@ -293,7 +309,7 @@ function CardDialogBody({
               Will log <span className="font-medium text-foreground">{outcome.label.toLowerCase()}</span> with today&apos;s date ({dayMonth(asOf, asOf)}).
             </>
           ) : (
-            "Pick what happened to log it."
+            "Pick what happened above, then save. Nothing is sent to the donor."
           )}
         </p>
         <div className="flex shrink-0 gap-2">
@@ -301,7 +317,7 @@ function CardDialogBody({
             Cancel
           </Button>
           <Button size="lg" disabled={!outcome} onClick={() => outcome && onLog(card, { channel: outcome.channel, result: outcome.result, notes, label: outcome.label })}>
-            Log activity
+            Save
           </Button>
         </div>
       </footer>

@@ -193,7 +193,9 @@ export function useBoard() {
   const loadFiles = useCallback(
     async (files: File[]): Promise<{ ok: boolean; message: string; warnings: string[] }> => {
       try {
+        const mine = ++loadCount.current; // a sample still loading must not overwrite these files
         const next = await readDroppedFiles(files);
+        if (mine !== loadCount.current) return { ok: false, message: "Another set of files was loaded while these were being read.", warnings: [] };
         if (next.donors.length === 0) {
           return { ok: false, message: "No donor file was found in what you dropped. The board is unchanged.", warnings: next.warnings };
         }
@@ -248,7 +250,7 @@ export function useBoard() {
   }, [data, liveSettings, activities, engine]);
 
   const columns = useMemo(() => (model ? buildColumns(model, list, filters) : []), [model, list, filters]);
-  const counts = useMemo(() => (model ? waitingCounts(model) : { this_week: 0, thank_first: 0, for_director: 0 }), [model]);
+  const counts = useMemo(() => (model ? waitingCounts(model) : { this_week: 0, thank_first: 0, for_director: 0, gave_this_year: 0 }), [model]);
   const owners = useMemo(() => (data ? ownersOf(data) : []), [data]);
 
   const stepOf = useCallback(
@@ -336,6 +338,8 @@ export function useBoard() {
     settings,
     activities,
     model,
+    /** Donors on This week's list who have left the first column: reached, answered or gave. */
+    reached: model ? (model.source.lists.thisWeek.length - counts.this_week) : 0,
     /** "on" when the Python back end is scoring the lists; "off" when the browser formula is. */
     engineState,
     modelReport: engine?.modelReport ?? null,

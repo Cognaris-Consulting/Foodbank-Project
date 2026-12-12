@@ -39,7 +39,7 @@ with the models (show a loading state); send `model=false` to skip them and answ
 
 `EngineResult` (see `src/types/index.ts`):
 
-- `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
+- `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `gaveThisYear`, `all` and `leftOut`. `gaveThisYear` holds donors who have already given this fiscal year and have had a rest (`restDaysAfterGift`, 30 days by default): they are still possible donors, for a second gift or a monthly gift. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
 - Send `settings` with `weights` to move the sliders, for example `{"weights": {"timing": 60, "capacity": 0}}`. Any weight left out keeps its default.
 - `everyone`: every donor with a reason to contact, with nobody left out for a recent contact. The board uses it for cards that have moved past the first column.
 - `tracking`: `TrackingCount[]`, for example "5 of 23 meetings were followed by a gift within 60 days".

@@ -138,6 +138,8 @@ export interface Settings {
   newDonorSlots: number;
   /** Pipeline columns, left to right. Staff can add their own. */
   steps: string[];
+  /** Leave a donor alone this many days after a gift before the "Gave this year" list suggests another ask. */
+  restDaysAfterGift?: number;
   /** The two-value formula's category weights (Python back end). Each is a slider. */
   weights?: CategoryWeights;
 }
@@ -166,7 +168,9 @@ export interface CategoryScore {
 
 // ------------------------------------------------------- what the logic returns
 
-export type ListName = "thank_first" | "this_week" | "for_director";
+export type ListName = "thank_first" | "this_week" | "for_director" | "gave_this_year";
+/** Why a donor is listed. "gave_this_year": they have given this year and, after a rest, could be asked again. */
+export type Situation = RiskSituation | "gave_this_year";
 export type NextStep = "call" | "email" | "card";
 export type FactorGroup = "capacity" | "connection" | "momentum";
 
@@ -221,7 +225,7 @@ export interface RankedDonor {
   yearlyValue: number;
   /** Where yearlyValue ranks among donors of the same kind, 0 to 100. */
   sizeAmongSimilar: number;
-  situation: RiskSituation;
+  situation: Situation;
   riskWeight: number;
   capacityBoost: number;
   connectionBoost: number;
@@ -332,6 +336,10 @@ export interface CallLists {
   thankFirst: ThankItem[];
   thisWeek: RankedDonor[];
   forDirector: RankedDonor[];
+  /** Donors who gave this year and have had a rest since: still possible donors. Python back end only. */
+  gaveThisYear?: RankedDonor[];
+  /** How many such donors there are in all; the list shows the top of them. */
+  gaveThisYearCount?: number;
   /** Every scored donor, best first, for sorting and for the column totals. */
   all: RankedDonor[];
   /** The formula in words, and the weights used. Python back end only. */

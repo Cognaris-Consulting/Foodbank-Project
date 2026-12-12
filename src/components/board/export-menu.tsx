@@ -76,11 +76,11 @@ export function ExportMenu({ lists, data, activities, asOf, disabled, engineOn }
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-[380px] p-1.5">
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1">Save a file to this laptop</DropdownMenuLabel>
+          <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1">Save a file to this laptop. Nothing is sent anywhere, and nothing is written to Raiser&apos;s Edge.</DropdownMenuLabel>
           <ExportRow
             icon={FileSpreadsheet}
-            title="Excel for Raiser's Edge"
-            detail={activities.length === 0 ? "Nothing logged yet. Log a call, email or card first." : `Every activity logged here (${activities.length}). Staff upload it with their Omatic add-on.`}
+            title="My calls and notes (Excel)"
+            detail={activities.length === 0 ? "Nothing logged yet. Log a call, email or card first." : `Everything logged here (${activities.length}), for you to add to Raiser's Edge yourself.`}
             names
             disabled={activities.length === 0}
             onSelect={() =>
@@ -93,8 +93,8 @@ export function ExportMenu({ lists, data, activities, asOf, disabled, engineOn }
           />
           <ExportRow
             icon={FileSpreadsheet}
-            title="This week's list (Excel)"
-            detail="Thank first, This week and For the Director, with reasons and next steps."
+            title="This week's list, to work from or print (Excel)"
+            detail="Every list with reasons and next steps, and blank columns to note what you decided."
             names
             onSelect={() =>
               run("This week's list", async () => {
@@ -110,8 +110,8 @@ export function ExportMenu({ lists, data, activities, asOf, disabled, engineOn }
           />
           <ExportRow
             icon={FileText}
-            title="File for Claude"
-            detail={engineOn ? "Donor IDs, scores, amounts and reasons. No names, addresses or contact details." : "Codes, scores and reasons only. No names, IDs, addresses or exact amounts."}
+            title="Copy for Claude"
+            detail={engineOn ? "Donor IDs, scores, amounts and reasons. Never names, addresses or contact details." : "Codes and bands only: no names, IDs or exact amounts (simple ranking is in use)."}
             names={false}
             onSelect={() =>
               run("The file for Claude", () => {
