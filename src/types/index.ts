@@ -170,7 +170,7 @@ export interface CategoryScore {
 
 export type ListName = "thank_first" | "this_week" | "for_director" | "gave_this_year";
 /** Why a donor is listed. "gave_this_year": they have given this year and, after a rest, could be asked again. */
-export type Situation = RiskSituation | "gave_this_year";
+export type Situation = RiskSituation | "gave_this_year" | "lapsed_longer";
 export type NextStep = "call" | "email" | "card";
 export type FactorGroup = "capacity" | "connection" | "momentum";
 
@@ -304,6 +304,8 @@ export interface EngineResult {
   tracking: TrackingCount[];
   modelReport: ModelReport;
   files: FileReport[];
+  /** Which files arrived and which are missing. When ok is false, nobody is ranked. */
+  fileCheck?: { ok: boolean; missingRequired: string[]; summary: string; cautions: string[] };
   warnings: string[];
   latestGiftDate: IsoDate | null;
 }
@@ -328,6 +330,8 @@ export interface ThankItem {
 export interface LeftOut {
   doNotSolicit: number;
   contactedRecently: number;
+  /** Gave within the rest period (six months), so not asked again yet. */
+  gaveRecently?: number;
   noSituation: number;
 }
 

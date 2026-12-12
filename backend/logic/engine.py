@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .formula import DEFAULT_SETTINGS, build_call_lists, tracking_counts
-from data.files import DonorData
+from data.files import DonorData, check_files
 from .models import build_model
 
 ENGINE_VERSION = "1.0"
@@ -31,6 +31,16 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
     # Everyone with a reason to contact, with nobody left out for a recent contact. The board uses it to
     # show a card for donors who are sitting in Contacted or Responded.
     everyone = build_call_lists(data, {**merged, "quietDays": -1})["all"]
+    # A missing donor or gift file must never give a list that looks complete: rank nobody, and say why.
+    check = check_files(data)
+    warnings = list(data.warnings)
+    if not check["ok"]:
+        for key in ("thankFirst", "thisWeek", "forDirector", "gaveThisYear", "all"):
+            lists[key] = []
+        lists["gaveThisYearCount"] = 0
+        everyone = []
+        missing = " and ".join(f"the {label.lower()} file" for label in check["missingRequired"])
+        warnings.insert(0, f"Nobody is ranked yet: {missing} {'are' if len(check['missingRequired']) > 1 else 'is'} missing.")
     for rows in (lists["thisWeek"], lists["forDirector"], lists["gaveThisYear"], lists["all"], everyone):
         for row in rows:
             row["model"] = model["byDonor"].get(row["constituent_id"])
@@ -41,6 +51,8 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
         "tracking": tracking_counts(data, merged["asOf"]),
         "modelReport": model["report"],
         "files": data.files,
-        "warnings": data.warnings,
+        # Which files arrived and which are missing. When ok is False the lists are empty on purpose.
+        "fileCheck": check,
+        "warnings": warnings,
         "latestGiftDate": data.latest_gift_date,
     }

@@ -205,7 +205,8 @@ export function buildCallLists(data: DonorData, settings: Settings = DEFAULT_SET
   for (const d of data.donors) values[d.kind].set(d.constituent_id, yearlyValue(stats.get(d.constituent_id) ?? NO_GIFTS, asOf, d.monthly_amount));
   const size = { person: percentiles(values.person), organization: percentiles(values.organization) };
 
-  const leftOut = { doNotSolicit: 0, contactedRecently: 0, noSituation: 0 };
+  const leftOut = { doNotSolicit: 0, contactedRecently: 0, gaveRecently: 0, noSituation: 0 };
+  const restDays = settings.restDaysAfterGift ?? 183;
   const scored: RankedDonor[] = [];
 
   for (const d of data.donors) {
@@ -229,6 +230,11 @@ export function buildCallLists(data: DonorData, settings: Settings = DEFAULT_SET
     }
     if (c?.lastReal && c.lastReal.date >= quietFrom) {
       leftOut.contactedRecently++;
+      continue;
+    }
+    // Six months' rest after a gift before anyone is asked again.
+    if ((situation === "lapsed_two_years" || situation === "lapsed_one_year") && s.lastCash !== null && daysBetween(s.lastCash.date, asOf) < restDays) {
+      leftOut.gaveRecently++;
       continue;
     }
 

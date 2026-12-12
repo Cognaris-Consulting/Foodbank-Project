@@ -7,7 +7,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Activity, CallResult, Channel, DonorData, EngineResult, ListName, Settings } from "@/types";
-import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
+import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
@@ -97,6 +97,9 @@ export function useBoard() {
   const [list, setList] = useState<ListName>("this_week");
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
   const loadCount = useRef(0);
+  // The files loaded last, by what they are (donors, gifts, contacts, capacity), so a missing file can be
+  // added on its own afterwards without dropping the others again.
+  const keptFiles = useRef(new Map<string, File>());
 
   // The Python back end on this laptop. When it answers, its lists (the two-value formula and the models)
   // replace the browser's own. When it does not, nothing changes: the browser formula carries on.
@@ -283,11 +286,39 @@ export function useBoard() {
     async (files: File[]): Promise<{ ok: boolean; message: string; warnings: string[] }> => {
       try {
         const mine = ++loadCount.current; // a sample still loading must not overwrite these files
-        const next = await readDroppedFiles(files);
-        if (mine !== loadCount.current) return { ok: false, message: "Another set of files was loaded while these were being read.", warnings: [] };
-        if (next.donors.length === 0) {
-          return { ok: false, message: "No donor file was found in what you dropped. The board is unchanged.", warnings: next.warnings };
+        let next = await readDroppedFiles(files);
+        let check = checkFiles(next);
+        // Fill gaps with files loaded earlier: dropping just the missing file completes the set.
+        const have = new Set(next.files.map((f) => f.kind));
+        const earlier = [...keptFiles.current.entries()].filter(([kind]) => !have.has(kind as never)).map(([, file]) => file);
+        let reused: string[] = [];
+        if (earlier.length > 0 && (!check.ok || !have.has("contacts"))) {
+          files = [...new Set([...files, ...earlier])];
+          reused = [...new Set(earlier.map((f) => f.name))];
+          next = await readDroppedFiles(files);
+          check = checkFiles(next);
         }
+        if (mine !== loadCount.current) return { ok: false, message: "Another set of files was loaded while these were being read.", warnings: [] };
+        if (!check.ok) {
+          // Remember what did arrive, so the missing file can be added by itself.
+          for (const report of next.files) {
+            const file = files.find((f) => report.fileName.startsWith(f.name));
+            if (file && report.kind !== "unknown" && report.kind !== "appeals") keptFiles.current.set(report.kind, file);
+          }
+          const what = check.missingRequired.map((label) => `the ${label.toLowerCase()} file`).join(" and ");
+          return {
+            ok: false,
+            message: `Not loaded yet: ${what} ${check.missingRequired.length > 1 ? "are" : "is"} missing. Drop ${check.missingRequired.length > 1 ? "them" : "it"} and the board will load.`,
+            warnings: [check.summary, ...next.warnings],
+          };
+        }
+        keptFiles.current = new Map();
+        for (const report of next.files) {
+          const file = files.find((f) => report.fileName.startsWith(f.name));
+          if (file && report.kind !== "unknown" && report.kind !== "appeals") keptFiles.current.set(report.kind, file);
+        }
+        next.warnings = [...check.cautions, ...next.warnings.filter((w) => !/No contact log was found/.test(w))];
+        if (reused.length > 0) next.warnings.unshift(`Also used ${reused.join(" and ")}, loaded earlier.`);
         setData(next);
         setSource("files");
         setWarnings(next.warnings);
@@ -296,12 +327,7 @@ export function useBoard() {
         const asOf = next.latestGiftDate && next.latestGiftDate > settings.asOf ? next.latestGiftDate : settings.asOf;
         if (asOf !== settings.asOf) updateSettings({ asOf });
         askEngine(() => engineAnalyze(files, forEngine({ ...settingsRef.current, asOf })), true);
-        const count = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
-        return {
-          ok: true,
-          message: `Loaded ${count(next.donors.length, "donor")}, ${count(next.gifts.length, "gift")} and ${count(next.contacts.length, "contact")}.`,
-          warnings: next.warnings,
-        };
+        return { ok: true, message: `Loaded. ${check.summary}`, warnings: next.warnings };
       } catch {
         return { ok: false, message: "Those files could not be read. Try saving them as CSV and dropping them again.", warnings: [] };
       }

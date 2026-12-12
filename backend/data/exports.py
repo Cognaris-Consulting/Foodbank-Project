@@ -153,6 +153,7 @@ SITUATION_LABEL = {
     "lapsed_one_year": "Gave last fiscal year only, nothing yet this year",
     "first_gift_this_season": "First gift this season",
     "gave_this_year": "Gave this fiscal year; could be asked again",
+    "lapsed_longer": "Gave before, but not in the last two fiscal years",
 }
 _DATE_IN_TEXT = re.compile(r" on [A-Z][a-z]{2} \d{1,2}, \d{4}")
 

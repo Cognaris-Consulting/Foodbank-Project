@@ -247,7 +247,8 @@ export function readFiles(files: TextFile[]): DonorData {
           gift_type: giftType,
           kind: toGiftKind(giftType, method),
           in_kind_pounds: toPounds(giftType),
-          acknowledged: yesNo(get("acknowledged")) === true,
+          // Only a clear "no" means a thank-you is due. A blank is unknown, never "not thanked".
+          acknowledged: yesNo(get("acknowledged")) !== false,
           acknowledged_on: toIsoDate(get("acknowledged_on")),
         });
       } else if (kind === "contacts") {
@@ -297,6 +298,18 @@ export function readFiles(files: TextFile[]): DonorData {
   }
   if (duplicates > 0) warnings.push(`${duplicates} donor${duplicates > 1 ? "s were" : " was"} listed more than once. One row was kept for each.`);
   const uniqueDonors = [...byId.values()];
+
+  // The same gift loaded twice (the same file dropped again, or two overlapping exports) counts once.
+  const seenGifts = new Set<string>();
+  const uniqueGifts = gifts.filter((g) => {
+    const key = g.gift_id.startsWith("row-") ? `${g.constituent_id}|${g.gift_date}|${g.amount}|${g.gift_type}|${g.gift_id}` : g.gift_id;
+    if (seenGifts.has(key)) return false;
+    seenGifts.add(key);
+    return true;
+  });
+  if (uniqueGifts.length < gifts.length) warnings.push(`${(gifts.length - uniqueGifts.length).toLocaleString("en-US")} gift row(s) appeared more than once and were counted once.`);
+  gifts.length = 0;
+  gifts.push(...uniqueGifts);
 
   // Gifts and contacts for a donor who is not in the donor file cannot be shown, so they are left out.
   const haveDonors = uniqueDonors.length > 0;

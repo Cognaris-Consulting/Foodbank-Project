@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig, motion } from "motion/react";
-import { ChevronDown, Clock, Info, ListFilter, Search, SlidersHorizontal, Tag, UserRound, X } from "lucide-react";
+import { ChevronDown, Clock, Download, Info, ListFilter, Search, SlidersHorizontal, Tag, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ListName, ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -22,8 +22,8 @@ import { BoardColumn } from "./board-column";
 import { BoardMessage, BoardSkeleton } from "./board-states";
 import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
-import { DropZone } from "./drop-zone";
-import { ExportMenu } from "./export-menu";
+import { DropZone, LoadFilesButton } from "./drop-zone";
+import { ExportMenu, saveThisWeeksList } from "./export-menu";
 import { NEXT_LABEL, NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter, type ReasonFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
 import { useBoard } from "./use-board";
@@ -32,12 +32,12 @@ const LISTS: { id: ListName; label: string; caption: string }[] = [
   { id: "this_week", label: "This week's list", caption: "The donors most worth a call, email or card this week, best first, each with the reason." },
   { id: "thank_first", label: "Thank-yous due", caption: "Gifts of $100 or more, and food drives, with no thank-you recorded after 5 days. Do these before asking anyone for anything." },
   { id: "for_director", label: "For the Director", caption: "Donors assigned to the Director of Development, and all foundations. Pass these on." },
-  { id: "gave_this_year", label: "Gave this year", caption: "Donors who have already given this year and have had a month's rest. Still possible donors: a second gift, or a monthly gift." },
+  { id: "gave_this_year", label: "Gave this year", caption: "Donors who gave earlier this year and have had six months' rest. Still possible donors: a second gift, or a monthly gift." },
 ];
 
 const REASONS: { value: ReasonFilter; label: string }[] = [
   { value: "all", label: "Any reason" },
-  { value: "lapsed", label: "Gave last year, not yet this year" },
+  { value: "lapsed", label: "Gave before, not yet this year" },
   { value: "card_failed", label: "Monthly card failed" },
   { value: "new", label: "First gift this season" },
   { value: "volunteer", label: "Volunteers and gives" },
@@ -56,7 +56,7 @@ const LAST_ACTIVITY: { value: LastActivityFilter; label: string }[] = [
 function ListSwitch({ value, counts, onChange }: { value: ListName; counts: Record<ListName, number>; onChange: (list: ListName) => void }) {
   return (
     <div role="group" aria-label="List" className="inline-flex h-9 items-center gap-0.5 rounded-lg bg-muted p-1">
-      {LISTS.map((list) => {
+      {LISTS.filter((list) => list.id !== "gave_this_year" || counts.gave_this_year > 0 || value === "gave_this_year").map((list) => {
         const active = value === list.id;
         const urgent = list.id === "thank_first" && counts[list.id] > 0;
         return (
@@ -211,7 +211,7 @@ export function DonorBoard() {
         <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border bg-card px-6">
           <Image src="/mcfb-logo.png" alt="Montgomery County Food Bank" width={582} height={202} priority unoptimized className="h-10 w-auto" />
           <span aria-hidden className="h-6 w-px bg-border" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="text-[17px] leading-5 font-semibold tracking-[-0.01em]">Donors to call</h1>
             {ready && (
               <p className="truncate text-[13px] leading-5 text-muted-foreground">
@@ -225,15 +225,34 @@ export function DonorBoard() {
               </p>
             )}
           </div>
-          <div className="ml-auto flex items-center gap-2.5 text-[13px] text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-2">
+            <LoadFilesButton busy={reading} onFiles={onFiles} />
+            <Button
+              size="lg"
+              className="h-9 gap-2 px-3 text-[13px] whitespace-nowrap"
+              disabled={!ready || board.lists === null}
+              title="Saves every list as one Excel file, with reasons, next steps and blank columns for your notes. It has names, so keep it on this laptop."
+              onClick={() => {
+                if (!board.lists) return;
+                saveThisWeeksList(board.lists, settings.asOf, board.engineState === "on").then(
+                  (fileName) => toast.success("This week's list saved", { description: `${fileName} is in your Downloads folder.` }),
+                  () => toast.error("The list was not saved", { description: "Something went wrong while building the file." }),
+                );
+              }}
+            >
+              <Download />
+              Save this week&apos;s list
+            </Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 text-[13px] whitespace-nowrap text-muted-foreground">
             {board.status === "loading" && <span>Reading the donor files…</span>}
             {board.data && board.status !== "loading" && (
               <>
                 <span>
-                  <span className="font-semibold text-foreground tabular-nums">{board.data.donors.length.toLocaleString("en-US")}</span> donors loaded
+                  <span className="font-semibold text-foreground tabular-nums">{board.data.donors.length.toLocaleString("en-US")}</span> donors
                 </span>
                 <span aria-hidden>·</span>
-                <span>As of {shortDate(settings.asOf)}</span>
+                <span title="The date the tool counts from: the date of the files you loaded">{shortDate(settings.asOf)}</span>
                 {board.source === "sample" && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" title="Every donor, gift and contact on screen is invented. Load your own export with the box at the bottom.">Invented sample data</span>}
                 <span
                   className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", board.engineState === "on" ? "bg-leaf/10 text-leaf-ink" : "bg-muted text-foreground/70")}

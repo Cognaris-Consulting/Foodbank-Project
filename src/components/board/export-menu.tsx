@@ -52,6 +52,17 @@ function downloadFrom(url: string): void {
   link.remove();
 }
 
+/** Saves this week's list as an Excel file: the one file most people need. Returns the file's name. */
+export async function saveThisWeeksList(lists: CallLists, asOf: string, engineOn: boolean): Promise<string> {
+  if (engineOn) {
+    downloadFrom(engineExportUrl("this-week", "xlsx"));
+    return `donors-to-contact-${asOf}-CONTAINS-NAMES.xlsx`;
+  }
+  const file = thisWeekFile(lists);
+  await downloadAsExcel(file);
+  return file.fileName.replace(/\.csv$/i, ".xlsx");
+}
+
 /**
  * The Export button and its three files. Every file is built on this laptop: by the Python back end
  * when it is running (engineOn), otherwise in the browser.
@@ -70,9 +81,9 @@ export function ExportMenu({ lists, data, activities, asOf, disabled, engineOn }
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="lg" disabled={disabled || !ready} className="h-[52px] gap-2 px-5 text-sm" />}>
+      <DropdownMenuTrigger render={<Button variant="outline" size="lg" disabled={disabled || !ready} className="h-[52px] gap-2 px-5 text-sm" />}>
         <Download />
-        Export
+        Other files
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-[380px] p-1.5">
         <DropdownMenuGroup>
