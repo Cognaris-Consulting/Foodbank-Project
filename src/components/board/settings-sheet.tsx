@@ -355,15 +355,18 @@ export function SettingsSheet({
           <section className="grid gap-3">
             <SectionTitle
               help={
-                <HelpTip icon={CalendarDays} title="Today's date">
+                <HelpTip icon={CalendarDays} title="Show the list as of">
+                  <p>
+                    <Key>Pick any date, past or future.</Key> See who would have been on the list then, or plan ahead.
+                  </p>
                   <p>The tool counts from this date, not the computer&apos;s clock, so the same files always give the same list.</p>
                   <p>It moves forward by itself when you drop a newer export.</p>
                 </HelpTip>
               }
             >
-              Today&apos;s date
+              Show the list as of
             </SectionTitle>
-            <Input type="date" aria-label="As of date" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />
+            <Input type="date" aria-label="Show the list as of" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />
           </section>
 
           <section className="grid gap-3">
