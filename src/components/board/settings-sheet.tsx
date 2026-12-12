@@ -1,14 +1,14 @@
 "use client";
 
-import { useId, useState } from "react";
-import { CircleHelp, RotateCcw, X } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
+import { CalendarDays, ClipboardList, Columns3, RotateCcw, Scale, SlidersHorizontal, Tag, X, type LucideIcon } from "lucide-react";
 import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
   { key: "lapsed_two_years", label: "Gave the last two years, not yet this year" },
@@ -63,36 +63,85 @@ function SliderRow({
 
 /** The "?" in the corner: the longer explanations, kept out of the way until someone wants them. */
 function SettingsHelp({ steps }: { steps: string[] }) {
+  const topics: { icon: LucideIcon; title: string; body: ReactNode }[] = [
+    {
+      icon: SlidersHorizontal,
+      title: "Using the sliders",
+      body: "Click a slider, then use the arrow keys for an exact number. The board updates as you go, and your settings are saved in this browser.",
+    },
+    {
+      icon: Scale,
+      title: "How donors are ranked",
+      body: (
+        <>
+          <span className="font-medium text-foreground">Priority = Likelihood × Size ÷ 100.</span> Likelihood is &quot;will they give?&quot; and Size
+          is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category counts inside its value. The starting numbers are placeholders
+          until the food bank says which signals it trusts. Reset puts them back.
+        </>
+      ),
+    },
+    {
+      icon: Tag,
+      title: "Labels",
+      body: "Open a donor and add one, such as “Board contact” or “Call after 5pm”. Labels are yours to make up. Deleting one here takes it off every donor. They never change the ranking.",
+    },
+    {
+      icon: Columns3,
+      title: "Steps on the board",
+      body: (
+        <>
+          <span className="font-medium text-foreground">{steps.join(" → ")}.</span> The tool moves cards along these steps as you log what happened.
+          Donated fills in from a newer export; Thanked when you thank them.
+        </>
+      ),
+    },
+    {
+      icon: CalendarDays,
+      title: "Today's date",
+      body: "The tool counts from this date, not the computer's clock, so the same files always give the same list. It moves forward by itself when you drop a newer export.",
+    },
+    {
+      icon: ClipboardList,
+      title: "Activity log",
+      body: "The log is kept on this laptop only: in this browser, and in the helper program's folder when it is running. Clearing it here clears both. Nothing is written to Raiser's Edge.",
+    },
+  ];
+
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <TooltipPrimitive.Root>
+      <TooltipPrimitive.Trigger
         aria-label="How these settings work"
-        className="flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground/60"
+        className="flex size-8 items-center justify-center rounded-full bg-sky-100 text-sky-900 ring-1 ring-sky-200 outline-none transition-colors hover:bg-sky-200 focus-visible:ring-2 focus-visible:ring-sky-900/60 data-popup-open:bg-sky-200"
       >
-        <CircleHelp className="size-4" />
-      </TooltipTrigger>
-      <TooltipContent side="bottom" align="end" className="block max-w-sm p-3.5 text-left leading-5">
-        <div className="grid gap-3">
-          <p>
-            <span className="font-semibold">Using the sliders.</span> Click a slider, then use the arrow keys for an exact number. The board updates as
-            you change it, and your settings are saved in this browser.
-          </p>
-          <p>
-            <span className="font-semibold">How donors are ranked.</span> Priority = Likelihood × Size ÷ 100. Likelihood is &quot;will they give?&quot;
-            and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category counts inside its value. The starting numbers are
-            placeholders until the food bank says which signals it trusts. Reset puts them back.
-          </p>
-          <p>
-            <span className="font-semibold">Labels.</span> Open a donor and add one, such as &quot;Board contact&quot; or &quot;Call after 5pm&quot;.
-            Labels are yours to make up. Deleting one here takes it off every donor. They never change the ranking.
-          </p>
-          <p>
-            <span className="font-semibold">Steps on the board.</span> {steps.join(" → ")}. The tool moves cards along these steps as you log what
-            happened. Donated fills in from a newer export; Thanked when you thank them.
-          </p>
-        </div>
-      </TooltipContent>
-    </Tooltip>
+        <span aria-hidden className="text-[15px] leading-none font-bold">?</span>
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Positioner side="bottom" align="end" sideOffset={8} className="isolate z-50">
+          <TooltipPrimitive.Popup className="flex max-h-[min(72vh,600px)] w-[360px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+            <div className="flex items-center gap-2.5 border-b border-border bg-muted/60 px-4 py-3">
+              <span aria-hidden className="flex size-6 items-center justify-center rounded-full bg-sky-100 text-[13px] font-bold text-sky-900">?</span>
+              <div>
+                <p className="text-sm font-semibold">How settings work</p>
+                <p className="text-xs text-muted-foreground">Move the pointer away to close.</p>
+              </div>
+            </div>
+            <ul className="divide-y divide-border overflow-y-auto">
+              {topics.map(({ icon: Icon, title, body }) => (
+                <li key={title} className="flex gap-3 px-4 py-3">
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-sky-50 text-sky-800">
+                    <Icon className="size-4" />
+                  </span>
+                  <div className="grid gap-0.5">
+                    <p className="text-[13px] font-semibold">{title}</p>
+                    <p className="text-xs leading-5 text-muted-foreground">{body}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </TooltipPrimitive.Popup>
+        </TooltipPrimitive.Positioner>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
   );
 }
 
@@ -244,15 +293,12 @@ export function SettingsSheet({
 
           <section className="grid gap-3">
             <SectionTitle>Today&apos;s date</SectionTitle>
-            <Input type="date" aria-label="As of date" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />
-            <p className="text-xs leading-4 text-muted-foreground">The tool counts from this date, not the computer&apos;s clock, so the same files always give the same list. It moves forward by itself when you drop a newer export.</p>
-          </section>
+            <Input type="date" aria-label="As of date" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />          </section>
 
           <section className="grid gap-3">
             <SectionTitle>Activity log</SectionTitle>
             <p className="text-[13px] leading-5">
-              {activityCount === 0 ? "Nothing logged on this laptop yet." : `${activityCount} ${activityCount === 1 ? "activity" : "activities"} logged on this laptop.`}{" "}
-              <span className="text-muted-foreground">The log is kept on this laptop only: in this browser, and in the helper program&apos;s folder when it is running. Clearing it here clears both. Nothing is written to Raiser&apos;s Edge.</span>
+              {activityCount === 0 ? "Nothing logged on this laptop yet." : `${activityCount} ${activityCount === 1 ? "activity" : "activities"} logged on this laptop.`}
             </p>
             {confirmClear ? (
               <div className="flex items-center gap-2">
