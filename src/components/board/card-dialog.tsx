@@ -202,7 +202,7 @@ function CardDialogBody({
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-leaf/10 px-3 py-2.5">
             <p className="min-w-0 flex-1 text-[13px] leading-5 text-leaf-ink">
               {card.step === STEP_THANKED
-                ? "They gave and have been thanked. The card leaves this column by itself 60 days after the gift, and they become a possible donor again."
+                ? "They gave and have been thanked. They are left alone for six months after the gift. Then the card leaves this column by itself and they go back on the list."
                 : "They gave after you reached out. Thank them: log a call, email or card below, or mark them as thanked."}
             </p>
             <div className="flex shrink-0 gap-2">

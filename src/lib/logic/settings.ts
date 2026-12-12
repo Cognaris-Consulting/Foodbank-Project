@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   topCount: 10,
   organizationSlots: 3,
   newDonorSlots: 2,
+  restDaysAfterGift: 183,
   steps: ["To contact", "Contacted", "Responded", "Donated", "Thanked"],
   bigGiftAmount: 1000,
 };

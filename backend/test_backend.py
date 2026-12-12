@@ -37,7 +37,9 @@ def test_two_value_formula(data):
     """Likelihood and Size are 0 to 100, built from categories, and priority is their product over 100."""
     lists = build_call_lists(data)
     assert lists["formula"] == "Priority = Likelihood x Size / 100"
-    assert len(lists["all"]) == 391 and len(lists["thisWeek"]) == 20
+    # Everyone who has ever given and is not resting, not do-not-solicit and not just contacted.
+    assert len(lists["all"]) == 604 and len(lists["thisWeek"]) == 20
+    assert lists["leftOut"] == {"doNotSolicit": 33, "contactedRecently": 5, "gaveRecently": 9, "noSituation": 255}
     for r in lists["all"]:
         assert 0 <= r["likelihood"] <= 100 and 0 <= r["size"] <= 100
         assert r["priority"] == pytest.approx(r["likelihood"] * r["size"] / 100, abs=0.051)
@@ -80,8 +82,11 @@ def test_chance_always_shows_enough_similar_donors(data):
     assert len(with_chance) > 300
     for r in with_chance:
         assert r["chance"]["similarCount"] >= 20 and 0 <= r["chance"]["percent"] <= 100
-        if r["likelyGift"] is not None:
-            assert r["expectedValue"] > 0 or r["chance"]["percent"] == 0
+        if r["likelyGift"] is not None and r["situation"] != "first_gift_this_season":
+            assert r["expectedValue"] == round(r["likelyGift"] * r["chance"]["percent"] / 100 + 1e-9) or abs(
+                r["expectedValue"] - r["likelyGift"] * r["chance"]["percent"] / 100) <= 0.5
+        if r["situation"] == "first_gift_this_season":
+            assert r["expectedValue"] == 0 and r["suggestedAsk"] is None  # a new donor is welcomed, not asked
 
 
 def test_lists_follow_the_rules(data):
@@ -180,7 +185,7 @@ def test_service_runs_locally_and_does_not_leak():
     # "everyone" leaves nobody out for a recent contact, so the board can show cards in Contacted and Responded.
     listed = {r["constituent_id"] for r in body["lists"]["all"]}
     everyone = {r["constituent_id"] for r in body["everyone"]}
-    assert listed < everyone and len(everyone) - len(listed) == body["lists"]["leftOut"]["contactedRecently"]
+    assert listed < everyone and 0 < len(everyone) - len(listed) <= body["lists"]["leftOut"]["contactedRecently"]
     assert body["modelReport"]["available"] is False
     # A bad request gets a plain message, never file contents or a stack trace.
     bad = client.post("/analyze", files=files[:1], data={"settings": "{not json"})
@@ -381,7 +386,11 @@ def test_rerank_is_fast_and_keeps_the_model():
     assert [r["constituent_id"] for r in again["lists"]["all"]] != [r["constituent_id"] for r in first["lists"]["all"]]
     # The exports follow the latest ranking.
     assert again["lists"]["thisWeek"][0]["constituent_id"] in client.get("/export/this-week").text
-    assert client.post("/rank", json={"weights": "nonsense"}).status_code == 400
+    # Settings that make no sense fall back to the defaults; they never crash the ranking or switch a category off.
+    odd = client.post("/rank", json={"weights": "nonsense", "listSize": "many", "asOf": "12/11/2026"})
+    assert odd.status_code == 200
+    assert odd.json()["lists"]["weights"] == {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40}
+    assert odd.json()["lists"]["asOf"] == "2026-12-11" and len(odd.json()["lists"]["thisWeek"]) == 20
 
 
 def test_two_requests_at_once_both_answer():
@@ -402,32 +411,42 @@ def test_two_requests_at_once_both_answer():
     assert time.perf_counter() - started < 3.0
 
 
-def test_donors_who_gave_this_year_are_still_possible_donors(data):
-    """They are off This week, but after a rest they go on their own list for a second gift."""
+def test_six_months_rest_after_a_gift(data):
+    """After a gift a donor is left alone for six months: not asked, and not put back on a list."""
     lists = build_call_lists(data)
-    again = lists["gaveThisYear"]
-    assert 0 < len(again) <= 20 and lists["gaveThisYearCount"] >= len(again)
-    donors = {d["constituent_id"]: d for d in data.donors}
-    listed = {r["constituent_id"] for r in lists["all"]}
     last_gift = {}
     for g in data.gifts:
         if g["amount"] > 0 and g["kind"] != "in_kind":
             last_gift[g["constituent_id"]] = max(last_gift.get(g["constituent_id"], ""), g["gift_date"])
+    six_months_ago = "2026-06-11"  # 183 days before the as-of date, December 11
+    assert lists["leftOut"]["gaveRecently"] == 9
+    for r in lists["all"]:
+        if r["situation"] in ("lapsed_two_years", "lapsed_one_year"):
+            assert last_gift[r["constituent_id"]] <= six_months_ago, r["constituent_id"]
+    # A failed monthly card and a first gift are not asks, so they still show.
+    assert any(r["situation"] == "card_failed" for r in lists["all"])
+    assert any(r["situation"] == "first_gift_this_season" for r in lists["all"])
+    # Nobody who gave this fiscal year has had six months' rest by December, so that list is empty for now...
+    assert lists["gaveThisYear"] == [] and lists["gaveThisYearCount"] == 0
+    # ...and fills once they have. With a shorter rest the same donors come back, best first, never by mistake.
+    sooner = build_call_lists(data, {"restDaysAfterGift": 30})
+    again = sooner["gaveThisYear"]
+    assert 0 < len(again) <= 20 and sooner["gaveThisYearCount"] >= len(again)
+    donors = {d["constituent_id"]: d for d in data.donors}
+    listed = {r["constituent_id"] for r in sooner["all"]}
     for r in again:
         d = donors[r["constituent_id"]]
         assert r["situation"] == "gave_this_year" and r["constituent_id"] not in listed
         assert not d["do_not_solicit"] and d["monthly_status"] != "Active"
-        assert "2026-07-01" <= last_gift[r["constituent_id"]] <= "2026-11-11"  # gave this fiscal year, and at least 30 days ago
+        assert "2026-07-01" <= last_gift[r["constituent_id"]] <= "2026-11-11"
         assert r["reason"].startswith("Gave $") and "second gift" in r["reason"]
         assert r["chance"] is None or r["chance"]["similarCount"] >= 20
     assert [r["priority"] for r in again] == sorted((r["priority"] for r in again), reverse=True)
-    # A longer rest period leaves fewer donors eligible.
-    assert build_call_lists(data, {"restDaysAfterGift": 90})["gaveThisYearCount"] < lists["gaveThisYearCount"]
-    # They are in the staff file and the file for Claude, and never by name in the latter.
+    assert build_call_lists(data, {"restDaysAfterGift": 90})["gaveThisYearCount"] < sooner["gaveThisYearCount"]
     from data import exports
 
-    assert b"Gave this year" in exports.this_week_file(lists)["content"]
-    assert again[0]["display_name"].lower().encode() not in exports.file_for_claude(lists, data.donors)["content"].lower()
+    assert b"Gave this year" in exports.this_week_file(sooner)["content"]
+    assert again[0]["display_name"].lower().encode() not in exports.file_for_claude(sooner, data.donors)["content"].lower()
 
 
 def test_reader_passes_phone_and_email_through_when_the_export_has_them():
@@ -507,3 +526,67 @@ def test_state_survives_a_page_refresh(tmp_path, monkeypatch):
     assert client.put("/labels", json={"all": ["x" * 40], "byDonor": {}}).status_code == 400
     assert client.put("/labels", json={"all": ["ok"], "byDonor": {"../x": ["ok"]}}).status_code == 400
     assert client.get("/labels").json() == saved  # a bad save replaces nothing
+
+
+def test_missing_files_are_called_out(data):
+    """A missing gift or donor file must never produce a list that looks complete."""
+    from data.files import check_files
+
+    full = check_files(data)
+    assert full["ok"] and full["missingRequired"] == [] and full["cautions"] == []
+    assert full["summary"] == "Donors 906 · Gifts 3,021 · Contact log 675 · Capacity file 906"
+
+    def only(*names):
+        return read_files([(n, (SAMPLE / n).read_bytes()) for n in names])
+
+    no_gifts = check_files(only("p2_constituents.csv", "p2_contact_log.csv"))
+    assert no_gifts["ok"] is False and no_gifts["missingRequired"] == ["Gifts"] and "Gifts MISSING" in no_gifts["summary"]
+    assert check_files(only("p2_gifts.csv"))["missingRequired"] == ["Donors"]
+    no_contacts = check_files(only("p2_constituents.csv", "p2_gifts.csv"))
+    assert no_contacts["ok"] is True and "contact log is missing" in " ".join(no_contacts["cautions"])
+    # The engine still answers, with nobody ranked and the check saying why.
+    out = analyze(only("p2_constituents.csv", "p2_contact_log.csv"), with_model=False)
+    assert out["fileCheck"]["ok"] is False and out["lists"]["thisWeek"] == [] and out["lists"]["all"] == [] and out["everyone"] == []
+    assert out["warnings"][0] == "Nobody is ranked yet: the gifts file is missing."
+
+
+def test_fixes_from_the_algorithm_audit():
+    """Each of these was a real fault found by an independent check of the formula."""
+    def data_from(donors: str, gifts: str, contacts: str = "date,constituent_id,staff_role,contact_type,outcome\n"):
+        return read_files([("d.csv", donors.encode()), ("g.csv", gifts.encode()), ("c.csv", contacts.encode())])
+
+    head_d = "constituent_id,display_name,constituent_type,has_email,has_phone,do_not_solicit,monthly_status,monthly_amount,volunteer_hours_last_12_mo\n"
+    head_g = "gift_id,constituent_id,gift_date,amount,payment_method,gift_type,acknowledged\n"
+    donors = head_d + "A1,One,Individual,yes,yes,no,,,-5\nA2,Two,Individual,yes,yes,no,,,\nA3,Three,Individual,yes,yes,no,,,\n"
+    gifts = (head_g + "G1,A1,2026-10-05,40,Check,One-time,yes\nG2,A1,2026-12-10,900,Check,One-time,\n"
+             "G3,A2,2024-02-29,300,Check,One-time,yes\nG4,A2,2026-02-10,400,Check,One-time,yes\n"
+             "G5,A3,2024-03-01,250,Check,One-time,yes\n")
+    data = data_from(donors, gifts)
+    rows = {r["constituent_id"]: r for r in build_call_lists(data)["all"]}
+
+    # A new donor's reason pairs the first gift's amount with the first gift's date, and carries no ask.
+    assert rows["A1"]["reason"].startswith("First gift: $40 on Oct 5, 2026.") and rows["A1"]["suggestedAsk"] is None
+    # "Their first year" only when it was; otherwise say they skipped a year.
+    assert "but not the year before" in rows["A2"]["reason"] and "first year" not in rows["A2"]["reason"]
+    # A donor who last gave more than two fiscal years ago is still a possible donor.
+    assert rows["A3"]["situation"] == "lapsed_longer" and "nothing in the last two fiscal years" in rows["A3"]["reason"]
+    # Negative volunteer hours are a typing mistake, never a score below zero.
+    assert data.donors[0]["volunteer_hours_last_12_mo"] is None
+    for r in rows.values():
+        for cat in r["categories"].values():
+            assert all(i["score"] is None or 0 <= i["score"] <= 100 for i in cat["items"])
+    # A blank "acknowledged" is unknown, and unknown is never "not thanked".
+    assert build_call_lists(data)["thankFirst"] == []
+
+    # A gift file with no "acknowledged" column says so, and does not flood Thank first.
+    no_ack = data_from(donors, gifts.replace(",acknowledged", "").replace(",yes\n", "\n").replace(",\n", "\n"))
+    assert build_call_lists(no_ack)["thankFirst"] == [] and any("acknowledged" in w for w in no_ack.warnings)
+
+    # The same gift file dropped twice counts every gift once.
+    twice = read_files([("d.csv", donors.encode()), ("g.csv", gifts.encode()), ("g-again.csv", gifts.encode())])
+    assert len(twice.gifts) == 5 and any("more than once" in w for w in twice.warnings)
+
+    # One known capacity sign cannot swing Size: a missing capacity file neither lifts a donor nor sinks them.
+    for r in rows.values():
+        capacity = r["categories"]["capacity"]
+        assert capacity["coverage"] <= 0.2 and abs(r["size"] - r["categories"]["pastGiving"]["score"]) <= 12

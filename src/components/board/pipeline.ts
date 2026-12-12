@@ -155,7 +155,7 @@ export interface BoardFilters {
 export const NO_FILTERS: BoardFilters = { query: "", reason: "all", label: "all", owner: "all", lastActivity: "any" };
 
 /** A card stays in Donated this many days after the gift. Then the donor is a possible donor again. */
-export const DONATED_STAYS_DAYS = 60;
+export const DONATED_STAYS_DAYS = 183; // six months' rest after a gift, the same as the formula's rest period
 
 export const filtersActive = (f: BoardFilters) => f.query.trim() !== "" || f.reason !== "all" || f.label !== "all" || f.owner !== "all" || f.lastActivity !== "any";
 
@@ -343,7 +343,7 @@ export function buildModel(source: BoardSource): BoardModel {
     if (tool.length === 0 && (recentExport.length === 0 || donor.do_not_solicit)) continue;
 
     // Contacts that count towards "gave after we reached out": only those in the current round.
-    // A round starts afresh when staff put the card back on the list, or 60 days after a gift.
+    // A round starts afresh when staff put the card back on the list, or six months after a gift.
     const fresh = freshFrom.get(id) ?? null;
     const inRound = [...recentExport.filter((e) => fresh === null || e.date > fresh.date), ...tool.slice(fresh === null ? 0 : fresh.index + 1).filter((e) => e.kind !== null)];
     const giftsOf = (list: HistoryEntry[]) => {
@@ -554,7 +554,7 @@ function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean
     if (!r) return false;
     const has = (text: string) => r.factors.some((f) => f.label.includes(text));
     if (filters.reason === "card_failed" && r.situation !== "card_failed") return false;
-    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year") return false;
+    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year" && r.situation !== "lapsed_longer") return false;
     if (filters.reason === "new" && r.situation !== "first_gift_this_season") return false;
     if (filters.reason === "volunteer" && !has("Volunteered")) return false;
     if (filters.reason === "pledge" && !has("will give at year end")) return false;

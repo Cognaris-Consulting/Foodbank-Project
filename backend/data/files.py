@@ -182,6 +182,8 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
             report["droppedColumns"] = [h for h in header if h.lower() not in kept]
             if kind == "appeals":
                 continue
+            if kind == "gifts" and "acknowledged" not in index:
+                data.warnings.append(f'"{name}" has no "acknowledged" column, so the tool cannot tell which gifts still need a thank-you. Thank first will be empty.')
 
             def get(row: list[str], col: str) -> str:
                 i = index.get(col)
@@ -210,7 +212,8 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
                         else "Card failed" if "fail" in status else None,
                         "monthly_amount": to_number(get(row, "monthly_amount")),
                         "giving_society_fy26": get(row, "giving_society_fy26") or None,
-                        "volunteer_hours_last_12_mo": to_number(get(row, "volunteer_hours_last_12_mo")),
+                        # A negative number of hours is a typing mistake: treat it as unknown.
+                        "volunteer_hours_last_12_mo": (lambda h: h if h is not None and h >= 0 else None)(to_number(get(row, "volunteer_hours_last_12_mo"))),
                         "events_attended": [e.strip() for e in re.split(r"[;|]", get(row, "events_attended")) if e.strip()],
                         "phone": next((v for v in (get(row, c) for c in PHONE_COLUMNS) if v), None),
                         "email": next((v for v in (get(row, c) for c in EMAIL_COLUMNS) if v), None),
@@ -231,7 +234,9 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
                         "gift_type": gift_type,
                         "kind": _gift_kind(gift_type, method),
                         "in_kind_pounds": int(pounds[1].replace(",", "")) if pounds else None,
-                        "acknowledged": yes_no(get(row, "acknowledged")) is True,
+                        # Only a clear "no" means a thank-you is due. A blank is unknown, and unknown is never
+                        # counted as "not thanked", or one missing column would put every gift on Thank first.
+                        "acknowledged": yes_no(get(row, "acknowledged")) is not False,
                     })
                 elif kind == "contacts":
                     contact_date = to_iso_date(get(row, "date"))
@@ -268,6 +273,28 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
         data.warnings.append(f"{duplicates} donor(s) were listed more than once. One row was kept for each.")
     data.donors = list(by_id.values())
 
+    # The same gift or contact loaded twice (the same file dropped again, or two overlapping exports) counts once.
+    seen_gifts: set[str] = set()
+    unique_gifts = []
+    for g in gifts:
+        key = g["gift_id"] if not g["gift_id"].startswith("row-") else f'{g["constituent_id"]}|{g["gift_date"]}|{g["amount"]}|{g["gift_type"]}|{g["gift_id"]}'
+        if key in seen_gifts:
+            continue
+        seen_gifts.add(key)
+        unique_gifts.append(g)
+    seen_contacts: set[tuple] = set()
+    unique_contacts = []
+    for c in contacts:
+        key = (c["date"], c["constituent_id"], c["staff_role"], c["contact_type"], c["outcome"])
+        if key in seen_contacts:
+            continue
+        seen_contacts.add(key)
+        unique_contacts.append(c)
+    repeats = len(gifts) - len(unique_gifts) + len(contacts) - len(unique_contacts)
+    if repeats:
+        data.warnings.append(f"{repeats:,} gift or contact row(s) appeared more than once and were counted once.")
+    gifts, contacts = unique_gifts, unique_contacts
+
     known = (lambda cid: cid in by_id) if by_id else (lambda cid: True)
     data.gifts = [g for g in gifts if known(g["constituent_id"])]
     data.contacts = [c for c in contacts if known(c["constituent_id"])]
@@ -291,3 +318,39 @@ def read_folder(folder: str | Path) -> DonorData:
     paths = sorted(p for p in Path(folder).iterdir()
                    if p.suffix.lower() in (".csv", ".xlsx", ".xlsm") and "ANSWER_KEY" not in p.name.upper())
     return read_files([(p.name, p.read_bytes()) for p in paths])
+
+
+_CHECK = [
+    ("donors", "Donors", "required", "The donor file is missing. Without it there is nobody to list."),
+    ("gifts", "Gifts", "required", "The gift file is missing. Without gifts nobody can be ranked."),
+    ("contacts", "Contact log", "recommended",
+     "The contact log is missing, so donors you reached recently cannot be left off the list. Add it if you have it."),
+    ("capacity", "Capacity file", "optional", ""),
+]
+
+
+def check_files(data: DonorData) -> dict:
+    """Did every file we need arrive? `ok` is False when a required file is missing or empty."""
+    used = {"donors": len(data.donors), "gifts": len(data.gifts), "contacts": len(data.contacts), "capacity": len(data.capacity)}
+    items, cautions = [], []
+    for kind, label, needed, missing in _CHECK:
+        reports = [f for f in data.files if f["kind"] == kind]
+        skipped, total = sum(f["skipped"] for f in reports), sum(f["rows"] for f in reports)
+        found = used[kind] > 0
+        note = "" if found else missing
+        if found and total and skipped / total > 0.05:
+            note = f"{skipped:,} of {total:,} rows in the {label.lower()} file could not be read. Check it is the right export."
+        if note and (found or needed == "recommended"):
+            cautions.append(note)
+        items.append({"kind": kind, "label": label, "needed": needed, "found": found, "rows": used[kind], "skipped": skipped,
+                      "fileName": reports[0]["fileName"] if reports else None, "note": note})
+    if used["donors"] and used["gifts"]:
+        with_gifts = {g["constituent_id"] for g in data.gifts}
+        share = sum(d["constituent_id"] in with_gifts for d in data.donors) / used["donors"]
+        if share < 0.5:
+            cautions.append(f"Only {round(share * 100)}% of the donors have any gift in the gift file. The two files may be from different exports.")
+    missing_required = [i["label"] for i in items if i["needed"] == "required" and not i["found"]]
+    summary = " · ".join(
+        f"{i['label']} {i['rows']:,}" if i["found"] else f"{i['label']} {'not loaded (optional)' if i['needed'] == 'optional' else 'MISSING'}"
+        for i in items)
+    return {"ok": not missing_required, "items": items, "missingRequired": missing_required, "summary": summary, "cautions": cautions}

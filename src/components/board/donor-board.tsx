@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig } from "motion/react";
-import { ChevronDown, Clock, Info, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Clock, Download, Info, Search, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -22,8 +22,8 @@ import { BoardColumn } from "./board-column";
 import { BoardMessage, BoardSkeleton } from "./board-states";
 import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
-import { DropZone } from "./drop-zone";
-import { ExportMenu } from "./export-menu";
+import { DropZone, LoadFilesButton } from "./drop-zone";
+import { ExportMenu, saveThisWeeksList } from "./export-menu";
 import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
 import { useBoard } from "./use-board";
@@ -192,6 +192,25 @@ export function DonorBoard() {
                 </span>
               </>
             )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <LoadFilesButton busy={reading} onFiles={onFiles} />
+            <Button
+              size="lg"
+              className="h-9 gap-2 px-3 text-[13px] whitespace-nowrap"
+              disabled={!ready || board.lists === null}
+              title="Saves every list as one Excel file, with reasons, next steps and blank columns for your notes. It has names, so keep it on this laptop."
+              onClick={() => {
+                if (!board.lists) return;
+                saveThisWeeksList(board.lists, settings.asOf, board.engineState === "on").then(
+                  (fileName) => toast.success("This week's list saved", { description: `${fileName} is in your Downloads folder.` }),
+                  () => toast.error("The list was not saved", { description: "Something went wrong while building the file." }),
+                );
+              }}
+            >
+              <Download />
+              Save this week&apos;s list
+            </Button>
           </div>
         </header>
 
