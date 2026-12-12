@@ -31,7 +31,6 @@ import { useBoard } from "./use-board";
 const REASONS: { value: ReasonFilter; label: string }[] = [
   { value: "all", label: "Any reason" },
   { value: "lapsed", label: "Gave last year, not yet this year" },
-  { value: "card_failed", label: "Monthly card failed" },
   { value: "new", label: "First gift this season" },
   { value: "volunteer", label: "Volunteers and gives" },
   { value: "pledge", label: "Said they would give at year end" },
