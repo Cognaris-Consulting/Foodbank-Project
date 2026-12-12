@@ -1,3 +1,31 @@
+# Test files
+
+**Every donor here is invented.** There are three kinds of test:
+
+1. **`correct/` and `incorrect/`**: the same 40 donors twice, once clean and once with 29 mistakes. Start here.
+2. **[`crm-export/`](crm-export/README.md)**: the same donors, laid out like an export from a donor system. **The tool cannot read these yet.**
+3. **The single files below**: one problem each.
+
+## Correct and incorrect sets
+
+Each folder has `donors.csv`, `gifts.csv` and `contacts.csv`, ready to drop on the board together. `incorrect/LIST-OF-MISTAKES.csv` says what is wrong in each place and what should happen. Don't drop that file on the board.
+
+The real giving is the same in both, so **if every mistake is handled well, each donor has the same total in both sets.**
+
+    backend/.venv/bin/python docs/flex-video/test-files/check_sets.py
+
+Run on December 12, 2026, on `main` at e38b877: **16 of 21 checks passed.** What failed:
+
+| Mistake | What happens now |
+|---|---|
+| 26. Contact type holds a name, phone number and address | All of it is copied into the file for Claude |
+| 22. Gift dated 2062 | Counted, and it becomes the latest gift date |
+| 27. Contact dated 2062 | Kept |
+| 6. Text in the phone and email columns | Offered as contact details: "call after 5" |
+| 8. Donor ID in lower case | The donor loses all their gifts. There is a warning, but it doesn't say who |
+
+The last check, "every donor's total is the same", fails because of 8 and 22.
+
 # Messy test files
 
 Small files that are wrong on purpose, to see what the tool does with a messy export. **Every donor is invented** (T001 to T006). Don't use them in the demo.

@@ -1,0 +1,27 @@
+number,file,donor_or_gift,what_is_wrong,what_should_happen
+1,Constituents Export.csv,T0002,Solicit code typed in lower case with a space after it,Still treat it as do not solicit
+2,Constituents Export.csv,T0003,Solicit code says No Phone Calls,"Can be emailed or mailed, never called"
+3,Constituents Export.csv,T0004,Type is misspelled: Individaul,"Keep the donor, and warn or show the type as Other"
+4,Constituents Export.csv,T0006,Volunteer hours are negative,Ignore the hours; the score is never below zero
+5,Constituents Export.csv,T0008,Name is blank,Keep the donor and show the ID in place of the name
+6,Constituents Export.csv,T0009,Phone and email hold text that is neither,Don't offer them as links to call or email
+7,Constituents Export.csv,T0011,Spaces around the ID,Trim them so the gifts still match
+8,Constituents Export.csv,T0012,"ID is in lower case here, upper case in the gifts","Match anyway, or warn that the gifts have no donor"
+9,Constituents Export.csv,T0014,Listed twice; the second row says do not solicit,"Keep one row, and don't ask them"
+10,Constituents Export.csv,(no ID),A row with no donor ID,Leave it out and say so
+11,Gifts Export.csv,T0012 TG0038,Belongs to the donor whose ID is in lower case,Count it for T0012
+12,Gifts Export.csv,T0005 TG0009,The same gift listed twice,Count it once and say so
+13,Gifts Export.csv,T0010 TG0035,Same gift ID twice with different amounts,"Count one, and warn that they disagree"
+14,Gifts Export.csv,T0013 TB01,February 30 does not exist,Leave it out and say so
+15,Gifts Export.csv,T0013 TB02,Date is blank,Leave it out and say so
+16,Gifts Export.csv,T0015 TB03,Amount is blank,Leave it out and say so; not a $0 gift
+17,Gifts Export.csv,T0015 TB04,Amount is in words,Leave it out and say so
+18,Gifts Export.csv,T0016 TB05,"Refund, shown in brackets: ($100.00)",Not counted as a gift; say it is a refund
+19,Gifts Export.csv,T0017 TB06,Year typed as 2062,Leave it out and say so; never the latest gift date
+20,Gifts Export.csv,T9999 TB07,Donor is not in the donor file,Leave it out and say so
+21,Gifts Export.csv,(no ID) TB08,No donor ID,Leave it out and say so
+22,Gifts Export.csv,T0021 TG0073,Acknowledged is blank,"Unknown, so not listed as needing a thank-you"
+23,Actions Export.csv,T0019,"Action Category holds a name, phone number and address",Never reaches the file for Claude
+24,Actions Export.csv,T0020,Year typed as 2062,Leave it out and say so; doesn't hide the donor
+25,Actions Export.csv,T0022,Date is blank,Leave it out and say so
+26,Actions Export.csv,T9999,Donor is not in the donor file,Leave it out and say so

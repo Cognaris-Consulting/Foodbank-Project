@@ -1,0 +1,41 @@
+constituent_id,display_name,constituent_type,zip,has_email,has_phone,do_not_solicit,assigned_to,monthly_status,monthly_amount,volunteer_hours_last_12_mo,events_attended,phone,email
+T0001,Maren Testwood & Sable Testwood,Household,77301,yes,yes,no,,,,4,25GALA,(936) 555-0110,donor.t0001@example.org
+T0002,Tobin Testwood,Individual,77301,yes,yes,no,,,,0,,(936) 555-0111,donor.t0002@example.org
+T0003,Lark Testwood,Individual,77301,yes,yes,no,,,,4,,(936) 555-0112,donor.t0003@example.org
+T0004,Ellis Testwood,Individual,77301,yes,no,no,,,,4,,,donor.t0004@example.org
+T0005,Wynn Samplefield,Individual,77301,yes,yes,no,,,,16,,(936) 555-0114,donor.t0005@example.org
+T0006,Corin Samplefield & Keaton Samplefield,Household,77301,no,yes,no,,,,0,,(936) 555-0115,
+T0007,Dale Samplefield,Individual,77301,yes,yes,no,,Active,25,0,,(936) 555-0116,donor.t0007@example.org
+T0008,Sable Samplefield,Individual,77301,yes,no,no,,,,8,,,donor.t0008@example.org
+T0009,Perrin Mockridge,Individual,77301,yes,yes,no,,,,4,,(936) 555-0118,donor.t0009@example.org
+T0010,Adair Mockridge,Individual,77301,yes,yes,yes,,,,8,25GALA,(936) 555-0119,donor.t0010@example.org
+T0011,Hollin Mockridge & Teagan Mockridge,Household,77301,yes,yes,no,,,,0,,(936) 555-0120,donor.t0011@example.org
+T0012,Merle Mockridge,Individual,77301,no,no,no,,,,0,,,
+T0013,Keaton Demoford,Individual,77301,yes,yes,no,,,,0,,(936) 555-0122,donor.t0013@example.org
+T0014,Briar Demoford,Individual,77301,yes,yes,no,,,,0,,(936) 555-0123,donor.t0014@example.org
+T0015,Linden Demoford,Individual,77301,yes,yes,no,,,,8,,(936) 555-0124,donor.t0015@example.org
+T0016,Oakley Demoford & Lark Demoford,Household,77301,yes,no,no,,,,8,,,donor.t0016@example.org
+T0017,Rory Trialstone,Individual,77301,yes,yes,no,,,,16,,(936) 555-0126,donor.t0017@example.org
+T0018,Teagan Trialstone,Individual,77301,no,yes,no,,Active,25,0,,(936) 555-0127,
+T0019,Vale Trialstone,Individual,77301,yes,yes,no,,,,0,25GALA,(936) 555-0128,donor.t0019@example.org
+T0020,Winslow Trialstone,Individual,77301,yes,no,no,,,,16,,,donor.t0020@example.org
+T0021,Maren Testwood & Sable Testwood,Household,77301,yes,yes,no,,,,0,,(936) 555-0130,donor.t0021@example.org
+T0022,Tobin Testwood,Individual,77301,yes,yes,no,,,,0,,(936) 555-0131,donor.t0022@example.org
+T0023,Lark Testwood,Individual,77301,yes,yes,no,,,,0,,(936) 555-0132,donor.t0023@example.org
+T0024,Ellis Testwood,Individual,77301,no,no,yes,,,,0,,,
+T0025,Wynn Samplefield,Individual,77301,yes,yes,no,,,,0,,(936) 555-0134,donor.t0025@example.org
+T0026,Corin Samplefield & Keaton Samplefield,Household,77301,yes,yes,no,,,,0,,(936) 555-0135,donor.t0026@example.org
+T0027,Dale Samplefield,Individual,77301,yes,yes,no,,,,0,,(936) 555-0136,donor.t0027@example.org
+T0028,Sable Samplefield,Individual,77301,yes,no,no,,,,4,25GALA,,donor.t0028@example.org
+T0029,Perrin Mockridge,Individual,77301,yes,yes,no,,,,0,,(936) 555-0138,donor.t0029@example.org
+T0030,Adair Mockridge,Individual,77301,no,yes,no,,,,0,,(936) 555-0139,
+T0031,Hollin Mockridge & Teagan Mockridge,Household,77301,yes,yes,no,,,,4,,(936) 555-0140,donor.t0031@example.org
+T0032,Merle Mockridge,Individual,77301,yes,no,no,,,,4,,,donor.t0032@example.org
+T0033,Test Business 1,Business,77301,yes,yes,no,,,,16,,(936) 555-0142,donor.t0033@example.org
+T0034,Test Business 2,Business,77301,yes,yes,no,,,,0,,(936) 555-0143,donor.t0034@example.org
+T0035,Test Business 3,Business,77301,yes,yes,no,,,,8,,(936) 555-0144,donor.t0035@example.org
+T0036,Test Business 4,Business,77301,no,no,no,,,,8,,,
+T0037,Test Faith Group 1,Faith or civic group,77301,yes,yes,no,,,,0,25GALA,(936) 555-0146,donor.t0037@example.org
+T0038,Test Faith Group 2,Faith or civic group,77301,yes,yes,no,,,,0,,(936) 555-0147,donor.t0038@example.org
+T0039,Test Foundation 1,Foundation,77301,yes,yes,no,Development Director,,,8,,(936) 555-0148,donor.t0039@example.org
+T0040,Test Foundation 2,Foundation,77301,yes,no,no,Development Director,,,16,,,donor.t0040@example.org
