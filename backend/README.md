@@ -25,6 +25,15 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `GET /sample` | optional `?model=false` to skip the models | `EngineResult` for the invented sample files |
 | `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
 
+| `GET /export/this-week?format=csv` or `xlsx` | nothing; uses the files loaded last | This week's list, with names, as a download |
+| `GET /export/activities?format=csv` or `xlsx` | nothing | Every logged activity, with names, for staff to upload to Raiser's Edge |
+| `GET /export/for-claude` | optional `?detail=deidentified` | The file for Claude: CSV, never names. By default it has the donor ID and the real values. With `detail=deidentified` it has a random code and bands. The header `X-Has-Names` says `no` |
+| `GET /activities` | nothing | `{ activities: [...] }`. With files loaded, each has `givenSinceContact`, which fills the Donated column |
+| `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes? }` | The saved activity, with its `id` |
+| `DELETE /activities` | nothing | `{ cleared: n }`, for a "Clear saved activity" button |
+
+The exports answer `409` until files or the sample have been loaded.
+
 `EngineResult` (see `src/types/index.ts`):
 
 - `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
@@ -36,16 +45,35 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 Errors come back as `{ "detail": "plain sentence" }` with status 400, 413 or 500. File contents are never echoed.
 
 From the screen, use the helpers already in `src/lib/data/engine.ts`: `engineIsRunning()`, `engineSample()`,
-`engineAnalyze(files, settings)`. Each returns `null` if the back end is not running.
+`engineAnalyze(files, settings)`, `engineExportUrl(kind, format)`, `engineActivities()`, `engineLogActivity(activity)`
+and `engineClearActivities()`. Each returns `null` if the back end is not running.
 
-**Not built yet in Python** (the TypeScript in `src/lib/data` still does these in the browser):
-the three export files, and the activity log.
+### What the file for Claude holds
+
+The food bank's rule for anything that goes to Claude: names, addresses and contact details stay out;
+"work on donor IDs and giving patterns". So the default file keeps what Claude needs to be useful:
+
+| | Default (`full`) | `deidentified` |
+|---|---|---|
+| Who | The donor ID (`constituent_id`) | A random code such as `D-7KQ2MX`, the same every week |
+| Scores, amounts, dates | The real values, and the reason line | Bands only; no dates, no reason line |
+| Names, addresses, contact details, ZIP, assigned staff, property notes | Never | Never |
+
+The random code is not worked out from the ID, so it cannot be reversed. The staff list carries the same code
+in `code_in_file_for_claude`, so Claude's output can be matched back. Use `deidentified` if the food bank's
+final rules for donor data in AI turn out stricter than today's.
+
+The activity log is one file on the laptop, `backend/activity-log.json`. It holds donor IDs and staff notes,
+so it is never committed. The same goes for `backend/claude-codes.json`, which is the key to the random codes.
 
 ## Layout
 
 | Folder | What |
 |---|---|
 | `data/files.py` | Reads CSV and Excel. Files are recognised by their columns. Only allow-listed columns are kept; ZIP codes are dropped. Macros are never run. Files named `ANSWER_KEY` are never opened. |
+| `data/exports.py` | The three export files. The file for Claude is built from a fixed column list and refuses to build if a donor name is found in it. |
+| `data/claude_codes.py` | The random codes for the de-identified file, kept in `backend/claude-codes.json` on the laptop so a donor has the same code every week. |
+| `data/activity_log.py` | The activity log, kept in one file on the laptop. |
 | `logic/two_value.py` | **The two-value formula in `docs/plan.md`.** Likelihood (Giving habit, Timing, Connection) and Size (Past giving, Capacity), every item scored 0 to 100, blanks left out of the average. Priority = Likelihood x Size / 100. |
 | `logic/formula.py` | The three lists, who is left out, reasons, next step, chance of giving by Likelihood band, likely gift, suggested ask, tracking counts. |
 | `logic/models.py` | The prediction models (below). |
