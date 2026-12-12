@@ -138,6 +138,30 @@ export interface Settings {
   newDonorSlots: number;
   /** Pipeline columns, left to right. Staff can add their own. */
   steps: string[];
+  /** The two-value formula's category weights (Python back end). Each is a slider. */
+  weights?: CategoryWeights;
+}
+
+export type CategoryKey = "givingHabit" | "timing" | "connection" | "pastGiving" | "capacity";
+/** Giving habit, Timing and Connection make Likelihood. Past giving and Capacity make Size. */
+export type CategoryWeights = Record<CategoryKey, number>;
+
+/** One scored item inside a category, e.g. "Years in a row": 100. */
+export interface ScoredItem {
+  label: string;
+  /** 0 to 100. null = unknown: left out of the average, never counted as zero. */
+  score: number | null;
+  /** A few words on why, e.g. "3 fiscal years running". */
+  note: string;
+  /** true when it came from the invented capacity file. */
+  invented: boolean;
+}
+
+export interface CategoryScore {
+  label: string;
+  /** Average of the items that have data. null when none do. */
+  score: number | null;
+  items: ScoredItem[];
 }
 
 // ------------------------------------------------------- what the logic returns
@@ -183,8 +207,16 @@ export interface RankedDonor {
   kind: DonorKind;
   /** 1 = first. Rank within the list it was built for. */
   rank: number;
-  /** size x risk x (1 + capacity boost + connection boost). */
+  /** The rank is by this. Python back end: Likelihood x Size / 100. Browser fallback: the earlier formula. */
   priority: number;
+  /** Will they give? 0 to 100. Python back end only. */
+  likelihood?: number;
+  /** How much? 0 to 100. Python back end only. */
+  size?: number;
+  /** The five category scores behind Likelihood and Size, with every item. Python back end only. */
+  categories?: Record<CategoryKey, CategoryScore>;
+  /** Median of their past one-time gifts, rounded. null when they have none. Python back end only. */
+  likelyGift?: number | null;
   /** Average given per fiscal year in the years they gave; monthly x 12 if higher. */
   yearlyValue: number;
   /** Where yearlyValue ranks among donors of the same kind, 0 to 100. */
@@ -300,6 +332,9 @@ export interface CallLists {
   forDirector: RankedDonor[];
   /** Every scored donor, best first, for sorting and for the column totals. */
   all: RankedDonor[];
+  /** The formula in words, and the weights used. Python back end only. */
+  formula?: string;
+  weights?: CategoryWeights;
   leftOut: LeftOut;
 }
 

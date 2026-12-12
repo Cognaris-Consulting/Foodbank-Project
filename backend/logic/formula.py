@@ -1,6 +1,6 @@
-"""The formula and the three lists from docs/plan.md. Pure: data and settings in, lists out.
+"""The three lists from docs/plan.md, ranked by the two-value formula. Pure: data and settings in, lists out.
 
-    Priority = size among similar donors x risk x (1 + capacity boost + connection boost)
+    Priority = Likelihood x Size / 100        (the scoring itself is in two_value.py)
 
 This is a port of src/lib/logic (the TypeScript reference). test_backend.py checks that the
 two give the same lists on the sample files.
@@ -28,6 +28,8 @@ DEFAULT_SETTINGS = {
     "organizationSlots": 3,
     "newDonorSlots": 2,
     "steps": ["To contact", "Contacted", "Responded", "Donated"],
+    # The two-value formula's category weights. Each is a slider.
+    "weights": {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40},
 }
 
 W = {
@@ -110,7 +112,7 @@ def dollars(amount: float) -> str:
 def _empty_stats() -> dict:
     return {"cashByFy": defaultdict(float), "countByFy": defaultdict(int), "cashGiftCount": 0, "firstCashDate": None,
             "lastCash": None, "usualMonth": None, "lastRecurringDate": None, "capacityMethods": [], "lastInKindDate": None,
-            "askGifts": [], "_months": [0] * 13}
+            "askGifts": [], "cashDates": [], "largestCash": 0.0, "lastSponsorOrDrive": None, "_months": [0] * 13}
 
 
 NO_GIFTS = _empty_stats()
@@ -126,6 +128,7 @@ def gift_stats_by_donor(gifts: list[dict], as_of: str) -> dict[str, dict]:
         if g["kind"] == "in_kind" or g["amount"] <= 0:
             if g["kind"] == "in_kind":
                 s["lastInKindDate"] = g["gift_date"]
+                s["lastSponsorOrDrive"] = g["gift_date"]
             continue
         fy = fiscal_year_of(g["gift_date"])
         s["cashByFy"][fy] += g["amount"]
@@ -134,6 +137,10 @@ def gift_stats_by_donor(gifts: list[dict], as_of: str) -> dict[str, dict]:
         if s["firstCashDate"] is None:
             s["firstCashDate"] = g["gift_date"]
         s["lastCash"] = {"date": g["gift_date"], "amount": g["amount"]}
+        s["cashDates"].append(g["gift_date"])
+        s["largestCash"] = max(s["largestCash"], g["amount"])
+        if g["kind"] == "sponsorship":
+            s["lastSponsorOrDrive"] = g["gift_date"]
         if g["kind"] == "recurring":
             s["lastRecurringDate"] = g["gift_date"]
         else:
@@ -254,7 +261,8 @@ def contact_facts_by_donor(contacts: list[dict], as_of: str) -> dict[str, dict]:
     facts: dict[str, dict] = {}
     for c in sorted((c for c in contacts if c["date"] <= as_of), key=lambda c: c["date"]):
         f = facts.setdefault(c["constituent_id"], {"last": None, "lastReal": None, "tourInLastYear": False,
-                                                    "goodContactInLastYear": False, "lastPledgeDate": None})
+                                                    "goodContactInLastYear": False, "lastPledgeDate": None,
+                                                    "strongOutcomeInLastYear": None})
         kind = c["contact_type"].lower()
         f["last"] = c
         if kind in REAL_CONTACT_TYPES:
@@ -266,6 +274,9 @@ def contact_facts_by_donor(contacts: list[dict], as_of: str) -> dict[str, dict]:
                 f["goodContactInLastYear"] = True
             if c["outcome"].lower() == "will give at year end":
                 f["lastPledgeDate"] = c["date"]
+                f["strongOutcomeInLastYear"] = "Said they will give at year end"
+            elif c["outcome"].lower() == "asked for a tour" and f["strongOutcomeInLastYear"] is None:
+                f["strongOutcomeInLastYear"] = "Asked for a tour"
     return facts
 
 
@@ -432,39 +443,84 @@ def build_thank_first(data: DonorData, settings: dict) -> list[dict]:
     return sorted(items, key=lambda t: (-t["daysWaiting"], t["constituent_id"]))
 
 
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    v = sorted(values)
+    mid = len(v) // 2
+    return v[mid] if len(v) % 2 == 1 else (v[mid - 1] + v[mid]) / 2
+
+
 def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
+    from . import two_value as tv  # imported here because two_value uses the helpers above
+
     settings = {**DEFAULT_SETTINGS, **(settings or {})}
-    settings["risk"] = {**DEFAULT_SETTINGS["risk"], **settings.get("risk", {})}
+    weights = {**tv.DEFAULT_WEIGHTS, **(settings.get("weights") or {})}
     as_of = settings["asOf"]
-    stats = gift_stats_by_donor(data.gifts, as_of)
-    contacts = contact_facts_by_donor(data.contacts, as_of)
     capacity = {row["constituent_id"]: row for row in data.capacity}
-    chances = ChanceTable(data.gifts, as_of)
-    season_start = f"{fiscal_year_of(as_of) - 1}-10-01"
     quiet_from = add_days(as_of, -settings["quietDays"])
 
-    values: dict[str, dict[str, float]] = {"person": {}, "organization": {}}
-    for d in data.donors:
-        values[d["kind"]][d["constituent_id"]] = yearly_value(stats.get(d["constituent_id"], NO_GIFTS), as_of, d["monthly_amount"])
-    size = {kind: percentiles(v) for kind, v in values.items()}
+    def score_everyone(when: str) -> dict[str, dict]:
+        """Likelihood and Size for every donor, using only what was known on `when`."""
+        stats = gift_stats_by_donor(data.gifts, when)
+        contacts = contact_facts_by_donor(data.contacts, when)
+        raw: dict[str, dict[str, dict[str, float]]] = {k: {"person": {}, "organization": {}} for k in ("typical", "largest", "yearly")}
+        for d in data.donors:
+            s = stats.get(d["constituent_id"])
+            if s is None or s["lastCash"] is None:
+                continue
+            typical = _median(s["askGifts"])
+            if typical is not None:
+                raw["typical"][d["kind"]][d["constituent_id"]] = typical
+            raw["largest"][d["kind"]][d["constituent_id"]] = s["largestCash"]
+            raw["yearly"][d["kind"]][d["constituent_id"]] = yearly_value(s, when, d["monthly_amount"])
+        # "Similar donors": people are compared with people, organizations with organizations.
+        pct = {key: {kind: percentiles(values) for kind, values in by_kind.items()} for key, by_kind in raw.items()}
+        scored = {}
+        for d in data.donors:
+            cid = d["constituent_id"]
+            s = stats.get(cid, NO_GIFTS)
+            c = contacts.get(cid)
+            likelihood_cats = tv.likelihood_categories(d, s, c, when)
+            size_cats = tv.size_categories(d, s, capacity.get(cid), {key: pct[key][d["kind"]].get(cid) for key in raw})
+            likelihood, size, priority = tv.combine(likelihood_cats, size_cats, weights)
+            scored[cid] = {"stats": s, "contacts": c, "categories": {**likelihood_cats, **size_cats}, "likelihood": likelihood,
+                           "size": size, "priority": priority, "situation": tv.situation_of(d, s, when),
+                           "yearly": raw["yearly"][d["kind"]].get(cid, 0.0), "sizePct": pct["yearly"][d["kind"]].get(cid, 0)}
+        return scored
+
+    now = score_everyone(as_of)
+
+    # Chance of giving: donors in the same Likelihood band on this date last year, and how many gave by June 30.
+    then_date = add_years(as_of, -1)
+    window_end = min(f"{fiscal_year_of(then_date)}-06-30", as_of)
+    gave_after = {g["constituent_id"] for g in data.gifts
+                  if g["amount"] > 0 and g["kind"] != "in_kind" and then_date < g["gift_date"] <= window_end}
+    bands = [[0, 0] for _ in range(10)]
+    for cid, r in score_everyone(then_date).items():
+        if r["situation"] is None or r["stats"]["lastCash"] is None:
+            continue
+        band = min(9, r["likelihood"] // 10)
+        bands[band][1] += 1
+        bands[band][0] += cid in gave_after
+
+    def chance_for(likelihood: int) -> dict | None:
+        band = min(9, likelihood // 10)
+        for spread in range(10):  # widen the band until there are enough similar donors to count
+            lo, hi = max(0, band - spread), min(9, band + spread)
+            gave = sum(bands[i][0] for i in range(lo, hi + 1))
+            total = sum(bands[i][1] for i in range(lo, hi + 1))
+            if total >= MIN_SIMILAR:
+                return {"percent": js_round(100 * gave / total), "similarCount": total,
+                        "basis": f"donors with a Likelihood of {lo * 10} to {hi * 10 + 10} on this date last year"}
+        return None
 
     left_out = {"doNotSolicit": 0, "contactedRecently": 0, "noSituation": 0}
     scored = []
     for d in data.donors:
         cid = d["constituent_id"]
-        s = stats.get(cid, NO_GIFTS)
-        c = contacts.get(cid)
-        p = position(s, as_of)
-        still_arriving = s["lastRecurringDate"] is not None and days_between(s["lastRecurringDate"], as_of) <= MONTHLY_STILL_ARRIVING_DAYS
-
-        situation = None
-        if d["monthly_status"] == "Card failed":
-            situation = "card_failed"
-        elif p["gaveLast"] and not p["gaveThis"]:
-            situation = "lapsed_two_years" if p["gaveBefore"] else "lapsed_one_year"
-        elif s["firstCashDate"] is not None and s["firstCashDate"] >= season_start:
-            situation = "first_gift_this_season"
-
+        r = now[cid]
+        s, c, situation = r["stats"], r["contacts"], r["situation"]
         if situation is None:
             left_out["noSituation"] += 1
             continue
@@ -475,29 +531,25 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
             left_out["contactedRecently"] += 1
             continue
 
+        still_arriving = s["lastRecurringDate"] is not None and days_between(s["lastRecurringDate"], as_of) <= MONTHLY_STILL_ARRIVING_DAYS
         check_status = d["monthly_status"] in ("Card failed", "Ended by donor") and still_arriving
-        cap_notes = _capacity_notes(s, capacity.get(cid), d)
-        con_notes = _connection_notes(d, s, c, as_of)
-        capacity_boost = min(settings["capacityBoostCap"], sum(n["boost"] for n in cap_notes))
-        connection_boost = min(settings["connectionBoostCap"], sum(n["boost"] for n in con_notes))
-        value = values[d["kind"]][cid]
-        size_among = size[d["kind"]][cid]
-        risk = settings["risk"][situation]
-        priority = js_round(size_among * risk * (1 + capacity_boost + connection_boost) * 10) / 10
-
-        if p["gaveLast"] and not p["gaveThis"]:
-            chance = chances.for_lapsed(s, as_of)
-        elif situation == "first_gift_this_season":
-            chance = chances.for_new_donor()
-        else:
-            chance = None
-        notes = cap_notes + con_notes
+        notes = _capacity_notes(s, capacity.get(cid), d) + _connection_notes(d, s, c, as_of)
+        chance = chance_for(r["likelihood"])
+        likely_gift = _median(s["askGifts"])
+        cats = r["categories"]
         scored.append({
             "constituent_id": cid, "display_name": d["display_name"], "constituent_type": d["constituent_type"],
-            "kind": d["kind"], "rank": 0, "priority": priority, "yearlyValue": js_round(value),
-            "sizeAmongSimilar": size_among, "situation": situation, "riskWeight": risk,
-            "capacityBoost": capacity_boost, "connectionBoost": connection_boost, "factors": notes, "chance": chance,
-            "expectedValue": js_round(value * chance["percent"] / 100) if chance else 0,
+            "kind": d["kind"], "rank": 0,
+            "priority": r["priority"], "likelihood": r["likelihood"], "size": r["size"], "categories": cats,
+            "yearlyValue": js_round(r["yearly"]), "sizeAmongSimilar": r["sizePct"], "situation": situation,
+            # Kept so earlier screens still work: the old formula's fields, filled from the new categories.
+            "riskWeight": (cats["timing"]["score"] or 0) / 100,
+            "capacityBoost": (cats["capacity"]["score"] or 0) / 100,
+            "connectionBoost": (cats["connection"]["score"] or 0) / 100,
+            "factors": notes, "chance": chance,
+            "likelyGift": _round_ask(likely_gift) if likely_gift is not None else None,
+            # Expected value = chance x likely gift (docs/plan.md).
+            "expectedValue": js_round(likely_gift * chance["percent"] / 100) if chance and likely_gift is not None else 0,
             "reason": _reason(situation, d, s, as_of, check_status, notes), "nextStep": next_step_for(d),
             "checkStatus": check_status, "suggestedAsk": suggested_ask(s, situation),
             "yearsInARow": years_in_a_row(s, as_of),
@@ -532,6 +584,8 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
 
     return {
         "asOf": as_of,
+        "formula": "Priority = Likelihood x Size / 100",
+        "weights": weights,
         "thankFirst": build_thank_first(data, settings),
         "thisWeek": ranked([r for r in rest if r["constituent_id"] in picked]),
         "forDirector": ranked(directors),

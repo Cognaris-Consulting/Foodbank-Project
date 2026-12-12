@@ -11,11 +11,15 @@ export type SortKey =
   | "connection"
   | "loyalty"
   | "suggested_ask"
+  | "likelihood"
+  | "size"
   | "model_chance"
   | "model_expected";
 
 export const SORT_OPTIONS: { key: SortKey; label: string; description: string; needsEngine: boolean }[] = [
-  { key: "priority", label: "Best overall", description: "The formula: size among similar donors, risk, capacity and connection together.", needsEngine: false },
+  { key: "priority", label: "Best overall", description: "The formula's own rank: Likelihood times Size.", needsEngine: false },
+  { key: "likelihood", label: "Likelihood: will they give?", description: "Giving habit, timing and connection, scored 0 to 100.", needsEngine: true },
+  { key: "size", label: "Size: how much?", description: "Past giving and capacity, scored 0 to 100.", needsEngine: true },
   { key: "chance", label: "Most likely to give by June", description: "What share of similar donors gave by June last year.", needsEngine: false },
   { key: "expected_value", label: "Most expected dollars", description: "Yearly value times the chance of giving by June.", needsEngine: false },
   { key: "yearly_value", label: "Largest donors", description: "Average given per fiscal year.", needsEngine: false },
@@ -35,6 +39,8 @@ const value: Record<SortKey, (r: RankedDonor) => number> = {
   connection: (r) => r.connectionBoost,
   loyalty: (r) => r.yearsInARow,
   suggested_ask: (r) => r.suggestedAsk?.high ?? -1,
+  likelihood: (r) => r.likelihood ?? -1,
+  size: (r) => r.size ?? -1,
   model_chance: (r) => r.model?.chance60Pct ?? -1,
   model_expected: (r) => r.model?.expected60 ?? -1,
 };

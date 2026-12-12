@@ -33,28 +33,72 @@ def test_reads_the_sample(data):
     assert "zip" in next(f for f in data.files if f["kind"] == "donors")["droppedColumns"]
 
 
-def test_same_lists_as_the_browser_logic(data):
-    """The Python formula and the TypeScript formula must agree on every scored donor."""
-    expected = json.loads((ROOT / "backend" / "logic" / "lists_from_typescript.json").read_text(encoding="utf-8"))
+def test_two_value_formula(data):
+    """Likelihood and Size are 0 to 100, built from categories, and priority is their product over 100."""
     lists = build_call_lists(data)
-    assert lists["asOf"] == expected["asOf"]
-    assert lists["leftOut"] == expected["leftOut"]
-    assert [r["constituent_id"] for r in lists["thisWeek"]] == expected["thisWeek"]
-    assert [r["constituent_id"] for r in lists["forDirector"]] == expected["forDirector"]
-    assert [[t["constituent_id"], t["gift_id"], t["daysWaiting"], t["reason"], t["nextStep"]] for t in lists["thankFirst"]] == expected["thankFirst"]
-    assert len(lists["all"]) == len(expected["all"])
-    for mine, theirs in zip(lists["all"], expected["all"]):
-        got = {
-            "id": mine["constituent_id"], "rank": mine["rank"], "priority": mine["priority"], "yearlyValue": mine["yearlyValue"],
-            "size": mine["sizeAmongSimilar"], "situation": mine["situation"], "capacityBoost": round(mine["capacityBoost"], 4),
-            "connectionBoost": round(mine["connectionBoost"], 4),
-            "chance": [mine["chance"]["percent"], mine["chance"]["similarCount"], mine["chance"]["basis"]] if mine["chance"] else None,
-            "expectedValue": mine["expectedValue"], "reason": mine["reason"], "nextStep": mine["nextStep"],
-            "checkStatus": mine["checkStatus"],
-            "ask": [mine["suggestedAsk"]["low"], mine["suggestedAsk"]["high"], mine["suggestedAsk"]["basis"]] if mine["suggestedAsk"] else None,
-            "yearsInARow": mine["yearsInARow"],
-        }
-        assert got == theirs, mine["constituent_id"]
+    assert lists["formula"] == "Priority = Likelihood x Size / 100"
+    assert len(lists["all"]) == 391 and len(lists["thisWeek"]) == 20
+    for r in lists["all"]:
+        assert 0 <= r["likelihood"] <= 100 and 0 <= r["size"] <= 100
+        assert r["priority"] == pytest.approx(r["likelihood"] * r["size"] / 100, abs=0.051)
+        cats = r["categories"]
+        assert set(cats) == {"givingHabit", "timing", "connection", "pastGiving", "capacity"}
+        for cat in cats.values():
+            known = [i["score"] for i in cat["items"] if i["score"] is not None]
+            assert all(0 <= v <= 100 for v in known)
+            # A category's score is the average of the items that have data; a blank is never a zero.
+            assert cat["score"] == (None if not known else pytest.approx(sum(known) / len(known), abs=0.51))
+    priorities = [r["priority"] for r in lists["all"]]
+    assert priorities == sorted(priorities, reverse=True)
+
+
+def test_blank_capacity_does_not_punish_a_donor(data):
+    """A donor with no capacity row keeps a Size from past giving alone."""
+    stripped = read_files([])
+    stripped.donors, stripped.gifts, stripped.contacts, stripped.capacity = data.donors, data.gifts, data.contacts, []
+    with_file = {r["constituent_id"]: r for r in build_call_lists(data)["all"]}
+    without = {r["constituent_id"]: r for r in build_call_lists(stripped)["all"]}
+    assert set(with_file) == set(without)
+    for r in without.values():
+        assert all(not i["invented"] for i in r["categories"]["capacity"]["items"])
+        assert r["size"] > 0 or r["categories"]["pastGiving"]["score"] in (None, 0)
+
+
+def test_weights_are_sliders(data):
+    base = build_call_lists(data)
+    timing_only = build_call_lists(data, {"weights": {"givingHabit": 0, "connection": 0, "timing": 100}})
+    for r in timing_only["all"]:
+        assert r["likelihood"] == (r["categories"]["timing"]["score"] or 0)
+    assert [r["constituent_id"] for r in timing_only["all"]] != [r["constituent_id"] for r in base["all"]]
+    # Turning a weight to zero for a category never raises an error and never drops a donor.
+    assert len(build_call_lists(data, {"weights": {"capacity": 0}})["all"]) == len(base["all"])
+
+
+def test_chance_always_shows_enough_similar_donors(data):
+    lists = build_call_lists(data)
+    with_chance = [r for r in lists["all"] if r["chance"]]
+    assert len(with_chance) > 300
+    for r in with_chance:
+        assert r["chance"]["similarCount"] >= 20 and 0 <= r["chance"]["percent"] <= 100
+        if r["likelyGift"] is not None:
+            assert r["expectedValue"] > 0 or r["chance"]["percent"] == 0
+
+
+def test_lists_follow_the_rules(data):
+    lists = build_call_lists(data)
+    assert sum(r["isNewDonor"] for r in lists["thisWeek"]) >= 2
+    assert sum(r["kind"] == "organization" for r in lists["thisWeek"]) >= 3
+    donors = {d["constituent_id"]: d for d in data.donors}
+    for r in lists["forDirector"]:
+        d = donors[r["constituent_id"]]
+        assert d["constituent_type"] == "Foundation" or "director" in (d["assigned_to"] or "").lower()
+    assert sorted(t["constituent_id"] for t in lists["thankFirst"]) == sorted(
+        ["C104311", "C104483", "C105937", "C106078", "C106150", "C106311", "C106405", "C107380", "C107549"])
+    flagged = next(r for r in lists["all"] if r["constituent_id"] == "C106237")
+    assert flagged["checkStatus"] is True and flagged["reason"].startswith("Check status")
+    shuffled = read_files([])
+    shuffled.donors, shuffled.gifts, shuffled.contacts, shuffled.capacity = data.donors[::-1], data.gifts[::-1], data.contacts[::-1], data.capacity
+    assert [r["constituent_id"] for r in build_call_lists(shuffled)["thisWeek"]] == [r["constituent_id"] for r in lists["thisWeek"]]
 
 
 def test_do_not_solicit_and_recent_contacts_never_appear(data, result):
@@ -132,6 +176,7 @@ def test_service_runs_locally_and_does_not_leak():
     assert response.status_code == 200
     body = response.json()
     assert len(body["lists"]["thisWeek"]) == 10
+    assert all("likelihood" in r and "size" in r for r in body["lists"]["thisWeek"])
     assert body["modelReport"]["available"] is False
     # A bad request gets a plain message, never file contents or a stack trace.
     bad = client.post("/analyze", files=files[:1], data={"settings": "{not json"})
