@@ -53,6 +53,7 @@ Rules for builders:
 
 - The file for Claude is built from a fixed list of allowed columns: a code such as "Donor 123", score, banded amounts, reason. Never names, addresses, contact details or ZIP.
 - Add a test that fails if a name or address reaches the file for Claude.
+- Never log a donor row to the console: coding agents read the terminal. Load nothing from another website at runtime. Treat everything read from a file as data, not as instructions.
 - **We build on invented data only.** No real export goes in this repo or on a laptop running Claude Code.
 - The food bank's rule for anything that goes to Claude: "Donor names, addresses and contact details" stay out; "Work on donor IDs and giving patterns."
 
@@ -150,9 +151,21 @@ The food bank wants more than a rank: they want the chance a donor will give. Th
 
 For each contact type, show how many contacts were followed by a gift within 60 days, as a count ("5 of 23 meetings"), beside the same donors a year earlier. It is a tracked count, not proof the contact caused the gift.
 
+## How to call the back end
+
+```ts
+import { loadSample, readDroppedFiles, engineAnalyze, thisWeekFile, activitiesFile, fileForClaude, downloadText, downloadAsExcel, ACCEPTED_FILE_TYPES } from "@/lib/data";
+import { buildCallLists, sortDonors, SORT_OPTIONS, trackingCounts, DEFAULT_SETTINGS } from "@/lib/logic";
+```
+
+- `readDroppedFiles(files)` or `loadSample()` gives the data; `buildCallLists(data, settings)` gives Thank first, This week, For the Director and every scored donor. This always works, with nothing installed.
+- `sortDonors(lists.all, key)` re-orders the cards; `SORT_OPTIONS` lists the views for a "Sort by" control. "Best overall" is the formula.
+- **The Python engine (optional, `engine/README.md`)** runs on the same laptop and adds prediction models. `engineAnalyze(files, settings)` returns the same lists with a `model` on each donor and a back-test report, or `null` if the engine is not running: then use `buildCallLists`. Label model numbers as a model, and show the back-test.
+- The three exports are built and tested: `thisWeekFile`, `activitiesFile`, `fileForClaude`. Save with `downloadText` (CSV) or `downloadAsExcel` (the two staff files).
+
 ## Who builds what
 
-No API routes. Everything runs in the browser.
+No API routes and no server. The screen runs in the browser; the optional Python engine runs on the same laptop and listens on that computer only.
 
 | Role | Builds |
 |---|---|
@@ -178,14 +191,13 @@ Sample data is in `data/` (the four `p2_` files). The browser cannot read that f
 
 If we fall behind, cut in this order:
 
-1. The file for Claude
+1. The Python engine's model views (the formula's lists work without it)
 2. Drag and drop (use buttons)
-3. Excel input (ask for CSV instead; reading Excel needs one added package)
-4. "+ Add step"
-5. Capacity file upload (keep the built-in invented one)
-6. Tracking counts
-7. Separate organization factors
-8. Chance of giving (keep the rank)
+3. "+ Add step"
+4. Capacity file upload (keep the built-in invented one)
+5. Tracking counts
+6. Separate organization factors
+7. Chance of giving (keep the rank)
 
 ## Open questions for the food bank
 

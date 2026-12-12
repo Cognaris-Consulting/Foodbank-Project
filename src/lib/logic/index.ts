@@ -8,3 +8,4 @@ export { DEFAULT_SETTINGS, FACTOR_WEIGHTS } from "./settings";
 export { trackingCounts, FOLLOW_UP_DAYS } from "./tracking";
 export { MIN_SIMILAR } from "./chance";
 export { dollars, shortDate, fiscalYearOf } from "./dates";
+export { sortDonors, SORT_OPTIONS, type SortKey } from "./sort";

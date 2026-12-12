@@ -24,11 +24,21 @@ export async function loadSample(): Promise<DonorData> {
   return readFiles(files);
 }
 
+/** What the drop area and file picker accept. */
+export const ACCEPTED_FILE_TYPES = ".csv,.xlsx,.xlsm,.xls";
+/** A larger file is not read: it would freeze the page. A year of gifts is a few megabytes. */
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
 /** For the drop area. Pass the File objects from the drop or the file picker. CSV and Excel (.xlsx, .xlsm, .xls) both work. */
 export async function readDroppedFiles(files: File[]): Promise<DonorData> {
   const texts: TextFile[] = [];
   const notRead: string[] = [];
+  const tooBig: string[] = [];
   for (const file of files) {
+    if (file.size > MAX_FILE_BYTES) {
+      tooBig.push(file.name);
+      continue;
+    }
     if (/\.(xlsx|xlsm|xls)$/i.test(file.name)) {
       try {
         const { workbookToTextFiles } = await import("./excel");
@@ -41,6 +51,7 @@ export async function readDroppedFiles(files: File[]): Promise<DonorData> {
     }
   }
   const data = readFiles(texts);
+  for (const name of tooBig) data.warnings.unshift(`"${name}" is larger than 20 MB, so it was not read.`);
   for (const name of notRead) {
     data.warnings.unshift(`"${name}" could not be opened as an Excel workbook. In Excel, use File, Save As, CSV, then drop the CSV.`);
   }

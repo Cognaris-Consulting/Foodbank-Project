@@ -35,6 +35,8 @@ interface ContactFacts {
   lastReal: Contact | null;
   tourInLastYear: boolean;
   goodContactInLastYear: boolean;
+  /** The latest "will give at year end" in the last 12 months. */
+  lastPledgeDate: IsoDate | null;
 }
 
 function contactFactsByDonor(contacts: Contact[], asOf: IsoDate): Map<string, ContactFacts> {
@@ -44,7 +46,7 @@ function contactFactsByDonor(contacts: Contact[], asOf: IsoDate): Map<string, Co
   for (const c of sorted) {
     let f = facts.get(c.constituent_id);
     if (!f) {
-      f = { last: null, lastReal: null, tourInLastYear: false, goodContactInLastYear: false };
+      f = { last: null, lastReal: null, tourInLastYear: false, goodContactInLastYear: false, lastPledgeDate: null };
       facts.set(c.constituent_id, f);
     }
     const type = c.contact_type.toLowerCase();
@@ -53,6 +55,7 @@ function contactFactsByDonor(contacts: Contact[], asOf: IsoDate): Map<string, Co
     if (c.date > yearAgo) {
       if (type === "warehouse tour") f.tourInLastYear = true;
       if (GOOD_OUTCOMES.includes(c.outcome.toLowerCase())) f.goodContactInLastYear = true;
+      if (c.outcome.toLowerCase() === "will give at year end") f.lastPledgeDate = c.date;
     }
   }
   return facts;
@@ -132,6 +135,10 @@ function connectionNotes(d: Donor, s: GiftStats, c: ContactFacts | undefined, as
   const notes: FactorNote[] = [];
   const add = (group: "connection" | "momentum", label: string, boost: number) => notes.push({ group, label, boost, invented: false });
   const hours = d.volunteer_hours_last_12_mo ?? 0;
+  const pledge = c?.lastPledgeDate ?? null;
+  if (pledge !== null && (s.lastCash === null || s.lastCash.date <= pledge)) {
+    add("connection", `Said on ${shortDate(pledge)} they will give at year end; no gift since`, W.openPledge);
+  }
   if (c?.tourInLastYear) add("connection", "Toured the warehouse in the last 12 months", W.warehouseTour);
   if (hours >= 12) add("connection", `Volunteered ${hours} hours in the last 12 months`, W.volunteerMany);
   else if (hours > 0) add("connection", `Volunteered ${hours} hours in the last 12 months`, W.volunteerSome);

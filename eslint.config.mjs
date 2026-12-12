@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The Python engine and its environment are not JavaScript.
+    "engine/**",
   ]),
 ]);
 

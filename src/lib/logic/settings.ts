@@ -35,6 +35,7 @@ export const FACTOR_WEIGHTS = {
   foundationAssets: { under_1m: 0, "1m_10m": 0.1, "10m_100m": 0.2, "100m_plus": 0.3 },
   foundationGrants: { under_50k: 0, "50k_250k": 0.05, "250k_1m": 0.1, "1m_plus": 0.2 },
   // connection
+  openPledge: 0.15, // said they will give at year end, and no gift since
   warehouseTour: 0.15,
   volunteerMany: 0.15, // 12 hours or more in the last 12 months
   volunteerSome: 0.08,

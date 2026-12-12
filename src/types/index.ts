@@ -211,6 +211,63 @@ export interface RankedDonor {
   lastContactDate: IsoDate | null;
   lastContactType: string | null;
   isNewDonor: boolean;
+  /** Predictions from the Python engine. Absent when the engine is not running or has no history for this donor. */
+  model?: ModelPrediction | null;
+}
+
+/** What the Python engine's models say about one donor. Learned from the loaded gift history. */
+export interface ModelPrediction {
+  /** Chance of a gift in the next 60 days, 0 to 100. */
+  chance60Pct: number;
+  /** Chance the donor has not stopped giving for good, 0 to 100. null when that model did not fit. */
+  stillActivePct: number | null;
+  /** Likely gift in the next 60 days if they give: low, likely, high. A range, not a promise. */
+  giftLow?: number;
+  giftLikely?: number;
+  giftHigh?: number;
+  /** chance x likely gift, in dollars. */
+  expected60?: number;
+}
+
+/** How the model did when tested against the same date last year. Show it; never hide it. */
+export interface ModelBackTest {
+  asOf: IsoDate;
+  donors: number;
+  gaveWithin60Days: number;
+  shareWhoGavePct: number;
+  /** Of the model's top 20, how many gave. */
+  top20WhoGave: number;
+  /** The same count for a simple rule (most recent donors first), to compare against. */
+  top20ByMostRecentGiftWhoGave: number;
+  topTenthShareOfDollarsPct: number | null;
+  rankingScore: number | null;
+  /** How often the actual gift fell inside the predicted range. */
+  giftRangeHitPct?: number;
+  whatMatteredMost?: string[];
+  /** The harder test: monthly donors left out. */
+  withoutMonthlyDonors?: { donors: number; shareWhoGavePct: number; top20WhoGave: number };
+}
+
+export interface ModelReport {
+  available: boolean;
+  /** Why not, in plain words, when available is false. */
+  why?: string;
+  horizonDays?: number;
+  trainingExamples?: number;
+  backTest?: ModelBackTest | null;
+  backTestWhy?: string;
+  stillActiveModel?: boolean;
+}
+
+/** The full answer from the Python engine. `lists` has the same shape as the browser's own logic returns. */
+export interface EngineResult {
+  engine: { name: string; version: string };
+  lists: CallLists;
+  tracking: TrackingCount[];
+  modelReport: ModelReport;
+  files: FileReport[];
+  warnings: string[];
+  latestGiftDate: IsoDate | null;
 }
 
 /** One card on the Thank first list. Not scored; shown first. */

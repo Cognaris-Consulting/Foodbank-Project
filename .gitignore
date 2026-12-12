@@ -46,3 +46,10 @@ CLAUDE.local.md
 # per-laptop Claude Code permissions and team board state
 .claude/settings.local.json
 .claude/inbox-state.json
+
+# Python engine
+engine/.venv/
+engine/out/
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -13,4 +13,4 @@ This person builds every screen the judges see. They have no coding experience, 
 - Anything with state, effects or click handlers is a client component: put `'use client'` at the top.
 - **What to build:** the one-screen pipeline board in `docs/plan.md`.
 - **Data:** call Back end 1's and Back end 2's functions directly; there are no endpoints. If one isn't ready, use a small fake-data file in `src/components/` shaped like `src/types/`, and swap it out when the function lands.
-- Make sample data on screen look real (believable names, amounts, dates), and make sure every screen has a loading state and an empty state.
+- Use the sample files for what is on screen; never invent donor names or details. Make sure every screen has a loading state and an empty state.
