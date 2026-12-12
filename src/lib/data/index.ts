@@ -6,4 +6,16 @@ export { readFiles, detectKind, KEPT_COLUMNS, type TextFile } from "./read";
 export { parseCsv, toCsv } from "./csv";
 export { loadSample, readDroppedFiles, downloadText, downloadAsExcel, SAMPLE_FILES, ACCEPTED_FILE_TYPES, MAX_FILE_BYTES } from "./browser";
 export { thisWeekFile, activitiesFile, fileForClaude, claudeCodes, amountBand, CLAUDE_COLUMNS } from "./exports";
-export { engineAnalyze, engineSample, engineIsRunning, ENGINE_URL } from "./engine";
+export {
+  engineAnalyze,
+  engineSample,
+  engineRerank,
+  engineIsRunning,
+  engineExportUrl,
+  engineActivities,
+  engineLogActivity,
+  engineClearActivities,
+  ENGINE_URL,
+  type ExportKind,
+  type LoggedActivity,
+} from "./engine";
