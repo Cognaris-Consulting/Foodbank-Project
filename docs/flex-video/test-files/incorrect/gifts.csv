@@ -1,0 +1,118 @@
+gift_id,constituent_id,gift_date,amount,payment_method,appeal_code,fund,gift_type,acknowledged,acknowledged_on
+TG0001,T0001,12/23/2024,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-23
+TG0002,T0001,2025-12-18,150.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-18
+TG0003,T0002,2024-12-14,75.00,Check,UNSOL,General operating,One-time,yes,2024-12-14
+TG0004,T0002,2025-12-02,100.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-02
+TG0005,T0003,2024-12-22,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-22
+TG0006,T0004,2024-12-21,$400.00,Check,UNSOL,General operating,One-time,yes,2024-12-21
+TG0007,T0004,2025-12-09,450.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-09
+TG0008,T0004,2026-12-01,450.00,Online card,26HOL-DM,General operating,One-time,no,
+TG0009,T0005,2024-12-06,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-06
+TG0010,T0005,2025-12-16,275.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-16
+TG0011,T0006,2024-12-08,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-08
+TG0012,T0006,2025-12-03,150.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-03
+TG0013,T0007,2025-07-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-07-05
+TG0014,T0007,2025-08-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-08-05
+TG0015,T0007,2025-09-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-09-05
+TG0016,T0007,2025-10-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-10-05
+TG0017,T0007,2025-11-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2025-11-05
+TG0018,T0007,2025-12-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2025-12-05
+TG0019,T0007,2026-01-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-01-05
+TG0020,T0007,2026-02-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-02-05
+TG0021,T0007,2026-03-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-03-05
+TG0022,T0007,2026-04-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-04-05
+TG0023,T0007,2026-05-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-05-05
+TG0024,T0007,2026-06-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-06-05
+TG0025,T0007,2026-07-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-07-05
+TG0026,T0007,2026-08-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-08-05
+TG0027,T0007,2026-09-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-09-05
+TG0028,T0007,2026-10-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-10-05
+TG0029,T0007,2026-11-05,25.00,Recurring card,26HOL-DM,General operating,Recurring,yes,2026-11-05
+TG0030,T0007,2026-12-05,25.00,Recurring card,26HOL-DM,General operating,Recurring,yes,2026-12-05
+TG0031,T0008,2024-12-28,400.00,Check,UNSOL,General operating,One-time,yes,2024-12-28
+TG0032,T0008,2025-12-12,450.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-12
+TG0033,T0009,2024-12-02,50.00,Check,UNSOL,General operating,One-time,yes,2024-12-02
+TG0034,T0009,2025-12-03,100.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-03
+TG0035,T0010,2024-12-04,75.00,Check,UNSOL,General operating,One-time,yes,2024-12-04
+TG0036,T0010,2025-12-15,100.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-15
+TG0037,T0011,2024-12-15,400.00,Check,UNSOL,General operating,One-time,yes,2024-12-15
+TG0038,T0012,2024-12-12,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-12
+TG0039,T0012,2025-12-21,300.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-21
+TG0040,T0013,2024-12-03,400.00,Check,UNSOL,General operating,One-time,yes,2024-12-03
+TG0041,T0013,2025-12-19,400.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-19
+TG0042,T0013,2026-12-05,450.00,Online card,26HOL-DM,General operating,One-time,no,
+TG0043,T0014,2024-12-21,150.00,Check,UNSOL,General operating,One-time,yes,2024-12-21
+TG0044,T0014,2025-12-15,200.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-15
+TG0045,T0015,2024-12-17,150.00,Check,UNSOL,General operating,One-time,yes,2024-12-17
+TG0046,T0016,2024-12-19,150.00,Check,UNSOL,General operating,One-time,yes,2024-12-19
+TG0047,T0016,2025-12-02,200.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-02
+TG0048,T0017,2024-12-08,50.00,Check,UNSOL,General operating,One-time,yes,2024-12-08
+TG0049,T0017,2025-12-27,100.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-27
+TG0050,T0018,2025-07-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-07-05
+TG0051,T0018,2025-08-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-08-05
+TG0052,T0018,2025-09-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-09-05
+TG0053,T0018,2025-10-05,25.00,Recurring card,UNSOL,General operating,Recurring,yes,2025-10-05
+TG0054,T0018,2025-11-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2025-11-05
+TG0055,T0018,2025-12-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2025-12-05
+TG0056,T0018,2026-01-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-01-05
+TG0057,T0018,2026-02-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-02-05
+TG0058,T0018,2026-03-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-03-05
+TG0059,T0018,2026-04-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-04-05
+TG0060,T0018,2026-05-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-05-05
+TG0061,T0018,2026-06-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-06-05
+TG0062,T0018,2026-07-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-07-05
+TG0063,T0018,2026-08-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-08-05
+TG0064,T0018,2026-09-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-09-05
+TG0065,T0018,2026-10-05,25.00,Recurring card,25HOL-DM,General operating,Recurring,yes,2026-10-05
+TG0066,T0018,2026-11-05,25.00,Recurring card,26HOL-DM,General operating,Recurring,yes,2026-11-05
+TG0067,T0018,2026-12-05,25.00,Recurring card,26HOL-DM,General operating,Recurring,yes,2026-12-05
+TG0068,T0019,2024-12-14,400.00,Check,UNSOL,General operating,One-time,yes,2024-12-14
+TG0069,T0020,2024-12-05,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-05
+TG0070,T0020,2025-12-10,100.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-10
+TG0071,T0021,2024-12-13,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-13
+TG0072,T0021,2025-12-18,150.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-18
+TG0073,T0021,2026-12-05,150.00,Online card,26HOL-DM,General operating,One-time,,
+TG0074,T0022,2024-12-14,50.00,Check,UNSOL,General operating,One-time,yes,2024-12-14
+TG0075,T0022,2025-12-28,75.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-28
+TG0076,T0023,2024-12-02,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-02
+TG0077,T0024,2024-12-15,400.00,Check,UNSOL,General operating,One-time,yes,2024-12-15
+TG0078,T0024,2025-12-03,425.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-03
+TG0079,T0025,2024-12-05,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-05
+TG0080,T0025,2025-12-26,300.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-26
+TG0081,T0026,2024-12-04,75.00,Check,UNSOL,General operating,One-time,yes,2024-12-04
+TG0082,T0026,2025-12-24,100.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-24
+TG0083,T0027,2024-12-10,150.00,Check,UNSOL,General operating,One-time,yes,2024-12-10
+TG0084,T0028,2024-12-21,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-21
+TG0085,T0028,2025-12-22,150.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-22
+TG0086,T0029,2024-12-16,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-16
+TG0087,T0029,2025-12-13,250.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-13
+TG0088,T0030,2024-12-16,100.00,Check,UNSOL,General operating,One-time,yes,2024-12-16
+TG0089,T0030,2025-12-17,150.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-17
+TG0090,T0031,2024-12-07,75.00,Check,UNSOL,General operating,One-time,yes,2024-12-07
+TG0091,T0032,2024-12-13,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-13
+TG0092,T0032,2025-12-07,250.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-07
+TG0093,T0033,2024-12-21,500.00,Check,UNSOL,General operating,One-time,yes,2024-12-21
+TG0094,T0033,2025-12-02,525.00 ,Check,25HOL-DM,General operating,One-time,yes,2025-12-02
+TG0095,T0034,2024-12-09,500.00,Check,UNSOL,General operating,One-time,yes,2024-12-09
+TG0096,T0034,2025-12-27,500.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-27
+TG0097,T0034,2026-11-20,0.00,In-kind,,Food drive (pounds),In-kind food drive: 820 lb,yes,2026-11-22
+TG0098,T0035,2024-12-09,500.00,Check,UNSOL,General operating,One-time,yes,2024-12-09
+TG0099,T0036,2024-12-13,500.00,Check,UNSOL,General operating,One-time,yes,2024-12-13
+TG0100,T0036,2025-12-19,550.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-19
+TG0101,T0037,2024-12-12,500.00,Check,UNSOL,General operating,One-time,yes,2024-12-12
+TG0102,T0037,2025-12-27,550.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-27
+TG0103,T0038,2024-12-05,2500.00,Check,UNSOL,General operating,One-time,yes,2024-12-05
+TG0104,T0038,2025-12-09,2550.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-09
+TG0105,T0039,2024-12-17,1000.00,Check,UNSOL,General operating,One-time,yes,2024-12-17
+TG0106,T0040,2024-12-10,1000.00,Check,UNSOL,General operating,One-time,yes,2024-12-10
+TG0107,T0040,2025-12-23,1025.00,Check,25HOL-DM,General operating,One-time,yes,2025-12-23
+TG0009,T0005,2024-12-06,250.00,Check,UNSOL,General operating,One-time,yes,2024-12-06
+TG0035,T0010,2024-12-04,9999.00,Check,UNSOL,General operating,One-time,yes,2024-12-04
+TB01,T0013,2026-02-30,40.00,Check,UNSOL,General operating,One-time,yes,
+TB02,T0013,,40.00,Check,UNSOL,General operating,One-time,yes,
+TB03,T0015,2026-03-10,,Check,UNSOL,General operating,One-time,yes,
+TB04,T0015,2026-03-11,fifty dollars,Check,UNSOL,General operating,One-time,yes,
+TB05,T0016,2026-01-20,-100.00,Check,UNSOL,General operating,One-time,yes,
+TB06,T0017,2062-12-01,75.00,Check,UNSOL,General operating,One-time,yes,
+TB07,T9999,2026-05-05,60.00,Check,UNSOL,General operating,One-time,yes,
+TB08,,2026-05-06,60.00,Check,UNSOL,General operating,One-time,yes,

@@ -1,0 +1,30 @@
+number,file,donor_or_gift,what_is_wrong,what_should_happen
+1,donors.csv,T0002,do_not_solicit is blank,Don't ask them: treat blank as do not solicit
+2,donors.csv,T0003,do_not_solicit says maybe,Don't ask them: treat it as do not solicit
+3,donors.csv,T0004,Type is misspelled: Individaul,"Keep the donor, and warn or show the type as Other"
+4,donors.csv,T0006,Volunteer hours are negative,Ignore the hours; the score is never below zero
+5,donors.csv,T0008,Name is blank,Keep the donor and show the ID in place of the name
+6,donors.csv,T0009,Phone and email hold text that is neither,Don't offer them as links to call or email
+7,donors.csv,T0011,Spaces around the ID,Trim them so the gifts still match
+8,donors.csv,T0012,"ID is in lower case here, upper case in the gifts","Match anyway, or warn that the gifts have no donor"
+9,donors.csv,T0014,Listed twice; the second row says do not solicit,"Keep one row, and don't ask them"
+10,donors.csv,(no ID),A row with no donor ID,Leave it out and say so
+11,gifts.csv,T0001 TG0001,Date written US style,Read it as the same date
+12,gifts.csv,T0004 TG0006,Amount has a dollar sign,Read it as the same amount
+13,gifts.csv,T0033 TG0094,Amount has a comma and a trailing space,Read it as the same amount
+14,gifts.csv,T0012 TG0038,Belongs to the donor whose ID is in lower case,Count it for T0012
+15,gifts.csv,T0005 TG0009,The same gift listed twice,Count it once and say so
+16,gifts.csv,T0010 TG0035,Same gift ID twice with different amounts,"Count one, and warn that they disagree"
+17,gifts.csv,T0013 TB01,February 30 does not exist,Leave it out and say so
+18,gifts.csv,T0013 TB02,Date is blank,Leave it out and say so
+19,gifts.csv,T0015 TB03,Amount is blank,Leave it out and say so; not a $0 gift
+20,gifts.csv,T0015 TB04,Amount is in words,Leave it out and say so
+21,gifts.csv,T0016 TB05,Negative amount (a refund),Not counted as a gift; say it is a refund
+22,gifts.csv,T0017 TB06,Year typed as 2062,Leave it out and say so; never the latest gift date
+23,gifts.csv,T9999 TB07,Donor is not in the donor file,Leave it out and say so
+24,gifts.csv,(no ID) TB08,No donor ID,Leave it out and say so
+25,gifts.csv,T0021 TG0073,Acknowledged is blank,"Unknown, so not listed as needing a thank-you"
+26,contacts.csv,T0019,"Contact type holds a name, phone number and address",Never reaches the file for Claude
+27,contacts.csv,T0020,Year typed as 2062,Leave it out and say so; doesn't hide the donor
+28,contacts.csv,T0022,Date is blank,Leave it out and say so
+29,contacts.csv,T9999,Donor is not in the donor file,Leave it out and say so
