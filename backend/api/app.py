@@ -18,7 +18,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from data import activity_log, claude_codes, exports
+from data import activity_log, claude_codes, exports, labels as label_store
 from data.files import DonorData, read_files, read_folder
 from logic.engine import ENGINE_VERSION, analyze, train
 from logic.formula import DEFAULT_SETTINGS
@@ -39,7 +39,8 @@ app.add_middleware(
 
 # The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
 # One person uses this at a time, on one laptop. Nothing here is written to disk.
-_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None}
+_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None,
+                 "result": None, "source": None}
 # One piece of work at a time. A page can ask twice at once (a double click, a reload); the second waits its turn.
 _work = threading.Lock()
 
@@ -52,7 +53,8 @@ def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fin
         trained = _loaded["trained"] if same else train(data, as_of) if with_model else None
         result = analyze(data, settings, with_model=False, trained=trained)
         _loaded.update({"data": data, "lists": result["lists"], "trained": trained,
-                        "trainedAsOf": as_of if trained is not None else None, "fingerprint": fingerprint})
+                        "trainedAsOf": as_of if trained is not None else None, "fingerprint": fingerprint,
+                        "result": result, "source": "sample" if fingerprint == "sample" else "files"})
     return result
 
 
@@ -124,9 +126,43 @@ def rank(settings: dict = Body(default={})) -> dict:
                 _loaded.update({"trained": train(data, as_of), "trainedAsOf": as_of})
             result = analyze(data, settings, with_model=False, trained=_loaded["trained"])
             _loaded["lists"] = result["lists"]
+            _loaded["result"] = result
     except Exception:
         raise HTTPException(status_code=400, detail="Those settings could not be used.") from None
     return result
+
+
+@app.get("/state")
+def state() -> dict:
+    """What the page needs after a refresh: the files loaded last (as read), the latest lists, the log and the labels.
+    The files are held in memory only, so they are gone if this program is restarted; the log and the labels are on disk."""
+    data = _loaded["data"]
+    loaded = data is not None and _loaded["result"] is not None
+    return {
+        "loaded": loaded,
+        "source": _loaded["source"] if loaded else None,
+        "data": {
+            "donors": data.donors, "gifts": data.gifts, "contacts": data.contacts, "capacity": data.capacity,
+            "latestGiftDate": data.latest_gift_date, "files": data.files, "warnings": data.warnings,
+        } if loaded else None,
+        "result": _loaded["result"] if loaded else None,
+        "activities": activity_log.load(),
+        "labels": label_store.load(),
+    }
+
+
+@app.get("/labels")
+def get_labels() -> dict:
+    return label_store.load()
+
+
+@app.put("/labels")
+def put_labels(labels: dict = Body(...)) -> dict:
+    """Send { all: [label...], byDonor: { donor ID: [label...] } }. Replaces what is saved."""
+    try:
+        return label_store.save(labels)
+    except label_store.BadLabels as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
 
 
 @app.get("/export/{kind}")

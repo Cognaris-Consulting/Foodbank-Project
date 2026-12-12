@@ -26,6 +26,8 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
 
 | `POST /rank` | JSON of any `Settings` fields, for example `{"weights": {"timing": 60}}` | `EngineResult` for the files loaded last. **Use this when a slider moves:** it answers in under a second, because the models are kept and not retrained |
+| `GET /state` | nothing | What a refreshed page needs: `loaded`, `source`, the files as read (`data`), the latest `result`, `activities` and `labels`. The files are held in memory only, so a restart of the back end forgets them; the log and labels are on disk |
+| `GET /labels`, `PUT /labels` | `{ all: [label...], byDonor: { donor ID: [label...] } }` | The saved labels. Staff make these up; they never change the ranking |
 | `GET /export/this-week?format=csv` or `xlsx` | nothing; uses the files loaded last | This week's list, with names, as a download |
 | `GET /export/activities?format=csv` or `xlsx` | nothing | Every logged activity, with names, for staff to upload to Raiser's Edge |
 | `GET /export/for-claude` | optional `?detail=deidentified` | The file for Claude: CSV, never names. By default it has the donor ID and the real values. With `detail=deidentified` it has a random code and bands. The header `X-Has-Names` says `no` |

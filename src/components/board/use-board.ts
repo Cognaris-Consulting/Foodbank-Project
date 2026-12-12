@@ -7,7 +7,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Activity, CallResult, Channel, DonorData, EngineResult, ListName, Settings } from "@/types";
-import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, loadSample, readDroppedFiles } from "@/lib/data";
+import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
@@ -16,6 +16,8 @@ import {
   NO_FILTERS,
   ownersOf,
   STEP_DONATED,
+  STEP_THANKED,
+  isDonatedStep,
   stepAfterContact,
   waitingCounts,
   type BoardFilters,
@@ -23,6 +25,8 @@ import {
 
 const ACTIVITY_KEY = "donors-to-call.activities.v1";
 const SETTINGS_KEY = "donors-to-call.settings.v1";
+const LABELS_KEY = "donors-to-call.labels.v1";
+const NO_LABELS: DonorLabels = { all: [], byDonor: {} };
 
 export type BoardStatus = "loading" | "ready" | "empty" | "error";
 export type DataSource = "sample" | "files";
@@ -85,6 +89,10 @@ export function useBoard() {
   const [activities, setActivities] = useState<Activity[]>(() => {
     const saved = readStored<Activity[]>(ACTIVITY_KEY);
     return Array.isArray(saved) ? saved : [];
+  });
+  const [labels, setLabels] = useState<DonorLabels>(() => {
+    const saved = readStored<DonorLabels>(LABELS_KEY);
+    return saved && Array.isArray(saved.all) && saved.byDonor ? saved : NO_LABELS;
   });
   const [list, setList] = useState<ListName>("this_week");
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
@@ -152,14 +160,55 @@ export function useBoard() {
     );
   }, [showSample, showLoadError, engineLoadSample]);
 
-  // On first load, open the sample files so the board is never blank.
+  // On first load (and after a refresh), pick up where things were left. The helper program on this
+  // laptop remembers the files loaded last, the log and the labels; if it has files, they come back
+  // without being dropped again. Otherwise the sample opens, so the board is never blank.
   useEffect(() => {
     const mine = ++loadCount.current;
-    engineLoadSample();
-    loadSample().then(
-      (sample) => mine === loadCount.current && showSample(sample),
-      (cause) => mine === loadCount.current && showLoadError(cause),
-    );
+    const openSample = () => {
+      engineLoadSample();
+      loadSample().then(
+        (sample) => mine === loadCount.current && showSample(sample),
+        (cause) => mine === loadCount.current && showLoadError(cause),
+      );
+    };
+    askSavedState().then((saved) => {
+      if (mine !== loadCount.current) return;
+      if (saved) {
+        // The laptop's copy fills in anything this browser does not have (a cleared browser, or another one).
+        setActivities((current) => {
+          if (current.length > 0 || saved.activities.length === 0) return current;
+          store(ACTIVITY_KEY, saved.activities);
+          return saved.activities;
+        });
+        setLabels((current) => {
+          if (current.all.length > 0 || saved.labels.all.length === 0) return current;
+          store(LABELS_KEY, saved.labels);
+          return saved.labels;
+        });
+      }
+      if (saved?.loaded && saved.source === "files" && saved.data && saved.result) {
+        engineAsk.current += 1; // drops any answer still on its way
+        setData(saved.data);
+        setSource("files");
+        setWarnings(saved.data.warnings);
+        setStatus(saved.data.donors.length > 0 ? "ready" : "empty");
+        engineLoaded.current = true;
+        setEngine(saved.result);
+        setEngineState("on");
+        const asOf = saved.result.lists.asOf;
+        if (asOf) {
+          setSettings((current) => {
+            if (current.asOf === asOf) return current;
+            const next = { ...current, asOf };
+            store(SETTINGS_KEY, next);
+            return next;
+          });
+        }
+        return;
+      }
+      openSample();
+    });
   }, [showSample, showLoadError, engineLoadSample]);
 
   /** Changes the log from whatever it holds right now, so an Undo clicked later never drops newer entries. */
@@ -180,6 +229,46 @@ export function useBoard() {
       return next;
     });
   }, []);
+
+  /** Saves the labels in this browser and on the laptop, so a refresh loses nothing. */
+  const changeLabels = useCallback((change: (current: DonorLabels) => DonorLabels) => {
+    setLabels((current) => {
+      const next = change(current);
+      store(LABELS_KEY, next);
+      void engineSaveLabels(next);
+      return next;
+    });
+  }, []);
+
+  /** Puts a label on a donor, or takes it off. A new label is added to the list of labels. */
+  const toggleLabel = useCallback(
+    (constituentId: string, label: string) => {
+      const clean = label.trim().replace(/\s+/g, " ").slice(0, 30);
+      if (!clean) return;
+      changeLabels((current) => {
+        const known = current.all.find((l) => l.toLowerCase() === clean.toLowerCase()) ?? clean;
+        const all = current.all.includes(known) ? current.all : [...current.all, known].slice(0, 30);
+        if (!all.includes(known)) return current;
+        const mine = current.byDonor[constituentId] ?? [];
+        const next = mine.includes(known) ? mine.filter((l) => l !== known) : [...mine, known];
+        const byDonor = { ...current.byDonor };
+        if (next.length > 0) byDonor[constituentId] = next;
+        else delete byDonor[constituentId];
+        return { all, byDonor };
+      });
+    },
+    [changeLabels],
+  );
+
+  /** Deletes a label everywhere. */
+  const removeLabel = useCallback(
+    (label: string) =>
+      changeLabels((current) => ({
+        all: current.all.filter((l) => l !== label),
+        byDonor: Object.fromEntries(Object.entries(current.byDonor).map(([id, list]) => [id, list.filter((l) => l !== label)] as const).filter(([, list]) => list.length > 0)),
+      })),
+    [changeLabels],
+  );
 
   const resetFormula = useCallback(() => {
     setSettings((current) => {
@@ -246,8 +335,8 @@ export function useBoard() {
     // The back end's lists when it has answered; otherwise the browser's own formula.
     const lists = engine?.lists ?? buildCallLists(data, liveSettings);
     const everyone = engine?.everyone ?? buildCallLists(data, { ...liveSettings, quietDays: -1 }).all;
-    return buildModel({ data, lists, everyone, settings: liveSettings, activities });
-  }, [data, liveSettings, activities, engine]);
+    return buildModel({ data, lists, everyone, settings: liveSettings, activities, labels: labels.byDonor });
+  }, [data, liveSettings, activities, engine, labels]);
 
   const columns = useMemo(() => (model ? buildColumns(model, list, filters) : []), [model, list, filters]);
   const counts = useMemo(() => (model ? waitingCounts(model) : { this_week: 0, thank_first: 0, for_director: 0, gave_this_year: 0 }), [model]);
@@ -262,8 +351,10 @@ export function useBoard() {
   const logContact = useCallback(
     (constituentId: string, input: LogInput): { activity: Activity; moved: boolean } => {
       const current = stepOf(constituentId);
-      // Someone who has already given stays in Donated; the contact is still logged.
-      const step = current === STEP_DONATED ? current : stepAfterContact(settings.steps, current, input.result);
+      // Someone who has given: reaching them is the thank-you, so the card moves on to Thanked.
+      // A call nobody answered thanks nobody, so the card stays where it is.
+      const reached = input.channel !== "called" || input.result !== "no_answer";
+      const step = isDonatedStep(current) ? (current === STEP_DONATED && reached ? STEP_THANKED : current) : stepAfterContact(settings.steps, current, input.result);
       const activity: Activity = {
         id: newActivityId(),
         constituent_id: constituentId,
@@ -337,6 +428,9 @@ export function useBoard() {
     source,
     settings,
     activities,
+    labels,
+    toggleLabel,
+    removeLabel,
     model,
     /** Donors on This week's list who have left the first column: reached, answered or gave. */
     reached: model ? (model.source.lists.thisWeek.length - counts.this_week) : 0,

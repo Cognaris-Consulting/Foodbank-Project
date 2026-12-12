@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig, motion } from "motion/react";
-import { ChevronDown, Clock, Info, ListFilter, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { ChevronDown, Clock, Info, ListFilter, Search, SlidersHorizontal, Tag, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ListName, ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { AddStepColumn, BoardColumn } from "./board-column";
+import { BoardColumn } from "./board-column";
 import { BoardMessage, BoardSkeleton } from "./board-states";
 import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
@@ -276,6 +276,10 @@ export function DonorBoard() {
           </div>
           <ListSwitch value={board.list} counts={board.counts} onChange={board.setList} />
           <FilterMenu icon={ListFilter} label="Show" value={filters.reason} options={REASONS} onChange={(reason) => setFilters({ ...filters, reason: reason as ReasonFilter })} />
+          {/* Only once the board is up: the saved labels are not known while the page is first drawn. */}
+          {ready && board.labels.all.length > 0 && (
+            <FilterMenu icon={Tag} label="Label" value={filters.label} options={[{ value: "all", label: "Any" }, ...board.labels.all.map((l) => ({ value: l, label: l }))]} onChange={(label) => setFilters({ ...filters, label })} />
+          )}
           <FilterMenu icon={UserRound} label="Assigned to" value={filters.owner} options={ownerOptions} onChange={(owner) => setFilters({ ...filters, owner })} />
           <FilterMenu icon={Clock} label="Last contacted" value={filters.lastActivity} options={LAST_ACTIVITY} onChange={(value) => setFilters({ ...filters, lastActivity: value as LastActivityFilter })} />
           {filtered && (
@@ -329,13 +333,6 @@ export function DonorBoard() {
                     onClearFilters={() => setFilters(NO_FILTERS)}
                   />
                 ))}
-                <AddStepColumn
-                  onAdd={(name) => {
-                    const added = board.addStep(name);
-                    if (added) toast.success(`Step added: ${name.trim()}`, { description: "It sits just before Donated. Remove it any time in Settings." });
-                    return added;
-                  }}
-                />
               </div>
               <DragOverlay dropAnimation={null}>{dragCard && <div className="cursor-grabbing" aria-label={NEXT_LABEL[dragCard.nextAction]}><CardFace card={dragCard} topCount={settings.topCount} lifted /></div>}</DragOverlay>
             </DndContext>
@@ -352,7 +349,7 @@ export function DonorBoard() {
         </footer>
       </div>
 
-      <CardDialog card={openCard} steps={settings.steps} asOf={settings.asOf} onLog={log} onMove={(card, step) => { setOpenKey(null); move(card, step); }} onClose={() => setOpenKey(null)} />
+      <CardDialog card={openCard} steps={settings.steps} asOf={settings.asOf} allLabels={board.labels.all} onToggleLabel={board.toggleLabel} onLog={log} onMove={(card, step) => { setOpenKey(null); move(card, step); }} onClose={() => setOpenKey(null)} />
 
       <SettingsSheet
         open={settingsOpen}
@@ -363,8 +360,8 @@ export function DonorBoard() {
         activityCount={board.activities.length}
         onChange={board.updateSettings}
         onResetFormula={board.resetFormula}
-        onAddStep={board.addStep}
-        onRemoveStep={board.removeStep}
+        labels={board.labels.all}
+        onRemoveLabel={board.removeLabel}
         onClearActivities={board.clearActivities}
       />
     </MotionConfig>

@@ -35,10 +35,12 @@ import { REAL_CONTACT_TYPES } from "@/lib/logic/settings";
 export const STEP_CONTACTED = "Contacted";
 export const STEP_RESPONDED = "Responded";
 export const STEP_DONATED = "Donated";
+export const STEP_THANKED = "Thanked";
 /** The four steps the tool fills by itself. Staff can add more, but not remove these. */
-export const CORE_STEPS = ["To contact", STEP_CONTACTED, STEP_RESPONDED, STEP_DONATED];
+export const CORE_STEPS = ["To contact", STEP_CONTACTED, STEP_RESPONDED, STEP_DONATED, STEP_THANKED];
 
-export const isDonatedStep = (step: string) => step === STEP_DONATED;
+/** The two steps a donor is in once they have given: Donated (thank them) and Thanked (done). */
+export const isDonatedStep = (step: string) => step === STEP_DONATED || step === STEP_THANKED;
 
 // ----------------------------------------------------------------------- types
 
@@ -88,8 +90,10 @@ export interface BoardCard {
   checkStatus: boolean;
   history: HistoryEntry[];
   lastActivityDate: IsoDate | null;
-  /** Dollars given after the first contact. Only set in Donated. */
+  /** Dollars given after the first contact. Only set in Donated and Thanked. */
   givenSinceContact: number;
+  /** Labels staff put on this donor, such as "Board contact". */
+  labels: string[];
   hasPhone: boolean | null;
   hasEmail: boolean | null;
 }
@@ -116,17 +120,19 @@ export type ReasonFilter = "all" | "card_failed" | "lapsed" | "new" | "volunteer
 export interface BoardFilters {
   query: string;
   reason: ReasonFilter;
+  /** "all", or one of the labels staff made. */
+  label: string;
   /** "all", "unassigned" or an owner's name. */
   owner: string;
   lastActivity: LastActivityFilter;
 }
 
-export const NO_FILTERS: BoardFilters = { query: "", reason: "all", owner: "all", lastActivity: "any" };
+export const NO_FILTERS: BoardFilters = { query: "", reason: "all", label: "all", owner: "all", lastActivity: "any" };
 
 /** A card stays in Donated this many days after the gift. Then the donor is a possible donor again. */
 export const DONATED_STAYS_DAYS = 60;
 
-export const filtersActive = (f: BoardFilters) => f.query.trim() !== "" || f.reason !== "all" || f.owner !== "all" || f.lastActivity !== "any";
+export const filtersActive = (f: BoardFilters) => f.query.trim() !== "" || f.reason !== "all" || f.label !== "all" || f.owner !== "all" || f.lastActivity !== "any";
 
 // --------------------------------------------------------------------- wording
 
@@ -227,7 +233,7 @@ export function suggestNext(
 
 /** One short sentence for the pop-up: why this is the suggested next step. */
 export function nextReason(last: Pick<HistoryEntry, "kind" | "detail" | "responded"> | null, next: NextAction): string {
-  if (next === "done") return "They gave after you reached out. Nothing more to do here.";
+  if (next === "done") return "They gave and have been thanked. Nothing more to do until they come back onto the list.";
   if (!last || last.kind === null) {
     if (next === "call") return "A phone number is on file, so start with a call.";
     if (next === "email") return "No phone on file, so start with an email.";
@@ -262,6 +268,8 @@ export interface BoardSource {
   everyone: RankedDonor[];
   settings: Settings;
   activities: Activity[];
+  /** Labels staff put on donors, by donor ID. */
+  labels?: Record<string, string[]>;
 }
 
 export interface BoardModel {
@@ -352,25 +360,39 @@ export function buildModel(source: BoardSource): BoardModel {
     if (tool.length === 0 && (recentExport.length === 0 || donor.do_not_solicit)) continue;
 
     // Contacts that count towards "gave after we reached out": only those in the current round.
+    // A round starts afresh when staff put the card back on the list, or 60 days after a gift.
     const fresh = freshFrom.get(id) ?? null;
-    const contacts = [...recentExport.filter((e) => fresh === null || e.date > fresh.date), ...tool.slice(fresh === null ? 0 : fresh.index + 1).filter((e) => e.kind !== null)];
-    const firstContact = contacts.reduce<IsoDate | null>((first, e) => (first === null || e.date < first ? e.date : first), null);
-    const giftsAfter = firstContact === null ? [] : (giftsById.get(id) ?? []).filter((g) => g.date > firstContact && (fresh === null || g.date > fresh.date));
-    const given = giftsAfter.reduce((total, g) => total + g.amount, 0);
-    const lastGift = giftsAfter[giftsAfter.length - 1] ?? null;
-
-    // A gift is celebrated for a while, then the donor is a possible donor again: the card leaves Donated
-    // by itself and the donor goes back to being ranked like anyone else.
-    const lastTouch = contacts.reduce<IsoDate | null>((last, e) => (last === null || e.date > last ? e.date : last), null);
-    if (lastGift !== null && daysBetween(lastGift.date, asOf) > DONATED_STAYS_DAYS && (lastTouch === null || lastTouch <= lastGift.date)) continue;
-
+    const inRound = [...recentExport.filter((e) => fresh === null || e.date > fresh.date), ...tool.slice(fresh === null ? 0 : fresh.index + 1).filter((e) => e.kind !== null)];
+    const giftsOf = (list: HistoryEntry[]) => {
+      const first = list.reduce<IsoDate | null>((f, e) => (f === null || e.date < f ? e.date : f), null);
+      return first === null ? [] : (giftsById.get(id) ?? []).filter((g) => g.date > first && (fresh === null || g.date > fresh.date));
+    };
+    let contacts = inRound;
+    let giftsAfter = giftsOf(contacts);
+    let lastGift = giftsAfter[giftsAfter.length - 1] ?? null;
     const lastTool = lastActivity.get(id);
+
+    // A gift is celebrated for a while, then the donor is a possible donor again: the card leaves
+    // Donated or Thanked by itself, and the old gift no longer pulls a later contact back there.
+    let expiredOn: IsoDate | null = null;
+    if (lastGift !== null && daysBetween(lastGift.date, asOf) > DONATED_STAYS_DAYS) {
+      expiredOn = lastGift.date;
+      contacts = inRound.filter((e) => e.date > lastGift!.date);
+      giftsAfter = giftsOf(contacts);
+      lastGift = giftsAfter[giftsAfter.length - 1] ?? null;
+      const stillActive = lastTool !== undefined && lastTool.date > expiredOn && !isDonatedStep(lastTool.step);
+      if (contacts.length === 0 && !stillActive) continue; // nothing since the gift: back on the lists, history kept
+    }
+    const given = giftsAfter.reduce((total, g) => total + g.amount, 0);
+
     let step: string;
-    if (lastTool) {
-      // A card moved by hand after the gift stays where staff put it.
-      const movedSinceGift = lastGift !== null && lastTool.channel === null && lastTool.date >= lastGift.date;
+    if (lastTool && (expiredOn === null || lastTool.date > expiredOn)) {
+      // A card moved by hand after the gift, or marked as thanked, stays where staff put it.
+      const keeps = lastGift !== null && lastTool.date >= lastGift.date && (lastTool.channel === null || lastTool.step === STEP_THANKED);
       step = steps.includes(lastTool.step) ? lastTool.step : steps[0];
-      if (lastGift !== null && !movedSinceGift) step = STEP_DONATED;
+      if (lastGift !== null && !keeps) step = STEP_DONATED;
+      // Without a gift in this round nobody can be in Donated or Thanked.
+      if (lastGift === null && isDonatedStep(step)) step = steps[0];
     } else if (lastGift !== null) {
       step = STEP_DONATED;
     } else if (quietExport.length > 0) {
@@ -389,7 +411,7 @@ export function buildModel(source: BoardSource): BoardModel {
       history,
       touches,
       lastActivityDate: history[0]?.date ?? null,
-      givenSinceContact: step === STEP_DONATED ? given : 0,
+      givenSinceContact: isDonatedStep(step) ? given : 0,
       giftCount: giftsAfter.length,
       lastGift,
       hasToolActivity: tool.length > 0,
@@ -425,7 +447,7 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   if (!donor) return null;
   const asOf = model.source.settings.asOf;
   const ranked = model.rankedById.get(id) ?? null;
-  const donated = p.step === STEP_DONATED;
+  const donated = isDonatedStep(p.step);
   // The newest entry that says something about the donor, not a thank-you card from the export.
   const latest = p.history.find((e) => e.source === "tool" || e.kind !== null) ?? null;
   const latestContact = p.history.find((e) => e.kind !== null) ?? null;
@@ -455,11 +477,12 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     expectedValue: donated ? 0 : (ranked?.expectedValue ?? 0),
     statusLine,
     touches: p.touches,
-    nextAction: donated ? "done" : suggestNext(latestContact, reach, fallback),
+    nextAction: p.step === STEP_THANKED ? "done" : donated ? "thank" : suggestNext(latestContact, reach, fallback),
     checkStatus: ranked?.checkStatus ?? false,
     history: p.history,
     lastActivityDate: p.lastActivityDate,
     givenSinceContact: p.givenSinceContact,
+    labels: model.source.labels?.[id] ?? [],
     hasPhone: donor.has_phone,
     hasEmail: donor.has_email,
   };
@@ -488,6 +511,7 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
     history: p?.history ?? model.pastContacts.get(r.constituent_id) ?? [],
     lastActivityDate: p?.lastActivityDate ?? r.lastContactDate,
     givenSinceContact: 0,
+    labels: model.source.labels?.[r.constituent_id] ?? [],
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
   };
@@ -515,6 +539,7 @@ function cardFromThank(model: BoardModel, t: ThankItem, step: string): BoardCard
     history: model.progress.get(t.constituent_id)?.history ?? model.pastContacts.get(t.constituent_id) ?? [],
     lastActivityDate: null,
     givenSinceContact: 0,
+    labels: model.source.labels?.[t.constituent_id] ?? [],
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
   };
@@ -551,6 +576,7 @@ function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean
     if (filters.reason === "volunteer" && !has("Volunteered")) return false;
     if (filters.reason === "pledge" && !has("will give at year end")) return false;
   }
+  if (filters.label !== "all" && !card.labels.includes(filters.label)) return false;
   if (filters.owner === "unassigned" && card.owner) return false;
   if (filters.owner !== "all" && filters.owner !== "unassigned" && card.owner !== filters.owner) return false;
   if (filters.lastActivity !== "any") {
