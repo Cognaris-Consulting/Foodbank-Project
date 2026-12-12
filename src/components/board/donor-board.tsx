@@ -26,6 +26,7 @@ import { DropZone, LoadFilesButton } from "./drop-zone";
 import { ExportMenu, saveThisWeeksList } from "./export-menu";
 import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { useBoard } from "./use-board";
 
 const LAST_ACTIVITY: { value: LastActivityFilter; label: string }[] = [
@@ -158,7 +159,10 @@ export function DonorBoard() {
     <MotionConfig reducedMotion="user">
       <div className="flex h-dvh min-w-0 flex-col bg-background">
         <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border bg-card px-6">
-          <Image src="/mcfb-logo.png" alt="Montgomery County Food Bank" width={582} height={202} priority unoptimized className="h-10 w-auto" />
+          {/* The logo is drawn for a white page, so in dark mode it sits on a white plate. */}
+          <span className="flex items-center rounded-lg dark:bg-white dark:px-2 dark:py-1">
+            <Image src="/mcfb-logo.png" alt="Montgomery County Food Bank" width={582} height={202} priority unoptimized className="h-10 w-auto dark:h-8" />
+          </span>
           <span aria-hidden className="h-6 w-px bg-border" />
           <div className="min-w-0 flex-1">
             <h1 className="text-[17px] leading-5 font-semibold tracking-[-0.01em]">Donors to call</h1>
@@ -196,7 +200,7 @@ export function DonorBoard() {
                 </span>
                 <span aria-hidden>·</span>
                 <span>As of {shortDate(settings.asOf)}</span>
-                {board.source === "sample" && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" title="Every donor, gift and contact on screen is invented. Load your own export with the box at the bottom.">Invented sample data</span>}
+                {board.source === "sample" && <span className="rounded-md bg-amber-100 dark:bg-amber-400/15 px-2 py-0.5 text-xs font-medium text-amber-900 dark:text-amber-200" title="Every donor, gift and contact on screen is invented. Load your own export with the box at the bottom.">Invented sample data</span>}
                 <span
                   className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", board.engineState === "on" ? "bg-leaf/10 text-leaf-ink" : "bg-muted text-foreground/70")}
                   title={
@@ -211,6 +215,7 @@ export function DonorBoard() {
                 </span>
               </>
             )}
+            <ThemeToggle />
           </div>
         </header>
 
@@ -248,13 +253,13 @@ export function DonorBoard() {
         {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">Every donor worth a call, email or card, in the order to call them, best first, each with the reason.</p>}
 
         {showWarnings && (
-          <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 px-3 py-2 text-[13px] leading-5 text-amber-900">
+          <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 dark:bg-amber-400/15 px-3 py-2 text-[13px] leading-5 text-amber-900 dark:text-amber-200">
             <Info className="mt-0.5 size-4 shrink-0" />
             <p className="min-w-0 flex-1">
               {board.warnings[0]}
               {board.warnings.length > 1 && ` And ${board.warnings.length - 1} more note${board.warnings.length > 2 ? "s" : ""} about the files.`}
             </p>
-            <button type="button" aria-label="Hide this note" onClick={() => setHiddenWarnings(warningsKey)} className="flex size-5 items-center justify-center rounded outline-none hover:bg-amber-200 focus-visible:ring-2 focus-visible:ring-amber-900/50">
+            <button type="button" aria-label="Hide this note" onClick={() => setHiddenWarnings(warningsKey)} className="flex size-5 items-center justify-center rounded outline-none hover:bg-amber-200 dark:hover:bg-amber-400/25 focus-visible:ring-2 focus-visible:ring-amber-900/50">
               <X className="size-3.5" />
             </button>
           </div>

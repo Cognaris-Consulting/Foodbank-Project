@@ -112,7 +112,7 @@ export function BoardColumn({
         background: canDrop ? `color-mix(in oklab, ${color} ${isOver ? 13 : 4}%, var(--muted))` : undefined,
         boxShadow: canDrop ? `inset 0 0 0 ${isOver ? 2 : 1}px color-mix(in oklab, ${color} ${isOver ? 75 : 28}%, transparent)${isOver ? `, 0 12px 30px -14px ${color}` : ""}` : undefined,
       }}
-      className={cn("flex min-h-0 min-w-0 flex-1 basis-0 flex-col rounded-2xl bg-muted/60 transition-[background-color,box-shadow,transform] duration-200 ease-out", canDrop && isOver && "scale-[1.008]")}
+      className={cn("flex min-h-0 min-w-0 flex-1 basis-0 flex-col rounded-2xl bg-muted/60 dark:bg-white/[0.035] transition-[background-color,box-shadow,transform] duration-200 ease-out", canDrop && isOver && "scale-[1.008]")}
     >
       <header className="flex items-center gap-2 px-3.5 pt-3 pb-2.5">
         <StepDot color={color} />

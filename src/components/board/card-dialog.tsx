@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ComponentType } from "react";
-import { ArrowRight, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
+import { useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
+import { ArrowRight, Check, Clock, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail, X } from "lucide-react";
 import { motion } from "motion/react";
 import type { CallResult, Channel, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepLabel, type BoardCard, type HistoryEntry } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -36,28 +36,69 @@ export interface LogChoice {
   label: string;
 }
 
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+/** The profile uses one accent: the colour of the column the donor is in. Set as --ac on the pop-up. */
+const tint = (percent: number) => `color-mix(in oklab, var(--ac) ${percent}%, transparent)`;
+
+/** Sections rise in one after another when the profile opens. */
+function Rise({ order, className, children }: { order: number; className?: string; children: ReactNode }) {
+  return (
+    <motion.section className={className} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE, delay: 0.04 + order * 0.05 }}>
+      {children}
+    </motion.section>
+  );
+}
+
+function Heading({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h3 className="flex items-center gap-2 text-[13px] font-semibold tracking-[-0.005em]">
+        <span aria-hidden className="h-3.5 w-1 rounded-full" style={{ background: "var(--ac)" }} />
+        {children}
+      </h3>
+      {aside}
+    </div>
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .replace(/&.*/, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? "")
+    .join("");
+
 /** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another. */
 function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null }) {
   const { score, formula, parts } = scoreBreakdown(ranked);
   return (
-    <section className="rounded-xl border border-border bg-muted/40 p-3.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{rank !== null ? `Why they rank #${rank}` : "How they score"}</h3>
-        <p className="text-xs text-muted-foreground">
-          Score <span className="text-base font-semibold text-foreground tabular-nums">{score}</span>
-        </p>
+    <div className="rounded-2xl border border-border p-4" style={{ background: `linear-gradient(160deg, ${tint(7)}, transparent 60%)` }}>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Heading>{rank !== null ? `Why they rank #${rank}` : "How they score"}</Heading>
+          <p className="mt-1 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
+        </div>
+        <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
+          <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
+            {score}
+          </span>
+          <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">score</span>
+        </div>
       </div>
-      <p className="mt-0.5 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
-      <ul className="mt-3 grid gap-2.5">
+      <ul className="mt-3.5 grid gap-3">
         {parts.map((part, i) => (
           <li key={part.label} className="grid grid-cols-[6.5rem_1fr_4.75rem] items-center gap-x-3">
             <span className="text-[13px] font-medium">{part.label}</span>
-            <span className="h-2 overflow-hidden rounded-full bg-foreground/[0.08]">
+            <span className="h-2 overflow-hidden rounded-full bg-foreground/[0.07]">
               <motion.span
-                className="block h-full rounded-full bg-foreground/80"
+                className="block h-full rounded-full"
+                style={{ background: "linear-gradient(90deg, color-mix(in oklab, var(--ac) 50%, var(--card)), var(--ac))" }}
                 initial={{ width: 0 }}
                 animate={{ width: `${part.value}%` }}
-                transition={{ duration: 0.6, delay: 0.08 * i, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.7, delay: 0.25 + 0.08 * i, ease: EASE }}
               />
             </span>
             <span className="text-right text-[13px] font-semibold whitespace-nowrap tabular-nums">{part.text}</span>
@@ -65,16 +106,16 @@ function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null })
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }
 
-function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
+function Fact({ label, value, note, strong = false }: { label: string; value: string; note?: string; strong?: boolean }) {
   return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-[15px] leading-5 font-semibold tabular-nums">{value}</dd>
-      {note && <dd className="mt-0.5 text-xs leading-4 text-muted-foreground">{note}</dd>}
+    <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ background: strong ? tint(10) : undefined }} data-plain={!strong || undefined}>
+      <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-base leading-5 font-semibold tracking-[-0.01em] tabular-nums">{value}</dd>
+      {note && <dd className="mt-1 text-[11px] leading-[15px] text-muted-foreground">{note}</dd>}
     </div>
   );
 }
@@ -107,22 +148,25 @@ function Reach({ icon: Icon, what, value, href, known }: { icon: ComponentType<{
   }
   if (known === null) return null;
   return (
-    <span className={cn("inline-flex items-center gap-1", known ? "text-foreground/80" : "text-muted-foreground")}>
-      <Icon className="size-3.5" />
-      {known ? `${what} on file, not in this export` : `No ${what.toLowerCase()} on file`}
+    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-xs font-medium", known ? "bg-leaf/10 text-leaf-ink" : "bg-muted text-muted-foreground")}>
+      <Icon className="size-3" />
+      {known ? `${what} on file, not in this export` : `No ${what.toLowerCase()}`}
+      {known ? <Check className="size-3" /> : <X className="size-3" />}
     </span>
   );
 }
 
-function HistoryRow({ entry, asOf }: { entry: HistoryEntry; asOf: string }) {
+function HistoryRow({ entry, asOf, last }: { entry: HistoryEntry; asOf: string; last: boolean }) {
   return (
-    <li className="grid grid-cols-[4.25rem_1fr] gap-x-3 text-[13px] leading-5">
+    <li className="relative grid grid-cols-[0.75rem_4rem_1fr] gap-x-3 pb-3 text-[13px] leading-5 last:pb-0">
+      {!last && <span aria-hidden className="absolute top-3 bottom-0 left-[5px] w-px bg-border" />}
+      <span aria-hidden className="relative mt-[5px] size-[11px] rounded-full border-2 bg-card" style={{ borderColor: entry.source === "tool" ? "var(--ac)" : "var(--border)" }} />
       <span className="text-muted-foreground tabular-nums">{dayMonth(entry.date, asOf)}</span>
       <span className="min-w-0">
         <span className="font-medium">{entry.verb}</span>
         {entry.detail && <span className="text-foreground/75"> · {entry.detail}</span>}
         {entry.by && <span className="text-muted-foreground"> · {entry.by}</span>}
-        {entry.notes && <span className="block text-foreground/75">{entry.notes}</span>}
+        {entry.notes && <span className="mt-1 block rounded-lg bg-muted/60 px-2.5 py-1.5 text-foreground/80">{entry.notes}</span>}
       </span>
     </li>
   );
@@ -137,7 +181,10 @@ function CardDialogBody({
   onLog,
   onMove,
   onClose,
+  scroller,
 }: {
+  /** The scrolling part. It takes the focus when the profile opens, so it always opens at the top. */
+  scroller: RefObject<HTMLDivElement | null>;
   card: BoardCard;
   steps: string[];
   asOf: string;
@@ -159,11 +206,21 @@ function CardDialogBody({
 
   return (
     <>
-      <header className="border-b border-border px-5 pt-5 pb-4">
-        <div className="flex items-start justify-between gap-4 pr-8">
-          <div className="min-w-0">
-            <DialogTitle className="truncate text-lg leading-6 font-semibold">{card.name}</DialogTitle>
-            <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+      <header className="relative border-b border-border px-6 pt-6 pb-4" style={{ background: `linear-gradient(135deg, ${tint(16)}, ${tint(4)} 55%, transparent)` }}>
+        <div className="flex items-center gap-4 pr-8">
+          <motion.div
+            aria-hidden
+            initial={{ scale: 0.6, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 380, damping: 22 }}
+            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-base font-semibold text-white shadow-[0_8px_18px_-8px_var(--ac)]"
+            style={{ background: "linear-gradient(140deg, color-mix(in oklab, var(--ac) 75%, white), var(--ac))" }}
+          >
+            {initials(card.name)}
+          </motion.div>
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="truncate text-xl leading-7 font-semibold tracking-[-0.015em]">{card.name}</DialogTitle>
+            <DialogDescription className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px]">
               <span className="font-mono text-xs">{card.constituentId}</span>
               <span aria-hidden>·</span>
               <span>{card.type}</span>
@@ -176,15 +233,26 @@ function CardDialogBody({
             </DialogDescription>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold" style={{ background: tint(16), color: "color-mix(in oklab, var(--ac) 65%, var(--foreground))" }}>
+            <span aria-hidden className="size-1.5 rounded-full" style={{ background: "var(--ac)" }} />
+            {stepLabel(card.step)}
+          </span>
+          {card.rank !== null && <span className="inline-flex h-6 items-center rounded-full bg-foreground px-2.5 text-xs font-semibold text-background">Rank #{card.rank}</span>}
+          {card.overdue && (
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-brand/10 px-2.5 text-xs font-medium text-brand-ink">
+              <Clock className="size-3" />
+              {card.overdue.label}
+            </span>
+          )}
           <Reach icon={Phone} what="Phone" value={card.phone} href={`tel:${(card.phone ?? "").replace(/[^\d+]/g, "")}`} known={card.hasPhone} />
           <Reach icon={Mail} what="Email" value={card.email} href={`mailto:${card.email ?? ""}`} known={card.hasEmail} />
         </div>
       </header>
 
-      <div className="flex max-h-[calc(100dvh-15rem)] flex-col gap-5 overflow-y-auto px-5 py-4">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-          <Fact label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
+      <div ref={scroller} tabIndex={-1} className="flex max-h-[calc(100dvh-16.5rem)] flex-col gap-6 overflow-y-auto px-6 py-5 outline-none">
+        <motion.dl initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }} className="grid grid-cols-2 gap-2 sm:grid-cols-4 [&>[data-plain]]:bg-muted/50">
+          <Fact strong label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
           {donated ? (
             <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
           ) : (
@@ -196,10 +264,10 @@ function CardDialogBody({
           )}
           {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
           {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
-        </dl>
+        </motion.dl>
 
         {donated && (
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-leaf/10 px-3 py-2.5">
+          <Rise order={1} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-leaf/10 px-4 py-3">
             <p className="min-w-0 flex-1 text-[13px] leading-5 text-leaf-ink">
               {card.step === STEP_THANKED
                 ? "They gave and have been thanked. They are left alone for six months after the gift. Then the card leaves this column by itself and they go back on the list."
@@ -215,17 +283,21 @@ function CardDialogBody({
                 Put back on the list now
               </Button>
             </div>
-          </section>
+          </Rise>
         )}
 
-        {ranked && !donated && <RankWhy ranked={ranked} rank={card.rank} />}
+        {ranked && !donated && (
+          <Rise order={1}>
+            <RankWhy ranked={ranked} rank={card.rank} />
+          </Rise>
+        )}
 
         {ranked && (
-          <section>
-            <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Why this donor</h3>
-            <p className="mt-1.5 text-sm leading-[22px]">{ranked.reason}</p>
+          <Rise order={2}>
+            <Heading>Why this donor</Heading>
+            <p className="mt-2 text-sm leading-[22px]">{ranked.reason}</p>
             {card.checkStatus && (
-              <p className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 px-2.5 py-2 text-[13px] leading-5 text-amber-900">
+              <p className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 dark:bg-amber-400/15 px-2.5 py-2 text-[13px] leading-5 text-amber-900 dark:text-amber-200">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
                 The monthly status and the gift records disagree. Check the donor&apos;s record before you call.
               </p>
@@ -270,44 +342,48 @@ function CardDialogBody({
             {factors.length > 0 && (
               <ul className="mt-2.5 flex flex-wrap gap-1.5">
                 {factors.map((factor) => (
-                  <li key={factor.label} className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs text-foreground/80">
+                  <li key={factor.label} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-foreground/85" style={{ background: tint(9) }}>
                     {factor.label}
                     {factor.invented && <span className="rounded border border-dashed border-foreground/30 px-1 text-[10px] text-muted-foreground">invented for the demo</span>}
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </Rise>
         )}
 
-        <section>
-          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">What happened?</h3>
-          <div className="mt-2 grid grid-cols-6 gap-2" role="group" aria-label="What happened">
+        <Rise order={3}>
+          <Heading>What happened?</Heading>
+          <div className="mt-2.5 grid grid-cols-6 gap-2" role="group" aria-label="What happened">
             {OUTCOMES.map((o, i) => (
-              <button
+              <motion.button
                 key={o.key}
                 type="button"
                 aria-pressed={picked === o.key}
                 onClick={() => setPicked(picked === o.key ? null : o.key)}
+                whileTap={{ scale: 0.96 }}
+                style={picked === o.key ? { background: "var(--ac)", borderColor: "var(--ac)", boxShadow: "0 8px 18px -10px var(--ac)" } : undefined}
                 className={cn(
-                  "flex h-11 items-center justify-center gap-2 rounded-lg border px-2 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-1",
+                  "flex h-12 items-center gap-2.5 rounded-xl border px-2.5 text-[13px] font-medium transition-[background-color,border-color,color,box-shadow] duration-200 outline-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-1",
                   i < 3 ? "col-span-2" : "col-span-3",
-                  picked === o.key ? "border-foreground bg-foreground text-background" : "border-border bg-card hover:border-foreground/40 hover:bg-muted/60",
+                  picked === o.key ? "text-white" : "border-border bg-card hover:border-foreground/30 hover:bg-muted/50",
                 )}
               >
-                <o.icon className="size-4 shrink-0" />
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg" style={{ background: picked === o.key ? "rgb(255 255 255 / 0.2)" : tint(11), color: picked === o.key ? "white" : "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
+                  <o.icon className="size-3.5" />
+                </span>
                 <span className="truncate">{o.label}</span>
-              </button>
+              </motion.button>
             ))}
           </div>
           <label htmlFor="notes" className="sr-only">
             Notes
           </label>
-          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] bg-card" />
-        </section>
+          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] rounded-xl bg-card" />
+        </Rise>
 
-        <section>
-          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Labels</h3>
+        <Rise order={5}>
+          <Heading>Labels</Heading>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {allLabels.map((label) => {
               const on = card.labels.includes(label);
@@ -318,8 +394,8 @@ function CardDialogBody({
                   aria-pressed={on}
                   onClick={() => onToggleLabel(card.constituentId, label)}
                   className={cn(
-                    "h-7 rounded-md border px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
-                    on ? "border-sky-300 bg-sky-100 text-sky-900" : "border-border bg-card text-foreground/70 hover:border-foreground/40",
+                    "h-7 rounded-full border px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
+                    on ? "border-sky-300 dark:border-sky-400/40 bg-sky-100 dark:bg-sky-400/15 text-sky-900 dark:text-sky-200" : "border-border bg-card text-foreground/70 hover:border-foreground/40",
                   )}
                 >
                   {label}
@@ -341,7 +417,7 @@ function CardDialogBody({
                 aria-label="New label"
                 placeholder="New label, such as Board contact"
                 onChange={(event) => setNewLabel(event.target.value)}
-                className="h-7 w-56 rounded-md border border-border bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-foreground/60"
+                className="h-7 w-56 rounded-full border border-border bg-card px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-foreground/60"
               />
               <Button type="submit" variant="outline" size="sm" disabled={!newLabel.trim()}>
                 Add
@@ -349,10 +425,10 @@ function CardDialogBody({
             </form>
           </div>
           <p className="mt-1.5 text-xs text-muted-foreground">Your own labels, for anything you want to remember or filter by. They are saved on this laptop and never change the ranking.</p>
-        </section>
+        </Rise>
 
-        <section>
-          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Move to</h3>
+        <Rise order={6}>
+          <Heading>Move to</Heading>
           <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Move to another step">
             {steps.map((step, i) => (
               <span key={step} className="flex items-center gap-1.5">
@@ -362,33 +438,35 @@ function CardDialogBody({
                   aria-pressed={card.step === step}
                   disabled={card.step === step}
                   onClick={() => onMove(card, step)}
+                  style={card.step === step ? { background: tint(14), borderColor: "var(--ac)" } : undefined}
                   className={cn(
-                    "h-7 rounded-md border px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
-                    card.step === step ? "border-foreground/80 bg-foreground/[0.06] text-foreground" : "border-border bg-card text-foreground/80 hover:border-foreground/40",
+                    "flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
+                    card.step === step ? "text-foreground" : "border-border bg-card text-foreground/80 hover:border-foreground/40",
                   )}
                 >
+                  <span aria-hidden className="size-1.5 rounded-full" style={{ background: stepColor(step) }} />
                   {stepLabel(step)}
                 </button>
               </span>
             ))}
           </div>
           <p className="mt-1.5 text-xs text-muted-foreground">Saying what happened moves the card for you. Use these only to move it by hand. Moving a donor back to the first step starts them afresh.</p>
-        </section>
+        </Rise>
 
         {history.length > 0 && (
-          <section>
-            <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">History</h3>
-            <ul className="mt-2 flex flex-col gap-1.5">
-              {history.map((entry) => (
-                <HistoryRow key={entry.key} entry={entry} asOf={asOf} />
+          <Rise order={7}>
+            <Heading>History</Heading>
+            <ul className="mt-3 flex flex-col">
+              {history.map((entry, i) => (
+                <HistoryRow key={entry.key} entry={entry} asOf={asOf} last={i === history.length - 1} />
               ))}
             </ul>
             {card.history.length > history.length && <p className="mt-1.5 text-xs text-muted-foreground">And {card.history.length - history.length} earlier.</p>}
-          </section>
+          </Rise>
         )}
       </div>
 
-      <footer className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-5 py-3">
+      <footer className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-6 py-3.5">
         <p className="min-w-0 truncate text-xs text-muted-foreground">
           {outcome ? (
             <>
@@ -402,7 +480,7 @@ function CardDialogBody({
           <Button variant="outline" size="lg" onClick={onClose}>
             Cancel
           </Button>
-          <Button size="lg" disabled={!outcome} onClick={() => outcome && onLog(card, { channel: outcome.channel, result: outcome.result, notes, label: outcome.label })}>
+          <Button size="lg" disabled={!outcome} style={outcome ? { background: "var(--ac)", color: "white" } : undefined} className="transition-[background-color,transform] active:scale-95" onClick={() => outcome && onLog(card, { channel: outcome.channel, result: outcome.result, notes, label: outcome.label })}>
             Save
           </Button>
         </div>
@@ -435,11 +513,12 @@ export function CardDialog({
   const [kept, setKept] = useState<BoardCard | null>(card);
   if (card && card !== kept) setKept(card);
   const shown = card ?? kept;
+  const scroller = useRef<HTMLDivElement>(null);
 
   return (
     <Dialog open={card !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[620px]">
-        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} onLog={onLog} onMove={onMove} onClose={onClose} />}
+      <DialogContent className="gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" initialFocus={scroller} style={{ "--ac": shown ? stepColor(shown.step) : "#3b6fe0" } as CSSProperties}>
+        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} />}
       </DialogContent>
     </Dialog>
   );

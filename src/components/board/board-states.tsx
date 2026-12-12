@@ -39,7 +39,7 @@ export function BoardMessage({ kind, detail, onLoadSample }: { kind: "empty" | "
     <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-foreground/20 bg-muted/40 p-8">
       <div className="flex max-w-md flex-col items-center gap-3 text-center">
         <span className="flex size-10 items-center justify-center rounded-full bg-card ring-1 ring-border">
-          {error ? <TriangleAlert className="size-5 text-amber-700" /> : <FolderOpen className="size-5 text-foreground/70" />}
+          {error ? <TriangleAlert className="size-5 text-amber-700 dark:text-amber-300" /> : <FolderOpen className="size-5 text-foreground/70" />}
         </span>
         <h2 className="text-base font-semibold">{error ? "The donor files could not be loaded" : "No donors loaded yet"}</h2>
         <p className="text-sm leading-6 text-muted-foreground">

@@ -364,9 +364,9 @@ export function SettingsSheet({
             ) : (
               <ul className="flex flex-wrap gap-1.5">
                 {labels.map((label) => (
-                  <li key={label} className="inline-flex h-7 items-center gap-1 rounded-md bg-sky-100 pr-1 pl-2.5 text-xs font-medium text-sky-900">
+                  <li key={label} className="inline-flex h-7 items-center gap-1 rounded-md bg-sky-100 dark:bg-sky-400/15 pr-1 pl-2.5 text-xs font-medium text-sky-900 dark:text-sky-200">
                     {label}
-                    <button type="button" aria-label={`Delete the label ${label}`} onClick={() => onRemoveLabel(label)} className="flex size-5 items-center justify-center rounded outline-none hover:bg-sky-200 focus-visible:ring-2 focus-visible:ring-sky-900/50">
+                    <button type="button" aria-label={`Delete the label ${label}`} onClick={() => onRemoveLabel(label)} className="flex size-5 items-center justify-center rounded outline-none hover:bg-sky-200 dark:hover:bg-sky-400/25 focus-visible:ring-2 focus-visible:ring-sky-900/50">
                       <X className="size-3" />
                     </button>
                   </li>
