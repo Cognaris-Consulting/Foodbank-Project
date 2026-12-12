@@ -28,12 +28,16 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
         model = train(data, merged["asOf"])
     else:
         model = {"byDonor": {}, "report": {"available": False, "why": "Not requested."}}
-    for key in ("thisWeek", "forDirector", "all"):
-        for row in lists[key]:
+    # Everyone with a reason to contact, with nobody left out for a recent contact. The board uses it to
+    # show a card for donors who are sitting in Contacted or Responded.
+    everyone = build_call_lists(data, {**merged, "quietDays": -1})["all"]
+    for rows in (lists["thisWeek"], lists["forDirector"], lists["all"], everyone):
+        for row in rows:
             row["model"] = model["byDonor"].get(row["constituent_id"])
     return {
         "engine": {"name": "Python back end", "version": ENGINE_VERSION},
         "lists": lists,
+        "everyone": everyone,
         "tracking": tracking_counts(data, merged["asOf"]),
         "modelReport": model["report"],
         "files": data.files,

@@ -14,6 +14,7 @@ export {
   engineExportUrl,
   engineActivities,
   engineLogActivity,
+  engineSaveActivities,
   engineClearActivities,
   ENGINE_URL,
   type ExportKind,

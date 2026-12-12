@@ -4,7 +4,7 @@ import type { ComponentType } from "react";
 import { Download, FileSpreadsheet, FileText, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { Activity, CallLists, DonorData } from "@/types";
-import { activitiesFile, downloadAsExcel, downloadText, fileForClaude, thisWeekFile } from "@/lib/data";
+import { activitiesFile, downloadAsExcel, downloadText, engineExportUrl, fileForClaude, thisWeekFile } from "@/lib/data";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -42,8 +42,21 @@ function ExportRow({
   );
 }
 
-/** The Export button and its three files. Every file is built in the browser and saved to this laptop. */
-export function ExportMenu({ lists, data, activities, asOf, disabled }: { lists: CallLists | null; data: DonorData | null; activities: Activity[]; asOf: string; disabled: boolean }) {
+/** Starts a download from the back end on this laptop. The file comes with its own name. */
+function downloadFrom(url: string): void {
+  const link = document.createElement("a");
+  link.href = url;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/**
+ * The Export button and its three files. Every file is built on this laptop: by the Python back end
+ * when it is running (engineOn), otherwise in the browser.
+ */
+export function ExportMenu({ lists, data, activities, asOf, disabled, engineOn }: { lists: CallLists | null; data: DonorData | null; activities: Activity[]; asOf: string; disabled: boolean; engineOn: boolean }) {
   const ready = lists !== null && data !== null;
 
   const run = async (what: string, build: () => Promise<string> | string) => {
@@ -85,6 +98,10 @@ export function ExportMenu({ lists, data, activities, asOf, disabled }: { lists:
             names
             onSelect={() =>
               run("This week's list", async () => {
+                if (engineOn) {
+                  downloadFrom(engineExportUrl("this-week", "xlsx"));
+                  return `donors-to-contact-${asOf}-CONTAINS-NAMES.xlsx`;
+                }
                 const file = thisWeekFile(lists!);
                 await downloadAsExcel(file);
                 return file.fileName.replace(/\.csv$/i, ".xlsx");
@@ -94,10 +111,14 @@ export function ExportMenu({ lists, data, activities, asOf, disabled }: { lists:
           <ExportRow
             icon={FileText}
             title="File for Claude"
-            detail="Codes, scores and reasons only. No names, IDs, addresses or exact amounts."
+            detail={engineOn ? "Donor IDs, scores, amounts and reasons. No names, addresses or contact details." : "Codes, scores and reasons only. No names, IDs, addresses or exact amounts."}
             names={false}
             onSelect={() =>
               run("The file for Claude", () => {
+                if (engineOn) {
+                  downloadFrom(engineExportUrl("for-claude"));
+                  return `for-claude-${asOf}-no-names.csv`;
+                }
                 const file = fileForClaude(lists!, data!);
                 downloadText(file.fileName, file.mimeType, file.content);
                 return file.fileName;

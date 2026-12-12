@@ -9,7 +9,9 @@ Start it from the backend folder:   .venv/Scripts/python run.py serve
 
 from __future__ import annotations
 
+import hashlib
 import json
+import threading
 from pathlib import Path
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
@@ -30,22 +32,27 @@ app = FastAPI(title="MCFB donor engine", version=ENGINE_VERSION, docs_url=None, 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
 
 # The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
 # One person uses this at a time, on one laptop. Nothing here is written to disk.
-_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None}
+_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None}
+# One piece of work at a time. A page can ask twice at once (a double click, a reload); the second waits its turn.
+_work = threading.Lock()
 
 
-def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool) -> dict:
+def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fingerprint: str) -> dict:
     """Trains the models once per set of files and as-of date, then keeps them for fast re-ranks."""
     as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
-    trained = train(data, as_of) if with_model else None
-    result = analyze(data, settings, with_model=with_model, trained=trained)
-    _loaded.update({"data": data, "lists": result["lists"], "trained": trained, "trainedAsOf": as_of if with_model else None})
+    with _work:
+        same = _loaded["fingerprint"] == fingerprint and _loaded["trainedAsOf"] == as_of and _loaded["trained"] is not None
+        trained = _loaded["trained"] if same else train(data, as_of) if with_model else None
+        result = analyze(data, settings, with_model=False, trained=trained)
+        _loaded.update({"data": data, "lists": result["lists"], "trained": trained,
+                        "trainedAsOf": as_of if trained is not None else None, "fingerprint": fingerprint})
     return result
 
 
@@ -84,7 +91,10 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
             raise HTTPException(status_code=413, detail="A file is larger than 20 MB.")
         loaded.append((f.filename or "file", content))
     try:
-        return _analyze_and_remember(read_files(loaded), _settings(settings), model)
+        digest = hashlib.sha256()
+        for name, content in sorted(loaded):
+            digest.update(name.encode("utf-8") + b"\0" + hashlib.sha256(content).digest())
+        return _analyze_and_remember(read_files(loaded), _settings(settings), model, digest.hexdigest())
     except HTTPException:
         raise
     except Exception:
@@ -97,7 +107,7 @@ def sample(model: bool = True) -> dict:
     """The same answer for the invented sample files that ship with the tool."""
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
-    return _analyze_and_remember(read_folder(SAMPLE_DIR), {}, model)
+    return _analyze_and_remember(read_folder(SAMPLE_DIR), {}, model, "sample")
 
 
 @app.post("/rank")
@@ -109,12 +119,13 @@ def rank(settings: dict = Body(default={})) -> dict:
         raise HTTPException(status_code=400, detail="Settings could not be read.")
     as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
     try:
-        if _loaded["trained"] is not None and _loaded["trainedAsOf"] != as_of:
-            _loaded.update({"trained": train(data, as_of), "trainedAsOf": as_of})
-        result = analyze(data, settings, with_model=False, trained=_loaded["trained"])
+        with _work:
+            if _loaded["trained"] is not None and _loaded["trainedAsOf"] != as_of:
+                _loaded.update({"trained": train(data, as_of), "trainedAsOf": as_of})
+            result = analyze(data, settings, with_model=False, trained=_loaded["trained"])
+            _loaded["lists"] = result["lists"]
     except Exception:
         raise HTTPException(status_code=400, detail="Those settings could not be used.") from None
-    _loaded["lists"] = result["lists"]
     return result
 
 
@@ -161,6 +172,15 @@ def add_activity(activity: dict = Body(...)) -> dict:
     """Send { constituent_id, date, step, channel?, result?, notes? }. Returns it with its id."""
     try:
         return activity_log.add(activity)
+    except activity_log.BadActivity as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
+
+
+@app.put("/activities")
+def replace_activities(activities: list = Body(...)) -> dict:
+    """Send the screen's whole log. The back end keeps the same copy, so exports and Undo stay in step."""
+    try:
+        return {"saved": activity_log.replace_all(activities)}
     except activity_log.BadActivity as problem:
         raise HTTPException(status_code=400, detail=str(problem)) from None
 

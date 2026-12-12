@@ -151,6 +151,15 @@ function CardDialogBody({
                   note={card.chance ? `${card.chance.similarCount} similar donors last year` : "No group of similar donors to count"}
                 />
               )}
+              {ranked?.likelihood !== undefined && <Fact label="Likelihood" value={`${ranked.likelihood} of 100`} note="Will they give?" />}
+              {ranked?.size !== undefined && <Fact label="Size" value={`${ranked.size} of 100`} note="How much?" />}
+              {ranked?.model && (
+                <Fact
+                  label="Model: next 60 days"
+                  value={`${ranked.model.chance60Pct}% chance`}
+                  note={ranked.model.giftLikely !== undefined ? `Likely ${dollars(ranked.model.giftLow ?? 0)} to ${dollars(ranked.model.giftHigh ?? 0)}. Learned from the gift history` : "Learned from the gift history"}
+                />
+              )}
               {ranked?.suggestedAsk && <Fact label="Suggested ask" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
               {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
             </>
@@ -166,6 +175,29 @@ function CardDialogBody({
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
                 The monthly status and the gift records disagree. Check the donor&apos;s record before you call.
               </p>
+            )}
+            {ranked?.categories && (
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                {(Object.values(ranked.categories) as NonNullable<typeof ranked.categories>[keyof NonNullable<typeof ranked.categories>][]).map((category) => (
+                  <div key={category.label} className="rounded-lg border border-border px-3 py-2">
+                    <p className="flex items-baseline justify-between text-[13px] font-semibold">
+                      {category.label}
+                      <span className="tabular-nums">{category.score === null ? "unknown" : category.score}</span>
+                    </p>
+                    <ul className="mt-1 grid gap-0.5">
+                      {category.items.map((item) => (
+                        <li key={item.label} className="flex items-baseline justify-between gap-3 text-xs text-muted-foreground" title={item.note}>
+                          <span className="truncate">
+                            {item.label}
+                            {item.invented && <span className="ml-1 rounded border border-dashed border-foreground/30 px-1 text-[10px]">invented</span>}
+                          </span>
+                          <span className="shrink-0 tabular-nums">{item.score === null ? "unknown" : item.score}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             )}
             {factors.length > 0 && (
               <ul className="mt-2.5 flex flex-wrap gap-1.5">

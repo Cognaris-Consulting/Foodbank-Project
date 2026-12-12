@@ -12,7 +12,7 @@ import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSe
 import { MotionConfig, motion } from "motion/react";
 import { ChevronDown, Clock, Info, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
-import type { ListName } from "@/types";
+import type { ListName, ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -109,6 +109,17 @@ function FilterMenu({
   );
 }
 
+/** The model's back-test in one sentence, for the chip's tooltip. Always says how it did, good or bad. */
+function modelNote(report: ModelReport | null): string {
+  const test = report?.backTest;
+  if (!report?.available || !test) return "Ranked by the two-value formula: Likelihood × Size ÷ 100. The prediction model needs about two years of gift history.";
+  const others = test.withoutMonthlyDonors;
+  return (
+    `Ranked by Likelihood × Size ÷ 100. The model was tested on ${shortDate(test.asOf)}: ${test.top20WhoGave} of its top 20 gave within 60 days (${test.shareWhoGavePct}% of all donors did).` +
+    (others ? ` With monthly donors left out: ${others.top20WhoGave} of 20 (${others.shareWhoGavePct}% did).` : "")
+  );
+}
+
 export function DonorBoard() {
   const board = useBoard();
   const { settings, columns, filters, setFilters } = board;
@@ -200,6 +211,18 @@ export function DonorBoard() {
                 <span aria-hidden>·</span>
                 <span>As of {shortDate(settings.asOf)}</span>
                 {board.source === "sample" && <span className="rounded-md border border-dashed border-foreground/30 px-1.5 py-0.5 text-[11px] font-medium text-foreground/70">Sample data</span>}
+                <span
+                  className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", board.engineState === "on" ? "bg-leaf/10 text-leaf-ink" : "bg-muted text-foreground/70")}
+                  title={
+                    board.engineState === "on"
+                      ? modelNote(board.modelReport)
+                      : board.engineState === "off"
+                        ? "The Python back end is not running on this laptop, so the browser's own formula is ranking the list. Start it with backend/start-backend.bat."
+                        : "Asking the Python back end on this laptop to score the list. It learns from the gift history, which takes about ten seconds."
+                  }
+                >
+                  {board.engineState === "on" ? "Python back end: on" : board.engineState === "off" ? "Browser formula" : "Scoring…"}
+                </span>
               </>
             )}
           </div>
@@ -298,7 +321,7 @@ export function DonorBoard() {
             <SlidersHorizontal />
             Settings
           </Button>
-          <ExportMenu lists={board.lists} data={board.data} activities={board.activities} asOf={settings.asOf} disabled={!ready} />
+          <ExportMenu lists={board.lists} data={board.data} activities={board.activities} asOf={settings.asOf} disabled={!ready} engineOn={board.engineState === "on"} />
         </footer>
       </div>
 
@@ -308,6 +331,7 @@ export function DonorBoard() {
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         settings={settings}
+        engineOn={board.engineState === "on"}
         leftOut={leftOut}
         activityCount={board.activities.length}
         onChange={board.updateSettings}

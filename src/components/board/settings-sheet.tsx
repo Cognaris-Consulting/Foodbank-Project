@@ -2,8 +2,8 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { Lock, Plus, RotateCcw, X } from "lucide-react";
-import type { LeftOut, RiskSituation, Settings } from "@/types";
-import { DEFAULT_SETTINGS } from "@/lib/logic";
+import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
+import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -15,6 +15,14 @@ const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
   { key: "lapsed_two_years", label: "Gave the last two years, not yet this year" },
   { key: "lapsed_one_year", label: "Gave last year only, not yet this year" },
   { key: "first_gift_this_season", label: "First gift this season" },
+];
+
+const WEIGHT_SLIDERS: { key: CategoryKey; group: "Likelihood" | "Size"; label: string; hint: string }[] = [
+  { key: "givingHabit", group: "Likelihood", label: "Giving habit", hint: "How recently and how often they give, years in a row, giving up or down." },
+  { key: "timing", group: "Likelihood", label: "Timing", hint: "Usual giving month, gave last year and not yet this year, a failed monthly card, a first gift." },
+  { key: "connection", group: "Likelihood", label: "Connection", hint: "A warehouse tour, volunteering, events, a good conversation, a sponsorship or food drive." },
+  { key: "pastGiving", group: "Size", label: "Past giving", hint: "Typical gift, largest gift and yearly total, against similar donors." },
+  { key: "capacity", group: "Size", label: "Capacity", hint: "Gifts from stock or a donor-advised fund, and the capacity file (invented for the demo)." },
 ];
 
 const weight = (value: number) => value.toFixed(2);
@@ -62,6 +70,7 @@ export function SettingsSheet({
   open,
   onOpenChange,
   settings,
+  engineOn,
   leftOut,
   activityCount,
   onChange,
@@ -73,6 +82,8 @@ export function SettingsSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   settings: Settings;
+  /** true when the Python back end is scoring: the formula is then Likelihood x Size, with five weights. */
+  engineOn: boolean;
   leftOut: LeftOut | null;
   activityCount: number;
   onChange: (patch: Partial<Settings>) => void;
@@ -92,7 +103,9 @@ export function SettingsSheet({
     else setStepTaken(true);
   };
 
+  const weights = { ...DEFAULT_WEIGHTS, ...(settings.weights ?? {}) };
   const formulaChanged =
+    WEIGHT_SLIDERS.some(({ key }) => weights[key] !== DEFAULT_WEIGHTS[key]) ||
     RISK_SLIDERS.some(({ key }) => settings.risk[key] !== DEFAULT_SETTINGS.risk[key]) ||
     settings.capacityBoostCap !== DEFAULT_SETTINGS.capacityBoostCap ||
     settings.connectionBoostCap !== DEFAULT_SETTINGS.connectionBoostCap ||
@@ -116,15 +129,31 @@ export function SettingsSheet({
                 Reset
               </Button>
             </div>
-            <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
-              <span className="font-semibold">Priority</span> = size among similar donors × risk × (1 + capacity + connection)
-            </p>
-            <p className="text-xs leading-4 text-muted-foreground">Risk is how much a situation counts, from 0 to 1. The starting numbers are placeholders until the food bank says which signals it trusts.</p>
+            {engineOn ? (
+              <>
+                <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
+                  <span className="font-semibold">Priority</span> = Likelihood × Size ÷ 100
+                </p>
+                <p className="text-xs leading-4 text-muted-foreground">
+                  Likelihood is &quot;will they give?&quot; and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category counts inside its value. The starting numbers are placeholders until the food bank says which signals it trusts.
+                </p>
+                {WEIGHT_SLIDERS.map(({ key, group, label, hint }) => (
+                  <SliderRow key={key} label={`${group}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
+                ))}
+              </>
+            ) : (
+              <>
+                <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
+                  <span className="font-semibold">Priority</span> = size among similar donors × risk × (1 + capacity + connection)
+                </p>
+                <p className="text-xs leading-4 text-muted-foreground">The Python back end is not running, so this is the browser&apos;s own formula. Risk is how much a situation counts, from 0 to 1.</p>
+              </>
+            )}
 
-            {RISK_SLIDERS.map(({ key, label }) => (
+            {!engineOn && RISK_SLIDERS.map(({ key, label }) => (
               <SliderRow key={key} label={`Risk: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} value={settings.risk[key]} min={0} max={1} step={0.05} format={weight} onChange={(value) => onChange({ risk: { ...settings.risk, [key]: value } })} />
             ))}
-            <SliderRow
+            {!engineOn && <SliderRow
               label="Capacity weight"
               hint="The most that signs of capacity can add: gifts from stock or a donor-advised fund, home value, foundation assets."
               value={settings.capacityBoostCap}
@@ -133,8 +162,8 @@ export function SettingsSheet({
               step={0.05}
               format={percent}
               onChange={(value) => onChange({ capacityBoostCap: value })}
-            />
-            <SliderRow
+            />}
+            {!engineOn && <SliderRow
               label="Connection weight"
               hint="The most that connection can add: volunteering, events, a warehouse tour, a good conversation."
               value={settings.connectionBoostCap}
@@ -143,7 +172,7 @@ export function SettingsSheet({
               step={0.05}
               format={percent}
               onChange={(value) => onChange({ connectionBoostCap: value })}
-            />
+            />}
             <SliderRow label="Donors on This week's list" value={settings.listSize} min={5} max={40} step={1} format={(value) => String(value)} onChange={(value) => onChange({ listSize: value })} />
             <SliderRow
               label="Quiet period after a real contact"

@@ -107,6 +107,11 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
             )}
             {card.thank?.thankOnly && <Tag tone="warn">Thank only</Tag>}
             <NextTag action={card.nextAction} />
+            {card.ranked?.likelihood !== undefined && card.ranked.size !== undefined && (
+              <span className="text-xs whitespace-nowrap text-muted-foreground" title={`Likelihood ${card.ranked.likelihood} (will they give?) and Size ${card.ranked.size} (how much?), each out of 100. Priority = Likelihood × Size ÷ 100.`}>
+                L <span className="font-semibold text-foreground tabular-nums">{card.ranked.likelihood}</span> · S <span className="font-semibold text-foreground tabular-nums">{card.ranked.size}</span>
+              </span>
+            )}
             {card.chance && (
               <span
                 className="ml-auto text-xs whitespace-nowrap text-muted-foreground"

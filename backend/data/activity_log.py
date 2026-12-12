@@ -38,8 +38,10 @@ def _save(activities: list[dict], path: Path) -> None:
     temporary.replace(path)  # the log is never left half-written
 
 
-def add(activity: dict, path: Path = LOG_PATH) -> dict:
-    """Checks one activity and appends it. Returns it with its new id."""
+def _checked(activity: dict) -> dict:
+    """Checks one activity. Returns a clean copy with an id, or raises BadActivity."""
+    if not isinstance(activity, dict):
+        raise BadActivity("An activity could not be read.")
     cid, date, step = activity.get("constituent_id"), activity.get("date"), activity.get("step")
     channel, result, notes = activity.get("channel"), activity.get("result"), activity.get("notes") or ""
     if not isinstance(cid, str) or not re.match(r"^[A-Za-z0-9_-]{1,40}$", cid):
@@ -54,8 +56,14 @@ def add(activity: dict, path: Path = LOG_PATH) -> dict:
         raise BadActivity("The result must be no_answer, left_voicemail or spoke.")
     if not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise BadActivity("The notes are too long.")
-    saved = {"id": uuid.uuid4().hex, "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel,
-             "result": result, "notes": notes}
+    given = activity.get("id")
+    return {"id": given if isinstance(given, str) and re.match(r"^[A-Za-z0-9_-]{1,64}$", given) else uuid.uuid4().hex,
+            "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel, "result": result, "notes": notes}
+
+
+def add(activity: dict, path: Path = LOG_PATH) -> dict:
+    """Checks one activity and appends it. Returns it with its id."""
+    saved = _checked(activity)
     with _lock:
         activities = load(path)
         if len(activities) >= MAX_ACTIVITIES:
@@ -63,6 +71,16 @@ def add(activity: dict, path: Path = LOG_PATH) -> dict:
         activities.append(saved)
         _save(activities, path)
     return saved
+
+
+def replace_all(activities: list, path: Path = LOG_PATH) -> int:
+    """Replaces the whole log with the screen's copy, so an Undo on screen is an undo here too. Every entry is checked."""
+    if not isinstance(activities, list) or len(activities) > MAX_ACTIVITIES:
+        raise BadActivity("The activity log could not be read.")
+    cleaned = [_checked(a) for a in activities]
+    with _lock:
+        _save(cleaned, path)
+    return len(cleaned)
 
 
 def clear(path: Path = LOG_PATH) -> int:
