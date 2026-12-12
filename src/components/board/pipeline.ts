@@ -578,8 +578,15 @@ function totalsOf(cards: BoardCard[]): ColumnTotals {
   return totals;
 }
 
+/**
+ * Which list fills the board. "all" is the one call list, and is what the board opens on.
+ * The other two are the lists the formula keeps apart: the Director's donors, and donors who gave
+ * earlier this year and have had their six months' rest.
+ */
+export type BoardView = "all" | "for_director" | "gave_this_year";
+
 /** The columns, left to right, with the filters applied. The first column is the whole call list, uncapped. */
-export function buildColumns(model: BoardModel, filters: BoardFilters): BoardColumn[] {
+export function buildColumns(model: BoardModel, filters: BoardFilters, view: BoardView = "all"): BoardColumn[] {
   const { lists, settings } = model.source;
   const steps = settings.steps;
   const first = steps[0];
@@ -588,7 +595,8 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
   // First column: the call list, highest priority first, minus anyone already in progress. Ranked 1, 2, 3... as shown.
   const seen = new Set<string>();
   let rank = 0;
-  for (const r of callList(model, lists)) {
+  const source = view === "all" ? callList(model, lists) : view === "for_director" ? lists.forDirector : (lists.gaveThisYear ?? []);
+  for (const r of source) {
     if (inProgress(model, r.constituent_id)) continue;
     rank += 1;
     byStep.get(first)!.push(cardFromRanked(model, r, rank, first));
@@ -598,7 +606,8 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
   // Every other column: donors in progress, most recent activity first.
   const moving: BoardCard[] = [];
   for (const [id, p] of model.progress) {
-    if (seen.has(id) || directorsById(model, id)) continue;
+    // The Director's donors show only on the Director's list, and nobody else shows there.
+    if (seen.has(id) || directorsById(model, id) !== (view === "for_director")) continue;
     if (p.step === first && !p.hasToolActivity) continue;
     const card = cardInProgress(model, id, p);
     if (card) moving.push(card);
