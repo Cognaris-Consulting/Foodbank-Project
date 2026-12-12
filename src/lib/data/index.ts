@@ -15,8 +15,12 @@ export {
   engineActivities,
   engineLogActivity,
   engineSaveActivities,
+  engineSaveLabels,
+  engineState,
   engineClearActivities,
   ENGINE_URL,
   type ExportKind,
   type LoggedActivity,
+  type DonorLabels,
+  type EngineState,
 } from "./engine";

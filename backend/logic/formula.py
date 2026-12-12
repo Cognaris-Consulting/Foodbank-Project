@@ -27,7 +27,7 @@ DEFAULT_SETTINGS = {
     "topCount": 10,
     "organizationSlots": 3,
     "newDonorSlots": 2,
-    "steps": ["To contact", "Contacted", "Responded", "Donated"],
+    "steps": ["To contact", "Contacted", "Responded", "Donated", "Thanked"],
     # "Gave this year" list: leave a donor alone for this many days after a gift before suggesting another ask.
     "restDaysAfterGift": 30,
     # The two-value formula's category weights. Each is a slider.

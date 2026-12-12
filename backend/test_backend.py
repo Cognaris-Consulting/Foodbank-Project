@@ -329,7 +329,7 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     monkeypatch.setattr(activity_log.add, "__defaults__", (tmp_path / "log.json",))
     monkeypatch.setattr(activity_log.clear, "__defaults__", (tmp_path / "log.json",))
     monkeypatch.setattr(activity_log.replace_all, "__defaults__", (tmp_path / "log.json",))
-    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None})
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None, "result": None, "source": None})
     client = TestClient(app)
 
     assert client.get("/export/this-week").status_code == 409  # nothing loaded yet
@@ -367,7 +367,7 @@ def test_rerank_is_fast_and_keeps_the_model():
 
     from api import app as app_module
 
-    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None})
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None, "result": None, "source": None})
     client = TestClient(app)
     assert client.post("/rank", json={}).status_code == 409  # nothing loaded yet
     first = client.get("/sample").json()
@@ -391,7 +391,7 @@ def test_two_requests_at_once_both_answer():
 
     from api import app as app_module
 
-    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None})
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None, "result": None, "source": None})
     client = TestClient(app)
     with ThreadPoolExecutor(max_workers=3) as pool:
         answers = list(pool.map(lambda _: client.get("/sample"), range(3)))
@@ -476,3 +476,34 @@ def test_file_for_claude_never_holds_phone_or_email(data):
         assert "@" not in text and "555-01" not in text
         assert "phone" not in text.lower().split("\r\n")[0] and "email" not in text.lower().split("\r\n")[0]
         assert sum(1 for d in data.donors if (d["phone"] and d["phone"] in text) or (d["email"] and d["email"] in text)) == 0
+
+
+def test_state_survives_a_page_refresh(tmp_path, monkeypatch):
+    """After a refresh the page asks for /state and gets back the files it loaded, the lists, the log and the labels."""
+    from api import app as app_module
+    from data import activity_log, labels
+
+    monkeypatch.setattr(activity_log.load, "__defaults__", (tmp_path / "log.json",))
+    monkeypatch.setattr(activity_log.replace_all, "__defaults__", (tmp_path / "log.json",))
+    monkeypatch.setattr(labels.load, "__defaults__", (tmp_path / "labels.json",))
+    monkeypatch.setattr(labels.save, "__defaults__", (tmp_path / "labels.json",))
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None, "result": None, "source": None})
+    client = TestClient(app)
+    assert client.get("/state").json()["loaded"] is False
+
+    files = [("files", (p.name, p.read_bytes(), "text/csv")) for p in sorted(SAMPLE.glob("p2_*.csv"))]
+    assert client.post("/analyze", files=files, data={"model": "false"}).status_code == 200
+    client.post("/rank", json={"listSize": 7})
+    client.put("/activities", json=[{"id": "a1", "constituent_id": "C106405", "date": "2026-12-11", "step": "Thanked", "channel": "mailed", "result": None, "notes": "card"}])
+    saved = client.put("/labels", json={"all": ["Board contact", " call  after 5pm "], "byDonor": {"C106405": ["Board contact", "Unknown label"]}}).json()
+    assert saved == {"all": ["Board contact", "call after 5pm"], "byDonor": {"C106405": ["Board contact"]}}
+
+    after = client.get("/state").json()
+    assert after["loaded"] is True and after["source"] == "files"
+    assert len(after["data"]["donors"]) == 906 and len(after["data"]["gifts"]) == 3021
+    assert len(after["result"]["lists"]["thisWeek"]) == 7  # the latest ranking, not the first one
+    assert after["activities"][0]["step"] == "Thanked"
+    assert after["labels"] == saved
+    assert client.put("/labels", json={"all": ["x" * 40], "byDonor": {}}).status_code == 400
+    assert client.put("/labels", json={"all": ["ok"], "byDonor": {"../x": ["ok"]}}).status_code == 400
+    assert client.get("/labels").json() == saved  # a bad save replaces nothing

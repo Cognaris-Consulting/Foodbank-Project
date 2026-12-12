@@ -19,6 +19,8 @@ const TAG_TONE = {
   done: "bg-muted text-muted-foreground",
   good: "bg-leaf/10 text-leaf-ink",
   warn: "bg-amber-100 text-amber-900",
+  /** A label staff made. */
+  label: "bg-sky-100 text-sky-900",
 } as const;
 
 export function Tag({ tone, icon: Icon, children }: { tone: keyof typeof TAG_TONE; icon?: IconType; children: ReactNode }) {
@@ -109,6 +111,11 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
             {card.thank && <Tag tone="warn" icon={Heart}>Thank first</Tag>}
             {card.directors && <Tag tone="done">Director&apos;s donor</Tag>}
             {card.thank?.thankOnly && <Tag tone="warn">Thank only</Tag>}
+            {card.labels.map((label) => (
+              <Tag key={label} tone="label">
+                {label}
+              </Tag>
+            ))}
             <NextTag action={card.nextAction} />
             {card.chance && (
               <span

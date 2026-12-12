@@ -21,7 +21,8 @@ const STEP_CAPTION: Record<string, string> = {
   "To contact": "Start here, from the top",
   Contacted: "You reached out. Waiting to hear back",
   Responded: "They answered. Follow up",
-  Donated: "Gave after you reached out",
+  Donated: "Gave after you reached out. Thank them",
+  Thanked: "Gave, and has been thanked",
 };
 
 /** A dot that darkens step by step, and turns green at Donated, so progress reads at a glance. */

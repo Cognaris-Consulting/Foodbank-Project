@@ -6,7 +6,7 @@
 //   const result = (await engineAnalyze(files, settings)) ?? null;
 //   const lists = result ? result.lists : buildCallLists(await readDroppedFiles(files), settings);
 
-import type { Activity, EngineResult, Settings } from "@/types";
+import type { Activity, DonorData, EngineResult, Settings } from "@/types";
 
 /** This computer only. Never a remote address: files with names in them are sent here. */
 export const ENGINE_URL = "http://127.0.0.1:8000";
@@ -100,6 +100,32 @@ export async function engineLogActivity(activity: Omit<Activity, "id">): Promise
 export async function engineSaveActivities(activities: Activity[]): Promise<boolean> {
   const saved = await json<{ saved: number }>("/activities", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(activities) });
   return saved !== null;
+}
+
+/** Labels staff put on donors: the full list of labels, and which donors carry which. */
+export interface DonorLabels {
+  all: string[];
+  byDonor: Record<string, string[]>;
+}
+
+/** What the back end is holding, for a page that has just been refreshed. */
+export interface EngineState {
+  loaded: boolean;
+  source: "sample" | "files" | null;
+  data: DonorData | null;
+  result: EngineResult | null;
+  activities: Activity[];
+  labels: DonorLabels;
+}
+
+/** Asks the back end what it is holding. null if it is not running. */
+export async function engineState(): Promise<EngineState | null> {
+  return json<EngineState>("/state");
+}
+
+/** Saves the labels on the laptop. Returns the cleaned copy, or null if it was not saved. */
+export async function engineSaveLabels(labels: DonorLabels): Promise<DonorLabels | null> {
+  return json<DonorLabels>("/labels", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(labels) });
 }
 
 /** For a "Clear saved activity" button. Export the activities first. */

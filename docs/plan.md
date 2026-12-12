@@ -19,7 +19,9 @@ The Montgomery County Food Bank's development team needs to know which donors to
 
 The pipeline is the whole tool. One page, laid out like a sales pipeline board.
 
-- **Columns, left to right:** To contact, Contacted, Responded, Donated, and "+ Add step" so staff can add their own steps.
+- **Columns, left to right:** To contact, Contacted, Responded, Donated, Thanked. (Changed by Talal, 1:20: "+ Add step" is gone. Staff customise with their own **labels** on donors instead, such as "Board contact", which they can filter by. Labels never change the ranking.)
+- **Thanked:** a Donated card moves there when staff log a thank-you or press "Mark as thanked".
+- **A refresh loses nothing:** the back end keeps the files loaded last (until it is restarted), and the activity log and labels are saved on the laptop.
 - **Contacted covers every channel.** A tag on the card says how: Called, Emailed or Mailed (card or letter). Columns are stages, not channels, so a donor who was emailed and then called still sits in one place, with both shown in their history.
 - **Each column header:** the step name and a count.
 - **Each card:** donor name and ID, yearly value, chance of giving, a status line ("Called 2 days ago, no answer"), and a next-step tag ("Next: call").
