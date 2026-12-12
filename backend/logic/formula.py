@@ -269,9 +269,17 @@ def contact_facts_by_donor(contacts: list[dict], as_of: str) -> dict[str, dict]:
     for c in sorted((c for c in contacts if c["date"] <= as_of), key=lambda c: c["date"]):
         f = facts.setdefault(c["constituent_id"], {"last": None, "lastReal": None, "tourInLastYear": False,
                                                     "goodContactInLastYear": False, "lastPledgeDate": None,
-                                                    "strongOutcomeInLastYear": None})
+                                                    "strongOutcomeInLastYear": None,
+                                                    "count": 0, "countLastYear": 0, "reached": 0, "tried": 0})
         kind = c["contact_type"].lower()
         f["last"] = c
+        f["count"] += 1
+        if c["date"] > year_ago:
+            f["countLastYear"] += 1
+        if kind in ("call", "phone call", "email", "letter", "mail", "card"):
+            f["tried"] += 1
+            if c["outcome"] and c["outcome"].lower() not in ("no answer", "left voicemail", "bounced", "no reply", ""):
+                f["reached"] += 1
         if kind in REAL_CONTACT_TYPES:
             f["lastReal"] = c
         if c["date"] > year_ago:
@@ -285,6 +293,70 @@ def contact_facts_by_donor(contacts: list[dict], as_of: str) -> dict[str, dict]:
             elif c["outcome"].lower() == "asked for a tour" and f["strongOutcomeInLastYear"] is None:
                 f["strongOutcomeInLastYear"] = "Asked for a tour"
     return facts
+
+
+def donor_facts(d: dict, s: dict, c: dict | None, as_of: str) -> list[dict]:
+    """Plain facts about one donor, worked out from the files already loaded (nothing new is collected).
+    Each is {"label", "value"}; a fact with nothing to say is left out."""
+    out: list[dict] = []
+
+    def add(label: str, value) -> None:
+        if value not in (None, "", 0):
+            out.append({"label": label, "value": str(value)})
+
+    fy = fiscal_year_of(as_of)
+    count = s["cashGiftCount"]
+    total = sum(s["cashByFy"].values())
+    if s["firstCashDate"]:
+        years = days_between(s["firstCashDate"], as_of) / 365.25
+        add("Giving since", f"{short_date(s['firstCashDate'])} ({years:.1f} years)" if years >= 1 else short_date(s["firstCashDate"]))
+    add("Gifts on record", f"{count} (since 2024)" if count else None)
+    year_ago = add_years(as_of, -1)
+    add("Gifts in the last 12 months", sum(1 for date in s["cashDates"] if date > year_ago))
+    add("Given this fiscal year", dollars(s["cashByFy"].get(fy, 0)) if s["cashByFy"].get(fy, 0) else None)
+    add("Given last fiscal year", dollars(s["cashByFy"].get(fy - 1, 0)) if s["cashByFy"].get(fy - 1, 0) else None)
+    last, before = s["cashByFy"].get(fy - 1, 0), s["cashByFy"].get(fy - 2, 0)
+    if last > 0 and before > 0:
+        change = js_round((last - before) / before * 100)
+        add("Last year against the year before", "about the same" if abs(change) < 5 else f"{'up' if change > 0 else 'down'} {abs(change)}%")
+    add("Total on record", dollars(total) if total else None)
+    add("Average gift", dollars(js_round(total / count)) if count else None)
+    typical = _median(s["askGifts"])
+    add("Typical one-time gift", dollars(typical) if typical else None)
+    add("Largest gift", dollars(s["largestCash"]) if s["largestCash"] else None)
+    if s["lastCash"]:
+        days = days_between(s["lastCash"]["date"], as_of)
+        add("Last gift", f"{dollars(s['lastCash']['amount'])} on {short_date(s['lastCash']['date'])} ({days} days ago)")
+    one_time = sorted(set(s["cashDates"]))
+    gaps = sorted(days_between(a, b) for a, b in zip(one_time, one_time[1:]))
+    if len(gaps) >= 2:
+        gap = gaps[len(gaps) // 2]
+        add("Usual time between gifts", f"about {js_round(gap / 30.4)} months" if gap >= 45 else f"about {gap} days")
+    add("Usual giving month", MONTHS[s["usualMonth"] - 1] if s["usualMonth"] else None)
+    row = years_in_a_row(s, as_of)
+    add("Years in a row", row if row >= 2 else None)
+    if d.get("monthly_status"):
+        amount = f", {dollars(d['monthly_amount'])} a month" if d.get("monthly_amount") else ""
+        add("Monthly gift", f"{d['monthly_status']}{amount}")
+    add("Has given through", ", ".join(s["capacityMethods"]).lower().replace("daf grant", "a donor-advised fund") if s["capacityMethods"] else None)
+    add("Last food drive or sponsorship", short_date(s["lastSponsorOrDrive"]) if s["lastSponsorOrDrive"] else None)
+    add("Giving society", d.get("giving_society_fy26"))
+    if c:
+        add("Contacts on record", c["count"])
+        add("Contacts in the last 12 months", c["countLastYear"])
+        if c["tried"]:
+            add("Reached when contacted", f"{c['reached']} of {c['tried']} calls, emails and letters")
+        if c["last"]:
+            outcome = f": {c['last']['outcome'].lower()}" if c["last"].get("outcome") else ""
+            add("Last contact", f"{c['last']['contact_type']} on {short_date(c['last']['date'])} ({days_between(c['last']['date'], as_of)} days ago){outcome}")
+    else:
+        out.append({"label": "Contacts on record", "value": "none"})
+    add("Volunteer hours, last 12 months", js_round(d["volunteer_hours_last_12_mo"]) if d.get("volunteer_hours_last_12_mo") else None)
+    add("Events attended", len(d.get("events_attended") or []))
+    ways = [w for w, has in (("phone", d.get("has_phone")), ("email", d.get("has_email"))) if has]
+    add("Can be reached by", " and ".join(ways) if ways else "mail only")
+    add("Assigned to", d.get("assigned_to"))
+    return out
 
 
 def _top_tenth(values: dict[str, float]) -> tuple[float | None, float | None]:
@@ -652,6 +724,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
                     "situation": "gave_this_year", "riskWeight": (cats["timing"]["score"] or 0) / 100,
                     "capacityBoost": (cats["capacity"]["score"] or 0) / 100, "connectionBoost": (cats["connection"]["score"] or 0) / 100,
                     "factors": notes, "chance": chance, "likelyGift": _round_ask(likely_gift) if likely_gift is not None else None,
+                    "facts": donor_facts(d, s, c, as_of),
                     "expectedValue": js_round(likely_gift * chance["percent"] / 100) if chance and likely_gift is not None else 0,
                     "reason": reason, "nextStep": next_step_for(d), "checkStatus": False,
                     "suggestedAsk": suggested_ask(s, "gave_this_year"), "yearsInARow": years_in_a_row(s, as_of),
@@ -691,7 +764,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
             "riskWeight": (cats["timing"]["score"] or 0) / 100,
             "capacityBoost": (cats["capacity"]["score"] or 0) / 100,
             "connectionBoost": (cats["connection"]["score"] or 0) / 100,
-            "factors": notes, "chance": chance,
+            "factors": notes, "chance": chance, "facts": donor_facts(d, s, c, as_of),
             "likelyGift": _round_ask(likely_gift) if likely_gift is not None else None,
             # Expected value = chance x the likely gift shown on the card (docs/plan.md). None for a new donor: no ask.
             "expectedValue": (js_round(_round_ask(likely_gift) * chance["percent"] / 100)

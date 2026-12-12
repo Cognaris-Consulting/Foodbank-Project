@@ -747,13 +747,13 @@ export function scoreBreakdown(r: RankedDonor): ScoreBreakdown {
   // The Python back end sends two values; the built-in formula sends size, urgency and boosts.
   if (r.likelihood !== undefined && r.size !== undefined) {
     const parts: ScorePart[] = [
-      { label: "Likelihood", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Will they give? Giving habit, timing and connection." },
-      { label: "Size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much, against similar donors? Past giving and capacity. Not a dollar figure: 100 is the largest giver in the group." },
+      { label: "Chance to give", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Will they give? Their giving habit, the timing, and how close they are to the food bank." },
+      { label: "Gift size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much could they give? Their past gifts in dollars ($25 = 0, $1,000 = 49, $50,000 = 100), plus signs they could give more." },
     ];
     for (const c of Object.values(r.categories ?? {})) {
       if (c.score !== null) parts.push({ label: c.label, value: clamp(c.score), text: `${clamp(c.score)} of 100`, note: c.items.filter((i) => i.score !== null).map((i) => i.label).slice(0, 3).join(", ") });
     }
-    return { score: Math.round(r.priority), formula: "Likelihood \u00d7 Size", parts };
+    return { score: Math.round(r.priority), formula: "Chance to give \u00d7 Gift size", parts };
   }
   const size = clamp(r.sizeAmongSimilar);
   const urgency = clamp(r.riskWeight * 100);

@@ -593,25 +593,37 @@ def test_fixes_from_the_algorithm_audit():
         assert capacity["coverage"] <= 0.2 and abs(r["size"] - r["categories"]["pastGiving"]["score"]) <= 12
 
 
-def test_size_tells_very_large_givers_apart(data):
-    """Being "ahead of everyone" is not the end of the scale: inside the top tenth, dollars decide."""
+def test_size_is_scored_in_dollars(data):
+    """Gift size is a dollar scale, so a very large giver scores above a large one; place among donors flattened that."""
     from logic.two_value import amount_score
 
-    assert amount_score(5) == 0 and amount_score(50) == 42 and amount_score(90) == 80
-    assert amount_score(100) == 80  # no dollar figures given: place alone stops at the top-tenth score
-    low, mid, top = (amount_score(100, v, 600, 36_000) for v in (1_200, 6_000, 36_000))
-    assert 80 < low < mid < top == 100
-    assert amount_score(95, 600, 600, 36_000) == 80  # at the mark itself
+    assert amount_score(None) == 0 and amount_score(25) == 0 and amount_score(50_000) == 100 and amount_score(900_000) == 100
+    assert [amount_score(v) for v in (100, 1_000, 10_000)] == [18, 49, 79]
+    assert amount_score(2_000) - amount_score(1_000) == pytest.approx(amount_score(20_000) - amount_score(10_000), abs=1)  # a doubling is a doubling
 
     ranked = build_call_lists(data)["all"]
-    people = [r for r in ranked if r["constituent_type"] == "Individual"]
-    biggest = max(people, key=lambda r: r["yearlyValue"])
-    yearly = lambda r: next(i["score"] for i in r["categories"]["pastGiving"]["items"] if i["label"] == "Yearly total")  # noqa: E731
-    assert yearly(biggest) >= 95  # the group's largest may be a donor who is not on the list
-    # Nobody giving a tenth as much per year shares the top score.
-    assert all(yearly(r) < yearly(biggest) for r in people if r["yearlyValue"] < biggest["yearlyValue"] / 10)
+    usual = lambda r: next(i["score"] for i in r["categories"]["pastGiving"]["items"] if i["label"] == "Given in a usual year")  # noqa: E731
+    by_dollars = sorted(ranked, key=lambda r: r["yearlyValue"])
+    assert all(usual(a) <= usual(b) + 1 for a, b in zip(by_dollars, by_dollars[1:]))  # more dollars never scores lower
+    biggest = by_dollars[-1]
+    assert usual(biggest) > 90 and all(usual(r) < usual(biggest) - 15 for r in ranked if r["yearlyValue"] < biggest["yearlyValue"] / 10)
+    # The default order is chance to give x gift size: the biggest giver on the list is near the top, not buried.
+    assert biggest["rank"] <= 25
     for r in ranked:
-        assert 0 <= r["size"] <= 100 and all(0 <= i["score"] <= 100 for i in r["categories"]["pastGiving"]["items"])
+        assert 0 <= r["size"] <= 100 and r["priority"] == pytest.approx(r["likelihood"] * r["size"] / 100, abs=0.051)
+
+
+def test_every_listed_donor_carries_plain_facts(data):
+    """Facts come only from the loaded files, are plain text, and never include a name, address or contact detail."""
+    for r in build_call_lists(data)["all"]:
+        facts = r["facts"]
+        labels = [f["label"] for f in facts]
+        assert len(facts) >= 8 and len(labels) == len(set(labels))
+        assert {"Gifts on record", "Last gift", "Can be reached by"} <= set(labels)
+        for f in facts:
+            assert isinstance(f["value"], str) and f["value"]
+            assert "@" not in f["value"] and r["display_name"] not in f["value"]
+            assert (r.get("phone") or "no-phone") not in f["value"]
 
 
 def test_one_capacity_sign_does_not_show_a_full_bar(data):
