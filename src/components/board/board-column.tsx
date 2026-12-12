@@ -97,7 +97,10 @@ export function BoardColumn({
   const [shown, setShown] = useState(PAGE);
   const drawn = cards.slice(0, shown);
   const color = stepColor(column.step);
-  const topScore = cards.reduce((best, c) => Math.max(best, c.rank !== null && c.ranked ? Math.round(c.ranked.priority) : 0), 0);
+  const byExpected = column.order === "expected_value";
+  // The bar is measured against the top card in the order shown: the formula's score, or expected dollars.
+  const topScore = cards.reduce((best, c) => Math.max(best, c.rank !== null && c.ranked ? (byExpected ? c.expectedValue : Math.round(c.ranked.priority)) : 0), 0);
+  const caption = first && byExpected ? "Ordered by expected dollars, from the top" : STEP_CAPTION[column.step];
 
   // The line sits under the last top-ranked card, and only when it separates something.
   const above = cards.filter((c) => c.rank !== null && c.rank <= topCount).length;
@@ -119,7 +122,7 @@ export function BoardColumn({
         <h2 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-foreground/85">{stepLabel(column.step)}</h2>
         <AnimatedNumber value={cards.length} className="ml-auto rounded-full bg-card px-2 py-0.5 text-xs font-semibold text-foreground/80 tabular-nums shadow-[0_1px_2px_rgb(0_0_0/0.06)]" />
       </header>
-      {STEP_CAPTION[column.step] && <p className="-mt-1.5 truncate px-3.5 pb-2 text-xs text-muted-foreground" title={STEP_CAPTION[column.step]}>{STEP_CAPTION[column.step]}</p>}
+      {caption && <p className="-mt-1.5 truncate px-3.5 pb-2 text-xs text-muted-foreground" title={byExpected && first ? "Chance of giving times the likely gift, highest first. Change it in Settings, under What matters most?" : caption}>{caption}</p>}
 
       {/* Cards glide to their new place. */}
       <motion.div layoutScroll className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>

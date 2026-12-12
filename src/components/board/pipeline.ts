@@ -13,6 +13,7 @@ import type {
   Activity,
   CallLists,
   CallResult,
+  CategoryWeights,
   Chance,
   Channel,
   ConstituentType,
@@ -26,6 +27,7 @@ import { DEFAULT_SETTINGS, FOLLOW_UP_DAYS, dollars, isDirectors } from "@/lib/lo
 import { addDays, daysBetween } from "@/lib/logic/dates";
 import { giftStatsByDonor, yearlyValue } from "@/lib/logic/profile";
 import { REAL_CONTACT_TYPES } from "@/lib/logic/settings";
+import { sortDonors } from "@/lib/logic/sort";
 
 // ------------------------------------------------------------------ step names
 
@@ -123,7 +125,17 @@ export interface BoardCard {
   bigGift: boolean;
   /** Set when the card has sat too long: no follow-up, or no thank-you. */
   overdue: Overdue | null;
+  /** "expected_value" when To contact is ordered by expected dollars and this card is on it. */
+  orderedBy?: ListOrder;
 }
+
+/** How To contact is ordered: the formula's priority, or expected dollars (chance x likely gift). */
+export type ListOrder = "priority" | "expected_value";
+
+/** What Settings saves when a "What matters most?" choice is picked. A weight preset turns expected-dollars order off. */
+export const presetPatch = (weights: CategoryWeights): Pick<Settings, "weights" | "orderBy"> => ({ weights, orderBy: "priority" });
+/** "Highest return per call": the order only. The weights are left exactly as they are. */
+export const highestReturnPatch = (): Pick<Settings, "orderBy"> => ({ orderBy: "expected_value" });
 
 export interface ColumnTotals {
   yearlyValue: number;
@@ -133,6 +145,8 @@ export interface ColumnTotals {
 
 export interface BoardColumn {
   step: string;
+  /** How the cards are ordered. Only To contact can be ordered by expected dollars. */
+  order?: ListOrder;
   cards: BoardCard[];
   totals: ColumnTotals;
 }
@@ -538,11 +552,14 @@ function directorsById(model: Pick<BoardModel, "donorById">, id: string, type?: 
 /**
  * The call list, in the order to call: every scored donor, highest priority first, no cap. Donors who are
  * here only because a thank-you is due are not on it, and neither are the Director's donors.
+ * With order "expected_value" the same donors are ordered by expected dollars, highest first (ties: priority,
+ * yearly value, donor ID), as sortDonors does.
  */
-export function callList(model: Pick<BoardModel, "donorById">, lists: Pick<CallLists, "all">): RankedDonor[] {
-  return lists.all
+export function callList(model: Pick<BoardModel, "donorById">, lists: Pick<CallLists, "all">, order: ListOrder = "priority"): RankedDonor[] {
+  const list = lists.all
     .filter((r) => !directorsById(model, r.constituent_id, r.constituent_type))
     .sort((a, b) => b.priority - a.priority || a.rank - b.rank);
+  return order === "expected_value" ? sortDonors(list, "expected_value") : list;
 }
 
 /** Has this donor left the first column? */
@@ -602,13 +619,17 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
   const first = steps[0];
   const byStep = new Map<string, BoardCard[]>(steps.map((s) => [s, []]));
 
-  // First column: the call list, highest priority first, minus anyone already in progress. Ranked 1, 2, 3... as shown.
+  // First column: the call list, highest priority first (or most expected dollars first, when chosen in Settings),
+  // minus anyone already in progress. Ranked 1, 2, 3... as shown.
+  const order: ListOrder = settings.orderBy === "expected_value" ? "expected_value" : "priority";
   const seen = new Set<string>();
   let rank = 0;
-  for (const r of callList(model, lists)) {
+  for (const r of callList(model, lists, order)) {
     if (inProgress(model, r.constituent_id)) continue;
     rank += 1;
-    byStep.get(first)!.push(cardFromRanked(model, r, rank, first));
+    const card = cardFromRanked(model, r, rank, first);
+    if (order === "expected_value") card.orderedBy = order;
+    byStep.get(first)!.push(card);
     seen.add(r.constituent_id);
   }
 
@@ -638,7 +659,7 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
 
   return steps.map((step) => {
     const cards = (byStep.get(step) ?? []).filter((c) => matches(c, filters, settings.asOf));
-    return { step, cards, totals: totalsOf(cards) };
+    return { step, cards, totals: totalsOf(cards), ...(step === first ? { order } : {}) };
   });
 }
 

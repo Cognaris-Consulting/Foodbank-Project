@@ -46,9 +46,15 @@ function Amount({ card }: { card: BoardCard }) {
 function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
   if (!card.ranked || card.rank === null) return null;
   const { score, parts, formula } = scoreBreakdown(card.ranked);
-  const width = topScore > 0 ? Math.max(6, Math.round((score / topScore) * 100)) : 0;
+  // Ordered by expected dollars: the bar and the figure show expected dollars, the formula's pieces stay below.
+  const byExpected = card.orderedBy === "expected_value";
+  const measure = byExpected ? card.expectedValue : score;
+  const width = topScore > 0 ? Math.max(6, Math.round((measure / topScore) * 100)) : 0;
+  const title = byExpected
+    ? `Expected ${dollars(card.expectedValue)}: chance of giving times the likely gift. Formula score ${score} (${formula}). Open the card to see why.`
+    : `Score ${score}: ${formula}. ${parts.map((p) => `${p.label} ${p.text}`).join(", ")}. Open the card to see why.`;
   return (
-    <div className="mt-2" title={`Score ${score}: ${formula}. ${parts.map((p) => `${p.label} ${p.text}`).join(", ")}. Open the card to see why.`}>
+    <div className="mt-2" title={title}>
       <div className="flex items-center gap-2">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
           <motion.div
@@ -59,7 +65,11 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
             transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           />
         </div>
-        <span className="w-7 text-right text-xs font-semibold tabular-nums">{score}</span>
+        {byExpected ? (
+          <span className="text-right text-xs font-semibold whitespace-nowrap tabular-nums">Expected {dollars(card.expectedValue)}</span>
+        ) : (
+          <span className="w-7 text-right text-xs font-semibold tabular-nums">{score}</span>
+        )}
       </div>
       <p className="mt-1 truncate text-[11px] text-muted-foreground">
         {parts.slice(0, 4).filter((p) => p.text !== "none").map((p, i) => (

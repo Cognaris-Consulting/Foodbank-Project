@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry, type ScorePart } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -71,23 +71,9 @@ const initials = (name: string) =>
     .map((word) => word[0]?.toUpperCase() ?? "")
     .join("");
 
-/** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another. */
-function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null }) {
-  const { score, formula, parts } = scoreBreakdown(ranked);
+/** Each piece of the formula as a bar. */
+function PartBars({ parts }: { parts: ScorePart[] }) {
   return (
-    <div className="rounded-2xl border border-border p-4" style={{ background: `linear-gradient(160deg, ${tint(7)}, transparent 60%)` }}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <Heading>{rank !== null ? `Why they rank #${rank}` : "How they score"}</Heading>
-          <p className="mt-1 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
-          <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
-            {score}
-          </span>
-          <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">score</span>
-        </div>
-      </div>
       <ul className="mt-3.5 grid gap-3">
         {parts.map((part, i) => (
           <li key={part.label} className="grid grid-cols-[6.5rem_1fr_4.75rem] items-center gap-x-3">
@@ -106,6 +92,58 @@ function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null })
           </li>
         ))}
       </ul>
+  );
+}
+
+/** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another.
+ *  When To contact is ordered by expected dollars, that is what set the rank, so the panel says so first. */
+function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; rank: number | null; byExpected?: boolean }) {
+  const { score, formula, parts } = scoreBreakdown(ranked);
+  if (byExpected && rank !== null) {
+    // The back end's likely gift is the median one-time gift; the browser's own formula uses yearly value instead.
+    const hasLikelyGift = ranked.likelyGift !== undefined && ranked.likelyGift !== null;
+    const gift = hasLikelyGift ? ranked.likelyGift! : ranked.yearlyValue;
+    const giftLabel = hasLikelyGift ? "likely gift" : "yearly value";
+    return (
+      <div className="rounded-2xl border border-border p-4" style={{ background: `linear-gradient(160deg, ${tint(7)}, transparent 60%)` }}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <Heading>{`#${rank} by expected dollars`}</Heading>
+            <p className="mt-1 text-xs text-muted-foreground">Ordered by expected dollars: chance of giving × {giftLabel}, highest first.</p>
+          </div>
+          <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
+            <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
+              {dollars(ranked.expectedValue)}
+            </span>
+            <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">expected</span>
+          </div>
+        </div>
+        <p className="mt-3.5 text-[13px] tabular-nums">
+          <span className="font-semibold">{ranked.chance ? `${ranked.chance.percent}%` : "No chance figure"}</span> chance × <span className="font-semibold">{dollars(gift)}</span> {giftLabel} ={" "}
+          <span className="font-semibold">{dollars(ranked.expectedValue)}</span>
+        </p>
+        <p className="mt-3.5 text-xs text-muted-foreground">
+          Formula score {score} ({formula}), shown for comparison. It does not set this order.
+        </p>
+        <PartBars parts={parts} />
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-2xl border border-border p-4" style={{ background: `linear-gradient(160deg, ${tint(7)}, transparent 60%)` }}>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Heading>{rank !== null ? `Why they rank #${rank}` : "How they score"}</Heading>
+          <p className="mt-1 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
+        </div>
+        <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
+          <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
+            {score}
+          </span>
+          <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">score</span>
+        </div>
+      </div>
+      <PartBars parts={parts} />
     </div>
   );
 }
@@ -288,7 +326,7 @@ function CardDialogBody({
 
         {ranked && !donated && (
           <Rise order={1}>
-            <RankWhy ranked={ranked} rank={card.rank} />
+            <RankWhy ranked={ranked} rank={card.rank} byExpected={card.orderedBy === "expected_value"} />
           </Rise>
         )}
 
