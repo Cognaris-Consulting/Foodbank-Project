@@ -9,7 +9,7 @@ For the 1:00 and 2:15 checkpoints. Click through like someone on the development
 - [ ] The wrong file gives a clear message instead of a blank screen
 - [ ] Refreshing the page doesn't lose work, or the app says that it will
 
-**To call column**
+**To contact column**
 - [ ] No "do not solicit" donor appears
 - [ ] None of the five recently contacted donors appears
 - [ ] The top 10 line shows
@@ -20,7 +20,7 @@ For the 1:00 and 2:15 checkpoints. Click through like someone on the development
 
 **Moving cards**
 - [ ] A card moves to the next column, by button as well as by dragging
-- [ ] The move is logged with a date
+- [ ] The move is logged with a date, and the card says Called, Emailed or Mailed
 - [ ] Column counts and totals update
 - [ ] A card can be moved back after a mistake
 
@@ -37,6 +37,8 @@ For the 1:00 and 2:15 checkpoints. Click through like someone on the development
 - [ ] Donated totals leave out in-kind gifts
 - [ ] **The file for Claude has no names, addresses, contact details or ZIP codes.** Open it and read it
 - [ ] Invented capacity values are labeled as invented
+- [ ] Chance of giving always shows how many similar donors it is based on, and never fewer than 20
+- [ ] Each column shows two totals: yearly value and expected value
 
 ## Looks and access
 
