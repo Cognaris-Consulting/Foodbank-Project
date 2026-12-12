@@ -1,13 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
+import { CircleHelp, RotateCcw, X } from "lucide-react";
 import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
   { key: "lapsed_two_years", label: "Gave the last two years, not yet this year" },
@@ -60,6 +61,41 @@ function SliderRow({
   );
 }
 
+/** The "?" in the corner: the longer explanations, kept out of the way until someone wants them. */
+function SettingsHelp({ steps }: { steps: string[] }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        aria-label="How these settings work"
+        className="flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground/60"
+      >
+        <CircleHelp className="size-4" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="end" className="block max-w-sm p-3.5 text-left leading-5">
+        <div className="grid gap-3">
+          <p>
+            <span className="font-semibold">Using the sliders.</span> Click a slider, then use the arrow keys for an exact number. The board updates as
+            you change it, and your settings are saved in this browser.
+          </p>
+          <p>
+            <span className="font-semibold">How donors are ranked.</span> Priority = Likelihood × Size ÷ 100. Likelihood is &quot;will they give?&quot;
+            and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category counts inside its value. The starting numbers are
+            placeholders until the food bank says which signals it trusts. Reset puts them back.
+          </p>
+          <p>
+            <span className="font-semibold">Labels.</span> Open a donor and add one, such as &quot;Board contact&quot; or &quot;Call after 5pm&quot;.
+            Labels are yours to make up. Deleting one here takes it off every donor. They never change the ranking.
+          </p>
+          <p>
+            <span className="font-semibold">Steps on the board.</span> {steps.join(" → ")}. The tool moves cards along these steps as you log what
+            happened. Donated fills in from a newer export; Thanked when you thank them.
+          </p>
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function SectionTitle({ children }: { children: string }) {
   return <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{children}</h3>;
 }
@@ -106,7 +142,10 @@ export function SettingsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[440px]">
         <SheetHeader className="border-b border-border px-5 py-4">
-          <SheetTitle className="text-lg font-semibold">Settings</SheetTitle>
+          <div className="flex items-center justify-between gap-2 pr-8">
+            <SheetTitle className="text-lg font-semibold">Settings</SheetTitle>
+            <SettingsHelp steps={settings.steps} />
+          </div>
           <SheetDescription>How many donors to list, how long to leave people alone, and your labels.</SheetDescription>
         </SheetHeader>
 
@@ -145,9 +184,6 @@ export function SettingsSheet({
               <>
                 <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
                   <span className="font-semibold">Priority</span> = Likelihood × Size ÷ 100
-                </p>
-                <p className="text-xs leading-4 text-muted-foreground">
-                  Likelihood is &quot;will they give?&quot; and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category counts inside its value. The starting numbers are placeholders until the food bank says which signals it trusts.
                 </p>
                 {WEIGHT_SLIDERS.map(({ key, group, label, hint }) => (
                   <SliderRow key={key} label={`${group}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
@@ -191,7 +227,7 @@ export function SettingsSheet({
           <section className="grid gap-3">
             <SectionTitle>Your labels</SectionTitle>
             {labels.length === 0 ? (
-              <p className="text-[13px] leading-5 text-muted-foreground">No labels yet. Open a donor and add one, such as &quot;Board contact&quot; or &quot;Call after 5pm&quot;.</p>
+              <p className="text-[13px] leading-5 text-muted-foreground">None yet.</p>
             ) : (
               <ul className="flex flex-wrap gap-1.5">
                 {labels.map((label) => (
@@ -204,13 +240,6 @@ export function SettingsSheet({
                 ))}
               </ul>
             )}
-            <p className="text-xs leading-4 text-muted-foreground">Labels are yours to make up. Deleting one here takes it off every donor. They never change the ranking.</p>
-          </section>
-
-          <section className="grid gap-3">
-            <SectionTitle>Steps on the board</SectionTitle>
-            <p className="text-[13px] leading-5">{settings.steps.join(" → ")}</p>
-            <p className="text-xs leading-4 text-muted-foreground">The tool moves cards along these steps as you log what happened. Donated fills in from a newer export; Thanked when you thank them.</p>
           </section>
 
           <section className="grid gap-3">
