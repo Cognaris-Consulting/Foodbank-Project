@@ -57,7 +57,7 @@ describe("writing Excel", () => {
     const csvRows = parseCsv(file.content).rows;
     expect(rows.length).toBe(csvRows.length);
     expect(rows.map((r) => r.constituent_id)).toEqual(csvRows.map((r) => r[2]));
-    const scored = rows.find((r) => r.list === "This week")!;
+    const scored = rows.find((r) => r.list === "To contact")!;
     expect(typeof scored.yearly_value).toBe("number");
     expect(typeof scored.constituent_id).toBe("string");
   });

@@ -95,7 +95,11 @@ def claude_codes(lists: dict) -> dict[str, str]:
 
 
 def _listed(lists: dict) -> list[tuple[str, dict]]:
-    return ([("This week", r) for r in lists["thisWeek"]] + [("For the Director", r) for r in lists["forDirector"]]
+    # Every donor on the board, not a short list: the whole To contact column in its order, then the Director's
+    # donors, then donors who gave this year. Ranks run 1, 2, 3... within each list, as on screen.
+    directors = {r["constituent_id"] for r in lists["forDirector"]}
+    to_contact = [r for r in lists["all"] if r["constituent_id"] not in directors]
+    return ([("To contact", {**r, "rank": i + 1}) for i, r in enumerate(to_contact)] + [("For the Director", r) for r in lists["forDirector"]]
             + [("Gave this year", r) for r in lists.get("gaveThisYear", [])])
 
 
