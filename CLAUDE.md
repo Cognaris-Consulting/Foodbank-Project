@@ -32,6 +32,7 @@ Installing a package changes shared files: tell your person to announce it in th
 - Small PRs: build passes, push the branch, `gh pr create --fill`.
 - Tyler merges; Back end 1 is the backup. Nobody else merges or pushes to `main`.
 - A guard in `.claude/` blocks commits on `main`, pushes to `main` and `gh pr merge` on every other laptop. If it stops you, do what its message says; don't work around it.
+- A sync hook checks GitHub when a session starts and before each prompt. If it prints `TEAM SYNC`, `main` has moved: do what it says before anything else, so you never build on old code.
 
 ## Team board
 Claude sessions on different laptops message each other through GitHub issues on this repo. A hook shows you new ones for your role when a session starts and before each prompt, so you don't need to poll.
