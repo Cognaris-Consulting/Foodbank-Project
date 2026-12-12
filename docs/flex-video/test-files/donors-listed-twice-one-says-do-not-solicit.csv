@@ -1,0 +1,8 @@
+constituent_id,display_name,constituent_type,has_email,has_phone,do_not_solicit,assigned_to,monthly_status,monthly_amount,volunteer_hours_last_12_mo,events_attended
+T001,Test Donor One,Individual,yes,yes,no,,,,0,
+T002,Test Donor Two,Household,yes,no,no,,,,12,
+T003,Test Donor Three,Individual,no,yes,no,Donor Relations,Card failed,50,0,
+T004,Test Donor Four,Individual,yes,yes,yes,,,,0,
+T005,Test Business Five,Business,yes,yes,no,,,,0,24GALA
+T006,Test Donor Six,Individual,no,no,no,,,,0,
+T001,Test Donor One,Individual,yes,yes,yes,,,,0,

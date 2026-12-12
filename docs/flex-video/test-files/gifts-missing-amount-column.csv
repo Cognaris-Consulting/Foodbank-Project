@@ -1,0 +1,10 @@
+gift_id,constituent_id,gift_date,payment_method,appeal_code,fund,gift_type,acknowledged,acknowledged_on
+TG01,T001,2024-12-10,Check,UNSOL,General operating,One-time,yes,
+TG02,T001,2025-12-12,Check,UNSOL,General operating,One-time,yes,
+TG03,T002,2025-12-20,Check,UNSOL,General operating,One-time,yes,
+TG04,T003,2026-07-15,Recurring card,UNSOL,General operating,Recurring,yes,
+TG05,T003,2026-08-15,Recurring card,UNSOL,General operating,Recurring,yes,
+TG06,T004,2025-12-05,Check,UNSOL,General operating,One-time,yes,
+TG07,T005,2025-03-01,Check,UNSOL,General operating,Sponsorship,yes,
+TG08,T005,2026-03-01,Check,UNSOL,General operating,Sponsorship,yes,
+TG09,T006,2026-12-01,Online card,UNSOL,General operating,One-time,no,
