@@ -55,9 +55,14 @@ export type ExportKind = "this-week" | "activities" | "for-claude";
 /**
  * A link that downloads one of the three export files from the back end, for the files loaded last.
  * Use it as the href of a plain <a download>. "for-claude" is always CSV and never has names.
+ *
+ * The file for Claude comes in two forms:
+ *   "full" (default)   the donor ID and the real values, as the food bank's rule allows
+ *   "deidentified"     a random code in place of the ID, and bands in place of exact values and dates
  */
-export function engineExportUrl(kind: ExportKind, format: "csv" | "xlsx" = "csv"): string {
-  return `${ENGINE_URL}/export/${kind}?format=${kind === "for-claude" ? "csv" : format}`;
+export function engineExportUrl(kind: ExportKind, format: "csv" | "xlsx" = "csv", detail: "full" | "deidentified" = "full"): string {
+  if (kind === "for-claude") return `${ENGINE_URL}/export/for-claude?detail=${detail}`;
+  return `${ENGINE_URL}/export/${kind}?format=${format}`;
 }
 
 /** An activity as the back end returns it. givenSinceContact fills the Donated column. */

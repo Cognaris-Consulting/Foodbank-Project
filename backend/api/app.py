@@ -16,7 +16,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from data import activity_log, exports
+from data import activity_log, claude_codes, exports
 from data.files import DonorData, read_files, read_folder
 from logic.engine import ENGINE_VERSION, analyze
 
@@ -98,18 +98,23 @@ def sample(model: bool = True) -> dict:
 
 
 @app.get("/export/{kind}")
-def export(kind: str, format: str = "csv") -> Response:
-    """kind: this-week, activities or for-claude. format: csv or xlsx (the file for Claude is always CSV)."""
+def export(kind: str, format: str = "csv", detail: str = "full") -> Response:
+    """kind: this-week, activities or for-claude. format: csv or xlsx (the file for Claude is always CSV).
+    detail (for-claude only): full = donor IDs and real values; deidentified = random codes and bands."""
     data, lists = _need_loaded()
     if format not in ("csv", "xlsx"):
         raise HTTPException(status_code=400, detail="The format must be csv or xlsx.")
+    if detail not in ("full", "deidentified"):
+        raise HTTPException(status_code=400, detail="The detail must be full or deidentified.")
     try:
+        # Random codes, the same for a donor every week. The key stays in one file on this laptop.
+        codes = claude_codes.codes_for([t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]])
         if kind == "this-week":
-            built = exports.this_week_file(lists, format)
+            built = exports.this_week_file(lists, format, codes)
         elif kind == "activities":
             built = exports.activities_file(activity_log.load(), data.donors, lists["asOf"], format)
         elif kind == "for-claude":
-            built = exports.file_for_claude(lists, data.donors)
+            built = exports.file_for_claude(lists, data.donors, detail, codes)
         else:
             raise HTTPException(status_code=404, detail="There is no export by that name.")
     except exports.NamesInClaudeFile as problem:

@@ -191,9 +191,15 @@ def test_service_runs_locally_and_does_not_leak():
 # ---------------------------------------------------------------- exports and the activity log
 
 
-def test_file_for_claude_has_no_names_ids_dates_or_exact_amounts(data):
+def _rows(built):
     import csv
     import io
+
+    return list(csv.reader(io.StringIO(built["content"].decode("utf-8"))))
+
+
+def test_file_for_claude_keeps_ids_and_real_values_but_never_names(data):
+    """The food bank's rule: names, addresses and contact details stay out; work on donor IDs and giving patterns."""
     import re
 
     from data import exports
@@ -203,16 +209,50 @@ def test_file_for_claude_has_no_names_ids_dates_or_exact_amounts(data):
     assert built["hasNames"] is False and built["fileName"].endswith("no-names.csv")
     text = built["content"].decode("utf-8")
     lower = text.lower()
-    found = sum(1 for d in data.donors if d["display_name"].lower() in lower or d["constituent_id"].lower() in lower)
-    assert found == 0  # a count, so a failure never prints a name
+    assert sum(1 for d in data.donors if d["display_name"].lower() in lower) == 0  # a count, so a failure never prints a name
     assert not re.search(r"\b77\d{3}\b", text)  # no ZIP codes
-    assert not re.search(r"\b20\d\d-\d\d-\d\d\b|[A-Z][a-z]{2} \d{1,2}, 20\d\d", text)  # no dates
-    assert "$" not in text.replace("under $100", "").replace("$100 to $249", "").replace("$250 to $499", "").replace(
-        "$500 to $999", "").replace("$1,000 to $4,999", "").replace("$5,000 to $9,999", "").replace("$10,000 or more", "")
-    rows = list(csv.reader(io.StringIO(text)))
+    rows = _rows(built)
     assert rows[0] == exports.CLAUDE_COLUMNS
+    assert not ({"display_name", "zip", "has_email", "has_phone", "assigned_to"} & set(rows[0]))
     assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"])
-    assert all(re.match(r"^Donor \d{3}$", row[0]) for row in rows[1:])
+    first = lists["thisWeek"][0]
+    row = next(r for r in rows if r[0] == first["constituent_id"] and r[1] == "This week")
+    col = {name: row[i] for i, name in enumerate(rows[0])}
+    # The real values, not bands.
+    assert float(col["priority"]) == first["priority"] and int(col["likelihood"]) == first["likelihood"]
+    assert int(col["yearly_value"]) == first["yearlyValue"] and col["last_gift_date"] == first["lastGiftDate"]
+    assert col["reason"] == first["reason"]
+    # Capacity notes describe a person's property, so they stay out.
+    assert "home value" not in lower and "properties" not in lower
+
+
+def test_deidentified_file_for_claude_uses_random_codes_and_bands(data, tmp_path):
+    import re
+
+    from data import claude_codes, exports
+
+    lists = build_call_lists(data)
+    ids = [t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]
+    codes = claude_codes.codes_for(ids, tmp_path / "codes.json")
+    assert len(set(codes.values())) == len(set(ids)) and all(re.match(r"^D-[A-Z2-9]{6}$", c) for c in codes.values())
+    # The same donor keeps the same code next week; a new donor gets a new one.
+    again = claude_codes.codes_for(ids[:5] + ["C999999"], tmp_path / "codes.json")
+    assert all(again[i] == codes[i] for i in ids[:5]) and again["C999999"] not in codes.values()
+    # The code is random, not worked out from the ID.
+    assert not any(cid[1:] in code for cid, code in codes.items())
+
+    built = exports.file_for_claude(lists, data.donors, "deidentified", codes)
+    text = built["content"].decode("utf-8")
+    lower = text.lower()
+    assert sum(1 for d in data.donors if d["display_name"].lower() in lower or d["constituent_id"].lower() in lower) == 0
+    assert not re.search(r"\b20\d\d-\d\d-\d\d\b|[A-Z][a-z]{2} \d{1,2}, 20\d\d", text)  # no dates
+    rows = _rows(built)
+    assert rows[0] == exports.CLAUDE_COLUMNS_DEIDENTIFIED
+    assert all(re.match(r"^D-[A-Z2-9]{6}$", row[0]) for row in rows[1:])
+    # The staff list carries the same code, so Claude's output can be matched back.
+    staff = _rows(exports.this_week_file(lists, "csv", codes))
+    at = staff[0].index("code_in_file_for_claude")
+    assert {row[at] for row in staff[1:]} == {row[0] for row in rows[1:]}
 
 
 def test_file_for_claude_refuses_to_build_with_a_name_in_it(data):
@@ -289,6 +329,12 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     assert client.get("/export/this-week").status_code == 409  # nothing loaded yet
     assert client.get("/sample", params={"model": "false"}).status_code == 200
 
+    monkeypatch.setattr(app_module.claude_codes.codes_for, "__defaults__", (tmp_path / "codes.json",))
+    full = client.get("/export/for-claude").text
+    strict = client.get("/export/for-claude", params={"detail": "deidentified"}).text
+    assert full.startswith('"constituent_id"') and "C106405" in full
+    assert strict.startswith('"donor_code"') and "C106405" not in strict
+    assert client.get("/export/for-claude", params={"detail": "everything"}).status_code == 400
     for kind, has_names in (("this-week", "yes"), ("activities", "yes"), ("for-claude", "no")):
         response = client.get(f"/export/{kind}")
         assert response.status_code == 200 and response.headers["x-has-names"] == has_names

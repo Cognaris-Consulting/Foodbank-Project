@@ -2,7 +2,9 @@
 
   1. This week's list             has names   for staff
   2. Activities for Raiser's Edge has names   staff upload it with their Omatic add-on
-  3. File for Claude              NO names    for staff who want Claude to draft cards or a summary
+  3. File for Claude              NO names    for staff who want Claude to draft cards or a summary.
+                                              It keeps the donor ID and the real giving values: the food bank's
+                                              rule is "work on donor IDs and giving patterns".
 
 The two staff files come as CSV or Excel (.xlsx). The file for Claude is always CSV.
 """
@@ -95,8 +97,8 @@ def _listed(lists: dict) -> list[tuple[str, dict]]:
     return [("This week", r) for r in lists["thisWeek"]] + [("For the Director", r) for r in lists["forDirector"]]
 
 
-def this_week_file(lists: dict, fmt: str = "csv") -> dict:
-    codes = claude_codes(lists)
+def this_week_file(lists: dict, fmt: str = "csv", codes: dict[str, str] | None = None) -> dict:
+    codes = codes or claude_codes(lists)
     header = ["list", "rank", "constituent_id", "display_name", "donor_type", "next_step", "reason", "priority", "likelihood", "size",
               "yearly_value", "chance_of_giving_by_june_pct", "similar_donors_last_year", "likely_gift", "expected_value",
               "suggested_ask_low", "suggested_ask_high", "suggested_ask_basis", "check_status", "last_gift_date", "last_gift_amount",
@@ -134,8 +136,15 @@ def activities_file(activities: list[dict], donors: list[dict], as_of: str, fmt:
 
 
 # The only columns that may go to Claude. Adding one here is a privacy decision, not a formatting one.
-CLAUDE_COLUMNS = ["donor_code", "list", "rank", "donor_kind", "situation", "next_step", "priority_band", "likelihood_band", "size_band",
-                  "yearly_value_band", "likely_gift_band", "chance_of_giving_by_june_pct", "years_given_in_a_row", "connections", "check_status"]
+# The food bank's rule: names, addresses and contact details stay out; "work on donor IDs and giving patterns".
+CLAUDE_COLUMNS = ["constituent_id", "list", "rank", "donor_kind", "situation", "next_step", "reason", "priority", "likelihood", "size",
+                  "yearly_value", "likely_gift", "suggested_ask_low", "suggested_ask_high", "chance_of_giving_by_june_pct",
+                  "similar_donors_last_year", "expected_value", "years_given_in_a_row", "last_gift_date", "last_gift_amount",
+                  "last_contact_date", "last_contact_type", "connections", "check_status"]
+# The stricter version: a random code in place of the ID, and bands in place of exact values and dates.
+CLAUDE_COLUMNS_DEIDENTIFIED = ["donor_code", "list", "rank", "donor_kind", "situation", "next_step", "priority_band", "likelihood_band",
+                               "size_band", "yearly_value_band", "likely_gift_band", "chance_of_giving_by_june_pct",
+                               "years_given_in_a_row", "connections", "check_status"]
 SITUATION_LABEL = {
     "card_failed": "Monthly card failed",
     "lapsed_two_years": "Gave the last two fiscal years, nothing yet this year",
@@ -146,30 +155,53 @@ _DATE_IN_TEXT = re.compile(r" on [A-Z][a-z]{2} \d{1,2}, \d{4}")
 
 
 class NamesInClaudeFile(Exception):
-    """Raised instead of returning a file that holds a donor's name or ID."""
+    """Raised instead of returning a file that holds a donor's name (or, when de-identified, a donor ID)."""
 
 
-def file_for_claude(lists: dict, donors: list[dict]) -> dict:
-    """A code, the list, banded scores and amounts, and fixed phrases. No names, IDs, addresses, contact
-    details, ZIP codes, exact amounts or dates. As a last check it refuses to build if a name or ID is found in it."""
-    codes = claude_codes(lists)
+def file_for_claude(lists: dict, donors: list[dict], detail: str = "full", codes: dict[str, str] | None = None) -> dict:
+    """The file staff can give to Claude. Never names, addresses, contact details or ZIP codes.
+
+    detail="full" (default): the donor ID and the real values: scores, amounts, dates, the reason line.
+    detail="deidentified":   a random code in place of the ID, and bands in place of exact values and dates.
+
+    As a last check it refuses to build if a donor's name is found in it (and, when de-identified, a donor ID).
+    """
+    full = detail != "deidentified"
+    codes = codes or claude_codes(lists)
+    connections = lambda r, strip_dates: "; ".join(  # noqa: E731
+        (_DATE_IN_TEXT.sub("", f["label"]) if strip_dates else f["label"])
+        # Capacity notes stay out either way: they describe a person's property.
+        for f in r["factors"] if f["group"] != "capacity")
     rows = []
-    for i, t in enumerate(lists["thankFirst"]):
-        rows.append([codes.get(t["constituent_id"], ""), "Thank first", i + 1, "",
-                     "Thank only: do not ask for money" if t["thankOnly"] else "Gift not thanked yet", t["nextStep"], "", "", "", "",
-                     "food drive" if t["in_kind_pounds"] is not None else amount_band(t["amount"]), "", "", "", ""])
-    for name, r in _listed(lists):
-        # Connection and momentum notes are fixed phrases with counts; dates are taken out. Capacity notes stay out:
-        # they describe a person's property.
-        notes = "; ".join(_DATE_IN_TEXT.sub("", f["label"]) for f in r["factors"] if f["group"] != "capacity")
-        rows.append([codes.get(r["constituent_id"], ""), name, r["rank"], r["kind"], SITUATION_LABEL[r["situation"]], r["nextStep"],
-                     score_band(int(r["priority"])), score_band(r.get("likelihood")), score_band(r.get("size")), amount_band(r["yearlyValue"]),
-                     amount_band(r.get("likelyGift")), r["chance"]["percent"] if r.get("chance") else "", r["yearsInARow"], notes,
-                     "check status" if r["checkStatus"] else ""])
-    content = to_csv(CLAUDE_COLUMNS, rows)
+    if full:
+        for i, t in enumerate(lists["thankFirst"]):
+            rows.append([t["constituent_id"], "Thank first", i + 1, "", "Thank only: do not ask for money" if t["thankOnly"] else "Gift not thanked yet",
+                         t["nextStep"], t["reason"], "", "", "", "", "", "", "", "", "", "", "", t["gift_date"], t["amount"], "", "", "", ""])
+        for name, r in _listed(lists):
+            chance, ask = r.get("chance"), r.get("suggestedAsk")
+            rows.append([r["constituent_id"], name, r["rank"], r["kind"], SITUATION_LABEL[r["situation"]], r["nextStep"], r["reason"],
+                         r["priority"], r.get("likelihood", ""), r.get("size", ""), r["yearlyValue"], r.get("likelyGift") or "",
+                         ask["low"] if ask else "", ask["high"] if ask else "", chance["percent"] if chance else "",
+                         chance["similarCount"] if chance else "", r["expectedValue"] or "", r["yearsInARow"], r["lastGiftDate"] or "",
+                         r["lastGiftAmount"] or "", r["lastContactDate"] or "", r["lastContactType"] or "", connections(r, False),
+                         "check status" if r["checkStatus"] else ""])
+        header = CLAUDE_COLUMNS
+    else:
+        for i, t in enumerate(lists["thankFirst"]):
+            rows.append([codes.get(t["constituent_id"], ""), "Thank first", i + 1, "",
+                         "Thank only: do not ask for money" if t["thankOnly"] else "Gift not thanked yet", t["nextStep"], "", "", "", "",
+                         "food drive" if t["in_kind_pounds"] is not None else amount_band(t["amount"]), "", "", "", ""])
+        for name, r in _listed(lists):
+            rows.append([codes.get(r["constituent_id"], ""), name, r["rank"], r["kind"], SITUATION_LABEL[r["situation"]], r["nextStep"],
+                         score_band(int(r["priority"])), score_band(r.get("likelihood")), score_band(r.get("size")), amount_band(r["yearlyValue"]),
+                         amount_band(r.get("likelyGift")), r["chance"]["percent"] if r.get("chance") else "", r["yearsInARow"],
+                         connections(r, True), "check status" if r["checkStatus"] else ""])
+        header = CLAUDE_COLUMNS_DEIDENTIFIED
+    content = to_csv(header, rows)
     lower = content.decode("utf-8").lower()
     for d in donors:
         name = d["display_name"].strip().lower()
-        if (len(name) >= 3 and name in lower) or d["constituent_id"].lower() in lower:
-            raise NamesInClaudeFile("The file for Claude was not built: a donor name or ID was found in it.")
-    return {"fileName": f"for-claude-{lists['asOf']}-no-names.csv", "mediaType": CSV_TYPE, "content": content, "hasNames": False}
+        if (len(name) >= 3 and name in lower) or (not full and d["constituent_id"].lower() in lower):
+            raise NamesInClaudeFile("The file for Claude was not built: a donor name was found in it.")
+    suffix = "no-names" if full else "no-names-no-ids"
+    return {"fileName": f"for-claude-{lists['asOf']}-{suffix}.csv", "mediaType": CSV_TYPE, "content": content, "hasNames": False}

@@ -51,7 +51,7 @@ The CEO on names inside a local tool: "if it's local, all day, every day."
 
 Rules for builders:
 
-- The file for Claude is built from a fixed list of allowed columns: a code such as "Donor 123", score, banded amounts, reason. Never names, addresses, contact details or ZIP.
+- The file for Claude is built from a fixed list of allowed columns. Never names, addresses, contact details or ZIP. By default it keeps the donor ID and the real scores, amounts and dates, because the food bank's rule is "work on donor IDs and giving patterns" (changed from codes and bands at Talal's request, 12:20). A stricter form with a random code and banded amounts is one option away, if the food bank's final rules need it.
 - Add a test that fails if a name or address reaches the file for Claude.
 - **We build on invented data only.** No real export goes in this repo or on a laptop running Claude Code.
 - The food bank's rule for anything that goes to Claude: "Donor names, addresses and contact details" stay out; "Work on donor IDs and giving patterns."
