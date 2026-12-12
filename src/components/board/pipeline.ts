@@ -239,7 +239,9 @@ interface Progress {
   lastActivityDate: IsoDate | null;
   givenSinceContact: number;
   giftCount: number;
-  lastGift: { date: IsoDate; amount: number } | null;
+  lastGift: { date: IsoDate; amount: number; acknowledged: boolean } | null;
+  /** The gift that put the card in Donated has been thanked (see buildModel): no thank-you timer. */
+  giftThanked: boolean;
   hasToolActivity: boolean;
 }
 
@@ -281,13 +283,14 @@ export function buildModel(source: BoardSource): BoardModel {
   const rankedById = new Map(everyone.map((r) => [r.constituent_id, r]));
 
   // Dollar gifts per donor, oldest first.
-  const giftsById = new Map<string, { date: IsoDate; amount: number }[]>();
+  const giftsById = new Map<string, { date: IsoDate; amount: number; acknowledged: boolean }[]>();
   for (const g of data.gifts) {
     // A monthly card charge would have arrived anyway, so it does not count as giving after a contact.
     if (g.amount <= 0 || g.kind === "in_kind" || g.kind === "recurring" || g.gift_date > asOf) continue;
     const list = giftsById.get(g.constituent_id);
-    if (list) list.push({ date: g.gift_date, amount: g.amount });
-    else giftsById.set(g.constituent_id, [{ date: g.gift_date, amount: g.amount }]);
+    const gift = { date: g.gift_date, amount: g.amount, acknowledged: g.acknowledged };
+    if (list) list.push(gift);
+    else giftsById.set(g.constituent_id, [gift]);
   }
   for (const list of giftsById.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
@@ -320,6 +323,7 @@ export function buildModel(source: BoardSource): BoardModel {
 
   const toolHistory = new Map<string, HistoryEntry[]>();
   const lastActivity = new Map<string, Activity>();
+  const activitiesOf = new Map<string, Activity[]>();
   // "Back to the list": a card moved by hand to the first step starts a fresh round. Contacts and gifts
   // from before that move stay in the history but no longer decide the column.
   const freshFrom = new Map<string, { index: number; date: IsoDate }>();
@@ -329,6 +333,7 @@ export function buildModel(source: BoardSource): BoardModel {
     if (list) list.push(entryFromActivity(a));
     else toolHistory.set(a.constituent_id, [entryFromActivity(a)]);
     lastActivity.set(a.constituent_id, a); // activities are kept in the order they were logged
+    activitiesOf.set(a.constituent_id, [...(activitiesOf.get(a.constituent_id) ?? []), a]);
   }
 
   const progress = new Map<string, Progress>();
@@ -368,6 +373,12 @@ export function buildModel(source: BoardSource): BoardModel {
     }
     const given = giftsAfter.reduce((total, g) => total + g.amount, 0);
 
+    // The gift that put the card here has been thanked when the export marks it acknowledged or holds a
+    // thank-you card dated on or after it, or when a thank-you or a contact was logged here on or after it.
+    const thankedInExport = lastGift !== null && (lastGift.acknowledged || fromExport.some((e) => e.kind === null && e.date >= lastGift!.date));
+    const giftThanked =
+      lastGift !== null && (thankedInExport || (activitiesOf.get(id) ?? []).some((a) => a.date >= lastGift!.date && (a.channel !== null || a.step === STEP_THANKED)));
+
     let step: string;
     if (lastTool && (expiredOn === null || lastTool.date > expiredOn)) {
       // A card moved by hand after the gift, or marked as thanked, stays where staff put it.
@@ -398,6 +409,7 @@ export function buildModel(source: BoardSource): BoardModel {
       givenSinceContact: isDonatedStep(step) ? given : 0,
       giftCount: giftsAfter.length,
       lastGift,
+      giftThanked,
       hasToolActivity: tool.length > 0,
     });
   }
@@ -433,10 +445,10 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   const ranked = model.rankedById.get(id) ?? null;
   const donated = isDonatedStep(p.step);
   let overdue: Overdue | null = null;
-  // Days since the gift, or since staff last did something with the card here (a move by hand counts), whichever
-  // is later. A card the tool put in Donated by itself, because of a gift in the file, counts from the gift.
+  // No timer once the gift is thanked. Otherwise days since the gift, or since staff last did something with the
+  // card here (a move by hand counts), whichever is later. A card the tool put in Donated by itself counts from the gift.
   const lastHere = p.history.find((e) => e.source === "tool")?.date ?? null;
-  const thankFrom = p.lastGift && lastHere && lastHere > p.lastGift.date ? lastHere : p.lastGift?.date;
+  const thankFrom = p.giftThanked ? undefined : p.lastGift && lastHere && lastHere > p.lastGift.date ? lastHere : p.lastGift?.date;
   if (p.step === STEP_DONATED && thankFrom) overdue = overdueOf(daysBetween(thankFrom, asOf), 3, 21, "for a thank-you");
   else if (!donated && p.lastActivityDate) overdue = overdueOf(daysBetween(p.lastActivityDate, asOf), 7, 30, "for a follow-up");
   // The newest entry that says something about the donor, not a thank-you card from the export.
