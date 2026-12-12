@@ -2,8 +2,8 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { CalendarDays, ClipboardList, RotateCcw, Scale, SlidersHorizontal, Tag, X, type LucideIcon } from "lucide-react";
-import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
+import { CalendarDays, Check, ClipboardList, RotateCcw, Scale, SlidersHorizontal, Tag, Target, X, type LucideIcon } from "lucide-react";
+import type { CategoryKey, CategoryWeights, LeftOut, RiskSituation, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,53 @@ const WEIGHT_SLIDERS: { key: CategoryKey; group: "Likelihood" | "Size"; label: s
   { key: "pastGiving", group: "Size", label: "Past giving", hint: "Typical gift, largest gift and yearly total, against similar donors." },
   { key: "capacity", group: "Size", label: "Capacity", hint: "Gifts from stock or a donor-advised fund, and the capacity file (invented for the demo)." },
 ];
+
+/**
+ * One tap instead of five sliders. Each choice sets all five weights. The back end averages weights inside
+ * Likelihood and inside Size, so a choice changes what counts within "will they give?" and "how much?".
+ */
+const PRIORITIES: { id: string; label: string; description: string; weights: CategoryWeights }[] = [
+  { id: "balanced", label: "Balanced", description: "A bit of everything. The recommended start.", weights: { ...DEFAULT_WEIGHTS } },
+  { id: "loyal", label: "Loyal givers", description: "People who give year after year.", weights: { givingHabit: 65, timing: 15, connection: 20, pastGiving: 75, capacity: 25 } },
+  { id: "timing", label: "Ready to give now", description: "Their usual giving time, or a gift that is overdue.", weights: { givingHabit: 20, timing: 65, connection: 15, pastGiving: 60, capacity: 40 } },
+  { id: "potential", label: "Could give more", description: "Close to the food bank, with room to give more.", weights: { givingHabit: 30, timing: 25, connection: 45, pastGiving: 25, capacity: 75 } },
+];
+
+const sameWeights = (a: CategoryWeights, b: CategoryWeights) => WEIGHT_SLIDERS.every(({ key }) => a[key] === b[key]);
+
+function PriorityChoice({ weights, onPick }: { weights: CategoryWeights; onPick: (weights: CategoryWeights) => void }) {
+  const current = PRIORITIES.find((choice) => sameWeights(choice.weights, weights));
+  return (
+    <div className="grid gap-2">
+      <div role="radiogroup" aria-label="What matters most" className="grid grid-cols-2 gap-2">
+        {PRIORITIES.map((choice) => {
+          const selected = choice.id === current?.id;
+          return (
+            <button
+              key={choice.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onPick({ ...choice.weights })}
+              className={`relative grid content-start gap-1 rounded-xl border p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-900/60 ${
+                selected ? "border-sky-600 bg-sky-50 ring-1 ring-sky-600" : "border-border bg-card hover:bg-muted"
+              }`}
+            >
+              {selected && (
+                <span aria-hidden className="absolute top-2.5 right-2.5 flex size-4 items-center justify-center rounded-full bg-sky-600 text-white">
+                  <Check className="size-3" strokeWidth={3} />
+                </span>
+              )}
+              <span className="pr-5 text-[13px] leading-5 font-semibold">{choice.label}</span>
+              <span className="text-xs leading-4 text-muted-foreground">{choice.description}</span>
+            </button>
+          );
+        })}
+      </div>
+      {!current && <p className="text-xs leading-4 text-muted-foreground">Custom: you changed the numbers under Advanced. Pick one above to start again.</p>}
+    </div>
+  );
+}
 
 const weight = (value: number) => value.toFixed(2);
 const percent = (value: number) => `up to +${Math.round(value * 100)}%`;
@@ -181,6 +228,25 @@ export function SettingsSheet({
             )}
           </section>
 
+          {engineOn && (
+            <section className="grid gap-3">
+              <SectionTitle
+                help={
+                  <HelpTip icon={Target} title="What matters most?">
+                    <p>Pick what this week&apos;s list should favour. The board re-orders straight away.</p>
+                    <p>
+                      Each choice sets the five weights under Advanced for you. <Key>Balanced</Key> is the recommended start. Change a number under
+                      Advanced and this shows Custom.
+                    </p>
+                  </HelpTip>
+                }
+              >
+                What matters most?
+              </SectionTitle>
+              <PriorityChoice weights={weights} onPick={(next) => onChange({ weights: next })} />
+            </section>
+          )}
+
           <details className="group">
             <summary className="cursor-pointer text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">Advanced: how donors are ranked</summary>
           <section className="mt-4 grid gap-4">
@@ -297,7 +363,8 @@ export function SettingsSheet({
             >
               Today&apos;s date
             </SectionTitle>
-            <Input type="date" aria-label="As of date" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />          </section>
+            <Input type="date" aria-label="As of date" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />
+          </section>
 
           <section className="grid gap-3">
             <SectionTitle
