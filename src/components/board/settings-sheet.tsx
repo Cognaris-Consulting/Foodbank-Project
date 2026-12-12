@@ -67,9 +67,9 @@ function HelpTip({ icon: Icon, title, children }: { icon: LucideIcon; title: str
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger
         aria-label={`About ${title}`}
-        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-900 ring-1 ring-sky-200 outline-none transition-colors hover:bg-sky-200 focus-visible:ring-2 focus-visible:ring-sky-900/60 data-popup-open:bg-sky-200"
+        className="flex size-4 shrink-0 items-center justify-center rounded-full text-black outline-none transition-colors hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-black/60 data-popup-open:bg-black/10 dark:text-white dark:hover:bg-white/15 dark:data-popup-open:bg-white/15"
       >
-        <span aria-hidden className="text-[11px] leading-none font-bold">?</span>
+        <span aria-hidden className="text-[13px] leading-none font-extrabold">?</span>
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="isolate z-50">
