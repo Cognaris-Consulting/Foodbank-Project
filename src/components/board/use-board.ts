@@ -11,6 +11,7 @@ import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engine
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
+  type BoardView,
   buildModel,
   CORE_STEPS,
   NO_FILTERS,
@@ -95,6 +96,8 @@ export function useBoard() {
     return saved && Array.isArray(saved.all) && saved.byDonor ? saved : NO_LABELS;
   });
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
+  // Which list fills the board. It opens on the one call list; the others are a choice away.
+  const [view, setView] = useState<BoardView>("all");
   const loadCount = useRef(0);
   // The files loaded last, by what they are (donors, gifts, contacts, capacity), so a missing file can be
   // added on its own afterwards without dropping the others again.
@@ -360,7 +363,11 @@ export function useBoard() {
     return buildModel({ data, lists, everyone, settings: liveSettings, activities, labels: labels.byDonor });
   }, [data, liveSettings, activities, engine, labels]);
 
-  const columns = useMemo(() => (model ? buildColumns(model, filters) : []), [model, filters]);
+  const columns = useMemo(() => (model ? buildColumns(model, filters, view) : []), [model, filters, view]);
+  const otherLists = useMemo(
+    () => ({ forDirector: model?.source.lists.forDirector.length ?? 0, gaveThisYear: model?.source.lists.gaveThisYear?.length ?? 0 }),
+    [model],
+  );
   const counts = useMemo(() => (model ? waitingCount(model) : { waiting: 0, reached: 0 }), [model]);
   const owners = useMemo(() => (data ? ownersOf(data) : []), [data]);
 
@@ -440,6 +447,10 @@ export function useBoard() {
     owners,
     filters,
     setFilters,
+    view,
+    setView,
+    /** How many donors are on each of the other lists, for the list chooser. */
+    otherLists,
     loadSampleData,
     loadFiles,
     updateSettings,

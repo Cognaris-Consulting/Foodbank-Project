@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig } from "motion/react";
-import { ChevronDown, Clock, Info, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Clock, Download, Info, List, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -22,9 +22,15 @@ import { BoardColumn } from "./board-column";
 import { BoardMessage, BoardSkeleton } from "./board-states";
 import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
-import { DropZone } from "./drop-zone";
-import { ExportMenu } from "./export-menu";
-import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
+import { DropZone, LoadFilesButton } from "./drop-zone";
+import { ExportMenu, saveThisWeeksList } from "./export-menu";
+import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type BoardView, type LastActivityFilter } from "./pipeline";
+
+const VIEW_CAPTION: Record<BoardView, string> = {
+  all: "Every donor worth a call, email or card, in the order to call them, best first, each with the reason.",
+  for_director: "Donors assigned to the Director of Development, and all foundations. These are kept off the main list.",
+  gave_this_year: "Donors who gave earlier this year and have had six months' rest. Still possible donors: a second gift, or a monthly gift.",
+};
 import { SettingsSheet } from "./settings-sheet";
 import { useBoard } from "./use-board";
 
@@ -160,7 +166,7 @@ export function DonorBoard() {
         <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border bg-card px-6">
           <Image src="/mcfb-logo.png" alt="Montgomery County Food Bank" width={582} height={202} priority unoptimized className="h-10 w-auto" />
           <span aria-hidden className="h-6 w-px bg-border" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="text-[17px] leading-5 font-semibold tracking-[-0.01em]">Donors to call</h1>
             {ready && (
               <p className="truncate text-[13px] leading-5 text-muted-foreground">
@@ -168,7 +174,26 @@ export function DonorBoard() {
               </p>
             )}
           </div>
-          <div className="ml-auto flex items-center gap-2.5 text-[13px] text-muted-foreground">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <LoadFilesButton busy={reading} onFiles={onFiles} />
+            <Button
+              size="lg"
+              className="h-9 gap-2 px-3 text-[13px] whitespace-nowrap"
+              disabled={!ready || board.lists === null}
+              title="Saves the call list as one Excel file, with reasons and blank columns for your notes. It has names, so keep it on this laptop."
+              onClick={() => {
+                if (!board.lists) return;
+                saveThisWeeksList(board.lists, settings.asOf, board.engineState === "on").then(
+                  (fileName) => toast.success("The call list was saved", { description: `${fileName} is in your Downloads folder.` }),
+                  () => toast.error("The list was not saved", { description: "Something went wrong while building the file." }),
+                );
+              }}
+            >
+              <Download />
+              Save the call list
+            </Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5 text-[13px] whitespace-nowrap text-muted-foreground">
             {board.status === "loading" && <span>Reading the donor files…</span>}
             {board.data && board.status !== "loading" && (
               <>
@@ -217,6 +242,23 @@ export function DonorBoard() {
               </button>
             )}
           </div>
+          {ready && (board.otherLists.forDirector > 0 || board.otherLists.gaveThisYear > 0 || board.view !== "all") && (
+            <FilterMenu
+              icon={List}
+              label="List"
+              value={board.view}
+              options={[
+                { value: "all", label: "Everyone to contact" },
+                ...(board.otherLists.forDirector > 0 || board.view === "for_director" ? [{ value: "for_director", label: `For the Director (${board.otherLists.forDirector})` }] : []),
+                ...(board.otherLists.gaveThisYear > 0 || board.view === "gave_this_year" ? [{ value: "gave_this_year", label: `Gave this year (${board.otherLists.gaveThisYear})` }] : []),
+              ]}
+              onChange={(value) => board.setView(value as BoardView)}
+            />
+          )}
+          {/* Only once the board is up: the saved labels are not known while the page is first drawn. */}
+          {ready && board.labels.all.length > 0 && (
+            <FilterMenu icon={Tag} label="Label" value={filters.label} options={[{ value: "all", label: "Any" }, ...board.labels.all.map((l) => ({ value: l, label: l }))]} onChange={(label) => setFilters({ ...filters, label })} />
+          )}
           <FilterMenu icon={Clock} label="Last contacted" value={filters.lastActivity} options={LAST_ACTIVITY} onChange={(value) => setFilters({ ...filters, lastActivity: value as LastActivityFilter })} />
           {filtered && (
             <Button variant="ghost" size="lg" className="h-9" onClick={() => setFilters(NO_FILTERS)}>
@@ -226,7 +268,7 @@ export function DonorBoard() {
           )}
         </div>
 
-        {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">Every donor worth a call, email or card, in the order to call them, best first, each with the reason.</p>}
+        {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">{VIEW_CAPTION[board.view]}</p>}
 
         {showWarnings && (
           <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 px-3 py-2 text-[13px] leading-5 text-amber-900">
