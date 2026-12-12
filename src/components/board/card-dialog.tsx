@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, type BoardCard, type HistoryEntry } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepLabel, type BoardCard, type HistoryEntry } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -367,7 +367,7 @@ function CardDialogBody({
                     card.step === step ? "border-foreground/80 bg-foreground/[0.06] text-foreground" : "border-border bg-card text-foreground/80 hover:border-foreground/40",
                   )}
                 >
-                  {step}
+                  {stepLabel(step)}
                 </button>
               </span>
             ))}
