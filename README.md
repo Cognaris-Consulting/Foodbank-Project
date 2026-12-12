@@ -35,6 +35,7 @@ Submissions close at 3:30 PM.
 
 - `CLAUDE.md`: team rules every Claude session follows
 - `docs/roles/`: what each role owns
-- `docs/spec.md`: what we're building (added once we pick a challenge)
+- `docs/plan.md`: **what we're building. Read this first.** Problem 2, "Donors to call"
+- Whiteboard of the plan: https://claude.ai/artifact/PXfez2Dor6dLPK5vfjQtMK
 
 Run locally with `npm run dev`, then open http://localhost:3000.

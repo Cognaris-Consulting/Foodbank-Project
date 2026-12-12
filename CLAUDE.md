@@ -1,13 +1,13 @@
 # Foodbank Project
 
-One-day team build (Sat Dec 12) for the Montgomery County Food Bank. Five people, each with their own Claude Code session. Sample data only, never real personal records. What we're building: `docs/spec.md` (if it doesn't exist yet, ask your person).
+One-day team build (Sat Dec 12) for the Montgomery County Food Bank. Five people, each with their own Claude Code session. Sample data only, never real personal records. What we're building: read `docs/plan.md` before any work. It is the plan for problem 2, "Donors to call".
 
 ## First time on this laptop
 If `CLAUDE.local.md` does not exist at the repo root, read `docs/SETUP.md` and follow it before doing anything else. If it exists, setup is done: do not open `docs/SETUP.md`.
 
 ## Stack
 - Next.js (App Router) + TypeScript, Tailwind, shadcn/ui. One project, one language.
-- Back end = route handlers in `src/app/api/`. No separate server.
+- No API routes and no server: everything runs in the browser (see `docs/plan.md`). Back end 1 owns the data library in `src/lib/data/` and the shared types in `src/types/`.
 - The app does not call the Claude API unless Tyler says so.
 - `npm run dev` to run. Before every PR: `npm run build` and `npm test` must pass.
 - Unsure of a Next.js API? Check `node_modules/next/dist/docs/` first; this version may differ from what you remember.
