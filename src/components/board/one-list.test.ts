@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { fileForClaude, readFiles } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS } from "@/lib/logic";
-import { buildColumns, buildModel, callList, isDirectors, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_THANKED, waitingCount } from "./pipeline";
+import type { Activity, DonorData } from "@/types";
+import { buildColumns, buildModel, callList, isDirectors, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_RESPONDED, STEP_THANKED, waitingCount } from "./pipeline";
 
 const names = ["p2_constituents.csv", "p2_gifts.csv", "p2_contact_log.csv", "p2_appeals.csv", "capacity_invented.csv"];
 const data = readFiles(names.map((name) => ({ name, text: readFileSync(`public/sample/${name}`, "utf8") })));
@@ -15,6 +16,19 @@ const allIds = new Set(lists.all.map((r) => r.constituent_id));
 /** Donors who are due a thank-you and are not scored: on the old list only to be thanked. */
 const thankOnly = [...new Set(lists.thankFirst.map((t) => t.constituent_id))].filter((id) => !allIds.has(id));
 const directorIds = lists.all.map((r) => r.constituent_id).filter((id) => isDirectors(donorOf(id)));
+
+/** The sample with every Donated donor's gifts marked not acknowledged and their thank-you cards removed:
+ *  nearly every gift in the sample is acknowledged, so this is how a thank-you still owed is tested. */
+const donatedIds = new Set(
+  buildColumns(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] }), NO_FILTERS)
+    .find((c) => c.step === STEP_DONATED)!
+    .cards.map((c) => c.constituentId),
+);
+const unthanked: DonorData = {
+  ...data,
+  gifts: data.gifts.map((g) => (donatedIds.has(g.constituent_id) ? { ...g, acknowledged: false, acknowledged_on: null } : g)),
+  contacts: data.contacts.filter((c) => !(donatedIds.has(c.constituent_id) && c.contact_type.toLowerCase() === "thank-you card")),
+};
 
 describe("the call list", () => {
   const model = buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
@@ -152,5 +166,96 @@ describe("Donated: big gifts at the top for a thank-you call", () => {
     const card = columns.find((c) => c.step === STEP_THANKED)!.cards.find((c) => c.key === top.key);
     expect(card).toBeDefined();
     expect(card!.bigGift).toBe(false);
+  });
+});
+
+describe("a move made by hand is a staff touch today", () => {
+  const asOf = DEFAULT_SETTINGS.asOf;
+  const steps = DEFAULT_SETTINGS.steps;
+  const columnsWith = (activities: Activity[], from: DonorData = data) => buildColumns(buildModel({ data: from, lists, everyone, settings: DEFAULT_SETTINGS, activities }), NO_FILTERS);
+  const find = (columns: ReturnType<typeof columnsWith>, id: string) => {
+    for (const column of columns) {
+      const card = column.cards.find((c) => c.constituentId === id);
+      if (card) return { step: column.step, card };
+    }
+    return null;
+  };
+  const drag = (id: string, step: string, n: number): Activity => ({ id: `m${n}`, constituent_id: id, date: asOf, step, channel: null, result: null, notes: "" });
+
+  test("the reported case: a call logged on a To contact card, then dragged from Responded to Donated, is not overdue", () => {
+    const id = columnsWith([])[0].cards[0].constituentId;
+    const spoke: Activity = { id: "c1", constituent_id: id, date: asOf, step: STEP_RESPONDED, channel: "called", result: "spoke", notes: "" };
+    expect(find(columnsWith([spoke]), id)!.step).toBe(STEP_RESPONDED);
+    const after = find(columnsWith([spoke, drag(id, STEP_DONATED, 1)]), id)!;
+    expect(after.step).toBe(STEP_DONATED);
+    expect(after.card.overdue).toBeNull();
+    expect(after.card.lastActivityDate).toBe(asOf);
+    expect(after.card.history[0]).toMatchObject({ verb: `Moved to ${STEP_DONATED}`, date: asOf, kind: null, real: false });
+  });
+
+  test("every card on the board, dragged to any other column, lands there with no overdue tag and the move in its history", () => {
+    const before = columnsWith([]);
+    const moving = before.slice(1).flatMap((c) => c.cards.map((card) => ({ id: card.constituentId, from: c.step })));
+    expect(moving.length).toBeGreaterThan(0);
+    let n = 0;
+    for (const { id, from } of moving) {
+      for (const to of steps.slice(1)) {
+        if (to === from) continue;
+        const after = find(columnsWith([drag(id, to, ++n)]), id);
+        expect(after, `${id} ${from} -> ${to}`).not.toBeNull();
+        expect(after!.step, `${id} ${from} -> ${to}`).toBe(to);
+        expect(after!.card.overdue, `${id} ${from} -> ${to}`).toBeNull();
+        expect(after!.card.history[0]).toMatchObject({ verb: `Moved to ${to}`, date: asOf });
+      }
+    }
+  });
+
+  test("a Donated card waiting on a thank-you, dragged out and back, counts from the move, not the gift", () => {
+    const late = columnsWith([], unthanked).find((c) => c.step === STEP_DONATED)!.cards.find((c) => c.overdue !== null)!;
+    const after = find(columnsWith([drag(late.constituentId, STEP_RESPONDED, 1), drag(late.constituentId, STEP_DONATED, 2)], unthanked), late.constituentId)!;
+    expect(after.step).toBe(STEP_DONATED);
+    expect(after.card.overdue).toBeNull();
+    expect(after.card.history[0]).toMatchObject({ verb: `Moved to ${STEP_DONATED}`, date: asOf });
+  });
+
+  test("a card the tool put in Donated by itself (a gift in the file) still counts from the gift", () => {
+    const donated = columnsWith([], unthanked).find((c) => c.step === STEP_DONATED)!.cards;
+    expect(donated.some((c) => c.overdue !== null)).toBe(true);
+    for (const c of donated) if (c.overdue) expect(c.overdue.label).toContain("for a thank-you");
+  });
+});
+
+describe("Donated: no thank-you timer once the gift is thanked", () => {
+  const columns = buildColumns(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] }), NO_FILTERS);
+  const find = (id: string) => {
+    for (const column of columns) {
+      const card = column.cards.find((c) => c.constituentId === id);
+      if (card) return { step: column.step, card };
+    }
+    return null;
+  };
+
+  test("C106433: $770 on 2026-11-13, acknowledged 2026-11-24, thank-you card 2026-11-30: no tag, no tint", () => {
+    const gift = data.gifts.find((g) => g.constituent_id === "C106433" && g.gift_date === "2026-11-13")!;
+    expect(gift).toMatchObject({ amount: 770, acknowledged: true });
+    const found = find("C106433");
+    expect(found).not.toBeNull();
+    expect(found!.card.overdue).toBeNull();
+    expect(found!.step).toBe(STEP_DONATED);
+  });
+
+  test("a gift not acknowledged and with no thank-you since still shows the timer: the same donor, unthanked", () => {
+    const model = buildModel({ data: unthanked, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
+    const card = buildColumns(model, NO_FILTERS).find((c) => c.step === STEP_DONATED)!.cards.find((c) => c.constituentId === "C106433");
+    expect(card).toBeDefined();
+    expect(card!.overdue).toMatchObject({ days: 28 });
+    expect(card!.overdue!.label).toContain("for a thank-you");
+  });
+
+  test("a thank-you logged in the tool on or after the gift also stops the timer", () => {
+    const logged: Activity = { id: "e1", constituent_id: "C106433", date: "2026-11-20", step: STEP_DONATED, channel: "emailed", result: null, notes: "" };
+    const model = buildModel({ data: unthanked, lists, everyone, settings: DEFAULT_SETTINGS, activities: [logged] });
+    const card = buildColumns(model, NO_FILTERS).flatMap((c) => c.cards).find((c) => c.constituentId === "C106433");
+    expect(card!.overdue).toBeNull();
   });
 });

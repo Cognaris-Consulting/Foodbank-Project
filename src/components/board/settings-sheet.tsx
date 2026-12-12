@@ -125,7 +125,7 @@ export function SettingsSheet({
             />
             {leftOut && (
               <p className="text-xs leading-4 text-muted-foreground">
-                Left off every list right now: {leftOut.doNotSolicit} marked do not solicit, {leftOut.contactedRecently} reached within the quiet period.
+                Left off every list right now: {leftOut.doNotSolicit} marked do not solicit, {leftOut.contactedRecently} reached within the quiet period{leftOut.gaveRecently ? `, ${leftOut.gaveRecently} who gave in the last six months` : ""}.
               </p>
             )}
           </section>

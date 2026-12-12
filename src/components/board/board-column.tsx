@@ -21,7 +21,7 @@ const STEP_CAPTION: Record<string, string> = {
   Contacted: "You reached out. Waiting to hear back",
   Responded: "They answered. Follow up",
   Donated: "Gave after you reached out. Thank them",
-  Thanked: "Gave, and has been thanked",
+  Thanked: "Gave, and has been thanked. Left alone for six months",
 };
 
 /** The column's own colour, with a soft halo. */

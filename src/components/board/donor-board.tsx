@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig } from "motion/react";
-import { ChevronDown, Clock, Download, Info, List, Search, SlidersHorizontal, Tag, X } from "lucide-react";
+import { ChevronDown, Clock, Download, Info, Search, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -24,13 +24,7 @@ import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
 import { DropZone, LoadFilesButton } from "./drop-zone";
 import { ExportMenu, saveThisWeeksList } from "./export-menu";
-import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type BoardView, type LastActivityFilter } from "./pipeline";
-
-const VIEW_CAPTION: Record<BoardView, string> = {
-  all: "Every donor worth a call, email or card, in the order to call them, best first, each with the reason.",
-  for_director: "Donors assigned to the Director of Development, and all foundations. These are kept off the main list.",
-  gave_this_year: "Donors who gave earlier this year and have had six months' rest. Still possible donors: a second gift, or a monthly gift.",
-};
+import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
 import { useBoard } from "./use-board";
 
@@ -242,23 +236,6 @@ export function DonorBoard() {
               </button>
             )}
           </div>
-          {ready && (board.otherLists.forDirector > 0 || board.otherLists.gaveThisYear > 0 || board.view !== "all") && (
-            <FilterMenu
-              icon={List}
-              label="List"
-              value={board.view}
-              options={[
-                { value: "all", label: "Everyone to contact" },
-                ...(board.otherLists.forDirector > 0 || board.view === "for_director" ? [{ value: "for_director", label: `For the Director (${board.otherLists.forDirector})` }] : []),
-                ...(board.otherLists.gaveThisYear > 0 || board.view === "gave_this_year" ? [{ value: "gave_this_year", label: `Gave this year (${board.otherLists.gaveThisYear})` }] : []),
-              ]}
-              onChange={(value) => board.setView(value as BoardView)}
-            />
-          )}
-          {/* Only once the board is up: the saved labels are not known while the page is first drawn. */}
-          {ready && board.labels.all.length > 0 && (
-            <FilterMenu icon={Tag} label="Label" value={filters.label} options={[{ value: "all", label: "Any" }, ...board.labels.all.map((l) => ({ value: l, label: l }))]} onChange={(label) => setFilters({ ...filters, label })} />
-          )}
           <FilterMenu icon={Clock} label="Last contacted" value={filters.lastActivity} options={LAST_ACTIVITY} onChange={(value) => setFilters({ ...filters, lastActivity: value as LastActivityFilter })} />
           {filtered && (
             <Button variant="ghost" size="lg" className="h-9" onClick={() => setFilters(NO_FILTERS)}>
@@ -268,7 +245,7 @@ export function DonorBoard() {
           )}
         </div>
 
-        {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">{VIEW_CAPTION[board.view]}</p>}
+        {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">Every donor worth a call, email or card, in the order to call them, best first, each with the reason.</p>}
 
         {showWarnings && (
           <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 px-3 py-2 text-[13px] leading-5 text-amber-900">

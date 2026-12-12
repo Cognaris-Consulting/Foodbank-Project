@@ -239,7 +239,9 @@ interface Progress {
   lastActivityDate: IsoDate | null;
   givenSinceContact: number;
   giftCount: number;
-  lastGift: { date: IsoDate; amount: number } | null;
+  lastGift: { date: IsoDate; amount: number; acknowledged: boolean } | null;
+  /** The gift that put the card in Donated has been thanked (see buildModel): no thank-you timer. */
+  giftThanked: boolean;
   hasToolActivity: boolean;
 }
 
@@ -281,13 +283,14 @@ export function buildModel(source: BoardSource): BoardModel {
   const rankedById = new Map(everyone.map((r) => [r.constituent_id, r]));
 
   // Dollar gifts per donor, oldest first.
-  const giftsById = new Map<string, { date: IsoDate; amount: number }[]>();
+  const giftsById = new Map<string, { date: IsoDate; amount: number; acknowledged: boolean }[]>();
   for (const g of data.gifts) {
     // A monthly card charge would have arrived anyway, so it does not count as giving after a contact.
     if (g.amount <= 0 || g.kind === "in_kind" || g.kind === "recurring" || g.gift_date > asOf) continue;
     const list = giftsById.get(g.constituent_id);
-    if (list) list.push({ date: g.gift_date, amount: g.amount });
-    else giftsById.set(g.constituent_id, [{ date: g.gift_date, amount: g.amount }]);
+    const gift = { date: g.gift_date, amount: g.amount, acknowledged: g.acknowledged };
+    if (list) list.push(gift);
+    else giftsById.set(g.constituent_id, [gift]);
   }
   for (const list of giftsById.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
@@ -320,6 +323,7 @@ export function buildModel(source: BoardSource): BoardModel {
 
   const toolHistory = new Map<string, HistoryEntry[]>();
   const lastActivity = new Map<string, Activity>();
+  const activitiesOf = new Map<string, Activity[]>();
   // "Back to the list": a card moved by hand to the first step starts a fresh round. Contacts and gifts
   // from before that move stay in the history but no longer decide the column.
   const freshFrom = new Map<string, { index: number; date: IsoDate }>();
@@ -329,6 +333,7 @@ export function buildModel(source: BoardSource): BoardModel {
     if (list) list.push(entryFromActivity(a));
     else toolHistory.set(a.constituent_id, [entryFromActivity(a)]);
     lastActivity.set(a.constituent_id, a); // activities are kept in the order they were logged
+    activitiesOf.set(a.constituent_id, [...(activitiesOf.get(a.constituent_id) ?? []), a]);
   }
 
   const progress = new Map<string, Progress>();
@@ -368,14 +373,21 @@ export function buildModel(source: BoardSource): BoardModel {
     }
     const given = giftsAfter.reduce((total, g) => total + g.amount, 0);
 
+    // The gift that put the card here has been thanked when the export marks it acknowledged or holds a
+    // thank-you card dated on or after it, or when a thank-you or a contact was logged here on or after it.
+    const thankedInExport = lastGift !== null && (lastGift.acknowledged || fromExport.some((e) => e.kind === null && e.date >= lastGift!.date));
+    const giftThanked =
+      lastGift !== null && (thankedInExport || (activitiesOf.get(id) ?? []).some((a) => a.date >= lastGift!.date && (a.channel !== null || a.step === STEP_THANKED)));
+
     let step: string;
     if (lastTool && (expiredOn === null || lastTool.date > expiredOn)) {
       // A card moved by hand after the gift, or marked as thanked, stays where staff put it.
       const keeps = lastGift !== null && lastTool.date >= lastGift.date && (lastTool.channel === null || lastTool.step === STEP_THANKED);
       step = steps.includes(lastTool.step) ? lastTool.step : steps[0];
       if (lastGift !== null && !keeps) step = STEP_DONATED;
-      // Without a gift in this round nobody can be in Donated or Thanked.
-      if (lastGift === null && isDonatedStep(step)) step = steps[0];
+      // Without a gift in this round a logged contact cannot put anyone in Donated or Thanked. A card staff
+      // dragged there stays: they know of a gift the file does not hold yet.
+      if (lastGift === null && isDonatedStep(step) && lastTool.channel !== null) step = steps[0];
     } else if (lastGift !== null) {
       step = STEP_DONATED;
     } else if (quietExport.length > 0) {
@@ -397,6 +409,7 @@ export function buildModel(source: BoardSource): BoardModel {
       givenSinceContact: isDonatedStep(step) ? given : 0,
       giftCount: giftsAfter.length,
       lastGift,
+      giftThanked,
       hasToolActivity: tool.length > 0,
     });
   }
@@ -432,7 +445,11 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   const ranked = model.rankedById.get(id) ?? null;
   const donated = isDonatedStep(p.step);
   let overdue: Overdue | null = null;
-  if (p.step === STEP_DONATED && p.lastGift) overdue = overdueOf(daysBetween(p.lastGift.date, asOf), 3, 21, "for a thank-you");
+  // No timer once the gift is thanked. Otherwise days since the gift, or since staff last did something with the
+  // card here (a move by hand counts), whichever is later. A card the tool put in Donated by itself counts from the gift.
+  const lastHere = p.history.find((e) => e.source === "tool")?.date ?? null;
+  const thankFrom = p.giftThanked ? undefined : p.lastGift && lastHere && lastHere > p.lastGift.date ? lastHere : p.lastGift?.date;
+  if (p.step === STEP_DONATED && thankFrom) overdue = overdueOf(daysBetween(thankFrom, asOf), 3, 21, "for a thank-you");
   else if (!donated && p.lastActivityDate) overdue = overdueOf(daysBetween(p.lastActivityDate, asOf), 7, 30, "for a follow-up");
   // The newest entry that says something about the donor, not a thank-you card from the export.
   const latest = p.history.find((e) => e.source === "tool" || e.kind !== null) ?? null;
@@ -549,7 +566,7 @@ function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean
     if (!r) return false;
     const has = (text: string) => r.factors.some((f) => f.label.includes(text));
     if (filters.reason === "card_failed" && r.situation !== "card_failed") return false;
-    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year") return false;
+    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year" && r.situation !== "lapsed_longer") return false;
     if (filters.reason === "new" && r.situation !== "first_gift_this_season") return false;
     if (filters.reason === "volunteer" && !has("Volunteered")) return false;
     if (filters.reason === "pledge" && !has("will give at year end")) return false;
@@ -578,15 +595,8 @@ function totalsOf(cards: BoardCard[]): ColumnTotals {
   return totals;
 }
 
-/**
- * Which list fills the board. "all" is the one call list, and is what the board opens on.
- * The other two are the lists the formula keeps apart: the Director's donors, and donors who gave
- * earlier this year and have had their six months' rest.
- */
-export type BoardView = "all" | "for_director" | "gave_this_year";
-
 /** The columns, left to right, with the filters applied. The first column is the whole call list, uncapped. */
-export function buildColumns(model: BoardModel, filters: BoardFilters, view: BoardView = "all"): BoardColumn[] {
+export function buildColumns(model: BoardModel, filters: BoardFilters): BoardColumn[] {
   const { lists, settings } = model.source;
   const steps = settings.steps;
   const first = steps[0];
@@ -595,8 +605,7 @@ export function buildColumns(model: BoardModel, filters: BoardFilters, view: Boa
   // First column: the call list, highest priority first, minus anyone already in progress. Ranked 1, 2, 3... as shown.
   const seen = new Set<string>();
   let rank = 0;
-  const source = view === "all" ? callList(model, lists) : view === "for_director" ? lists.forDirector : (lists.gaveThisYear ?? []);
-  for (const r of source) {
+  for (const r of callList(model, lists)) {
     if (inProgress(model, r.constituent_id)) continue;
     rank += 1;
     byStep.get(first)!.push(cardFromRanked(model, r, rank, first));
@@ -606,8 +615,7 @@ export function buildColumns(model: BoardModel, filters: BoardFilters, view: Boa
   // Every other column: donors in progress, most recent activity first.
   const moving: BoardCard[] = [];
   for (const [id, p] of model.progress) {
-    // The Director's donors show only on the Director's list, and nobody else shows there.
-    if (seen.has(id) || directorsById(model, id) !== (view === "for_director")) continue;
+    if (seen.has(id) || directorsById(model, id)) continue;
     if (p.step === first && !p.hasToolActivity) continue;
     const card = cardInProgress(model, id, p);
     if (card) moving.push(card);
