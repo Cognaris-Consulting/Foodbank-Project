@@ -104,11 +104,11 @@ describe("the three export files", () => {
     expect(file.content).not.toMatch(/\b77\d{3}\b/);
     const table = parseCsv(file.content);
     expect(table.header).toEqual(["donor_code", "list", "rank", "donor_kind", "situation", "next_step", "priority", "yearly_value_band", "chance_of_giving_by_june_pct", "years_given_in_a_row", "connections", "check_status"]);
-    expect(table.rows.length).toBe(lists.thankFirst.length + lists.thisWeek.length + lists.forDirector.length);
+    expect(table.rows.length).toBe(lists.thankFirst.length + lists.all.length); // every listed donor, not a short list
     for (const row of table.rows) expect(row[0]).toMatch(/^Donor \d{3}$/);
   });
   test("the file for Claude refuses to build if a name gets in", () => {
-    const leaky = { ...lists, thisWeek: lists.thisWeek.map((r, i) => (i === 0 ? { ...r, factors: [{ group: "connection" as const, label: r.display_name, boost: 0.1, invented: false }] } : r)) };
+    const leaky = { ...lists, all: lists.all.map((r, i) => (i === 0 ? { ...r, factors: [{ group: "connection" as const, label: r.display_name, boost: 0.1, invented: false }] } : r)) };
     expect(() => fileForClaude(leaky, data)).toThrow(/not built/);
   });
   test("the staff list has names and a row for every listed donor", () => {
@@ -116,7 +116,7 @@ describe("the three export files", () => {
     expect(file.hasNames).toBe(true);
     expect(file.fileName).toMatch(/CONTAINS-NAMES/);
     const table = parseCsv(file.content);
-    expect(table.rows.length).toBe(lists.thankFirst.length + lists.thisWeek.length + lists.forDirector.length);
+    expect(table.rows.length).toBe(lists.thankFirst.length + lists.all.length); // every listed donor, not a short list
     expect(table.rows.some((row) => row[3] === lists.thisWeek[0].display_name)).toBe(true);
   });
   test("the activities file lists every activity, oldest first, and guards formulas", () => {

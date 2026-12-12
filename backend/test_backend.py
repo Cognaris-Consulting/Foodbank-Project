@@ -224,9 +224,9 @@ def test_file_for_claude_keeps_ids_and_real_values_but_never_names(data):
     rows = _rows(built)
     assert rows[0] == exports.CLAUDE_COLUMNS
     assert not ({"display_name", "zip", "has_email", "has_phone", "assigned_to"} & set(rows[0]))
-    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"]) + len(lists["gaveThisYear"])
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["all"]) + len(lists["gaveThisYear"])
     first = lists["thisWeek"][0]
-    row = next(r for r in rows if r[0] == first["constituent_id"] and r[1] == "This week")
+    row = next(r for r in rows if r[0] == first["constituent_id"] and r[1] == "To contact")
     col = {name: row[i] for i, name in enumerate(rows[0])}
     # The real values, not bands.
     assert float(col["priority"]) == first["priority"] and int(col["likelihood"]) == first["likelihood"]
@@ -270,9 +270,9 @@ def test_file_for_claude_refuses_to_build_with_a_name_in_it(data):
     from data import exports
 
     lists = build_call_lists(data)
-    first = lists["thisWeek"][0]
-    leaky = {**lists, "thisWeek": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
-             + lists["thisWeek"][1:]}
+    first = lists["all"][0]
+    leaky = {**lists, "all": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
+             + lists["all"][1:]}
     with pytest.raises(exports.NamesInClaudeFile):
         exports.file_for_claude(leaky, data.donors)
 
@@ -290,7 +290,7 @@ def test_staff_files_as_csv_and_excel(data):
     assert as_csv["hasNames"] and "CONTAINS-NAMES" in as_csv["fileName"]
     rows = list(csv.reader(io.StringIO(as_csv["content"].decode("utf-8"))))
     assert rows[0][-5:] == ["decision", "decided_by", "contacted_on", "outcome", "notes"]
-    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"]) + len(lists["gaveThisYear"])
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["all"]) + len(lists["gaveThisYear"])
     assert any(row[3] == lists["thisWeek"][0]["display_name"] for row in rows)
 
     sheet = load_workbook(io.BytesIO(exports.this_week_file(lists, "xlsx")["content"])).active
@@ -432,7 +432,7 @@ def test_six_months_rest_after_a_gift(data):
     # ...and fills once they have. With a shorter rest the same donors come back, best first, never by mistake.
     sooner = build_call_lists(data, {"restDaysAfterGift": 30})
     again = sooner["gaveThisYear"]
-    assert 0 < len(again) <= 20 and sooner["gaveThisYearCount"] >= len(again)
+    assert 0 < len(again) == sooner["gaveThisYearCount"]  # the whole list, not the first 20
     donors = {d["constituent_id"]: d for d in data.donors}
     listed = {r["constituent_id"] for r in sooner["all"]}
     for r in again:

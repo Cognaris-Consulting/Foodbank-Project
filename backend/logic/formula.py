@@ -811,7 +811,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
         "thisWeek": ranked([r for r in rest if r["constituent_id"] in picked]),
         "forDirector": ranked(directors),
         # Donors who have given this year and have had a rest since: still possible donors, on their own list.
-        "gaveThisYear": ranked(gave_this_year[: settings["listSize"]]),
+        "gaveThisYear": ranked(gave_this_year),
         "gaveThisYearCount": len(gave_this_year),
         "all": ranked(scored),
         "leftOut": left_out,
