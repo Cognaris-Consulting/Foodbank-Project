@@ -99,7 +99,12 @@ export interface BoardCard {
   constituentId: string;
   name: string;
   type: ConstituentType;
+  /** Who the donor is assigned to: set in this tool when it was, otherwise the export's value. */
   owner: string | null;
+  /** The export's own value, for when the tool's assignment is taken back. */
+  exportOwner: string | null;
+  /** The assignee was set in this tool and differs from the export: the CRM needs updating. */
+  ownerSetHere: boolean;
   step: string;
   /** Rank on the list in view. null once the donor has left the first column. */
   rank: number | null;
@@ -269,6 +274,8 @@ export interface BoardSource {
   activities: Activity[];
   /** Labels staff put on donors, by donor ID. */
   labels?: Record<string, string[]>;
+  /** Assignments made in this tool, by donor ID (null = nobody). Kept on this laptop only, never in the export files. */
+  assignments?: Record<string, string | null>;
 }
 
 export interface BoardModel {
@@ -481,7 +488,7 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     constituentId: id,
     name: donor.display_name,
     type: donor.constituent_type,
-    owner: donor.assigned_to,
+    ...ownerOf(model, id),
     step: p.step,
     rank: null,
     ranked,
@@ -511,7 +518,7 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
     constituentId: r.constituent_id,
     name: r.display_name,
     type: r.constituent_type,
-    owner: donor?.assigned_to ?? null,
+    ...ownerOf(model, r.constituent_id),
     step,
     rank,
     ranked: r,
@@ -534,6 +541,19 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
 }
 
 export { isDirectors };
+
+/** Who a donor is assigned to: the tool's assignment when there is one, otherwise the export's. Never changes
+ *  who is on the board: the Director's donors are left off by the export's value alone. */
+function ownerOf(model: Pick<BoardModel, "donorById" | "source">, id: string): Pick<BoardCard, "owner" | "exportOwner" | "ownerSetHere"> {
+  const exportOwner = model.donorById.get(id)?.assigned_to || null;
+  const assignments = model.source.assignments ?? {};
+  if (!Object.prototype.hasOwnProperty.call(assignments, id)) return { owner: exportOwner, exportOwner, ownerSetHere: false };
+  const owner = assignments[id] || null;
+  return { owner, exportOwner, ownerSetHere: owner !== exportOwner };
+}
+
+/** The "Assigned to" filter's value for "nobody". */
+export const NOBODY = "unassigned";
 
 /** Phone and email from the donor file (read in the browser) or from the back end's rows, whichever has them. */
 function contactOf(donor: Donor | undefined, ranked: RankedDonor | null) {
@@ -569,9 +589,10 @@ const inProgress = (model: BoardModel, id: string) => {
 };
 
 /** How many are still waiting in the first column, and how many have left it (reached, answered or gave). */
-export function waitingCount(model: BoardModel): { waiting: number; reached: number } {
-  const waiting = callList(model, model.source.lists).filter((r) => !inProgress(model, r.constituent_id)).length;
-  const reached = [...model.progress.keys()].filter((id) => inProgress(model, id) && !directorsById(model, id)).length;
+export function waitingCount(model: BoardModel, owner = "all"): { waiting: number; reached: number } {
+  const mine = (id: string) => owner === "all" || (ownerOf(model, id).owner ?? NOBODY) === owner;
+  const waiting = callList(model, model.source.lists).filter((r) => !inProgress(model, r.constituent_id) && mine(r.constituent_id)).length;
+  const reached = [...model.progress.keys()].filter((id) => inProgress(model, id) && !directorsById(model, id) && mine(id)).length;
   return { waiting, reached };
 }
 
@@ -589,8 +610,8 @@ function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean
     if (filters.reason === "pledge" && !has("will give at year end")) return false;
   }
   if (filters.label !== "all" && !card.labels.includes(filters.label)) return false;
-  if (filters.owner === "unassigned" && card.owner) return false;
-  if (filters.owner !== "all" && filters.owner !== "unassigned" && card.owner !== filters.owner) return false;
+  if (filters.owner === NOBODY && card.owner) return false;
+  if (filters.owner !== "all" && filters.owner !== NOBODY && card.owner !== filters.owner) return false;
   if (filters.lastActivity !== "any") {
     const days = card.lastActivityDate === null ? null : daysBetween(card.lastActivityDate, asOf);
     if (filters.lastActivity === "never") return days === null;
@@ -661,6 +682,20 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
     const cards = (byStep.get(step) ?? []).filter((c) => matches(c, filters, settings.asOf));
     return { step, cards, totals: totalsOf(cards), ...(step === first ? { order } : {}) };
   });
+}
+
+/** The "Assigned to" choices: each assignee of a donor on the board, A to Z, with how many donors they have,
+ *  and how many are assigned to nobody. Counted over the whole board, before any filter. */
+export function assigneesOf(model: BoardModel): { names: { name: string; count: number }[]; nobody: number } {
+  const counts = new Map<string, number>();
+  let nobody = 0;
+  for (const column of buildColumns(model, NO_FILTERS))
+    for (const card of column.cards) {
+      if (card.owner) counts.set(card.owner, (counts.get(card.owner) ?? 0) + 1);
+      else nobody += 1;
+    }
+  const names = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+  return { names, nobody };
 }
 
 /** Owners to offer in the Owner filter, most donors first. */

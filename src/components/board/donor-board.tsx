@@ -2,7 +2,7 @@
 
 // The one screen: a pipeline board. Layout follows the team whiteboard and docs/plan.md.
 //   header      logo, title, how many donors are loaded
-//   toolbar     search, Last contacted
+//   toolbar     search, Last contacted, Assigned to
 //   board       To contact, Contacted, Responded, Donated, Donated and thanked
 //   bottom bar  drop area, Settings, Export
 
@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig } from "motion/react";
-import { ChevronDown, Clock, Download, Info, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Clock, Download, Info, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -24,7 +24,7 @@ import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
 import { DropZone, LoadFilesButton } from "./drop-zone";
 import { ExportMenu, saveThisWeeksList } from "./export-menu";
-import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
+import { NOBODY, NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useBoard } from "./use-board";
@@ -47,8 +47,8 @@ function FilterMenu({
   icon: ComponentType<{ className?: string }>;
   label: string;
   value: string;
-  /** The first option means "no filter". */
-  options: { value: string; label: string }[];
+  /** The first option means "no filter". A count, when given, is shown at the end of the option. */
+  options: { value: string; label: string; count?: number }[];
   onChange: (value: string) => void;
 }) {
   const current = options.find((o) => o.value === value) ?? options[0];
@@ -65,7 +65,8 @@ function FilterMenu({
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
-              {option.label}
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {option.count !== undefined && <span className="text-muted-foreground tabular-nums">{option.count}</span>}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -101,6 +102,14 @@ export function DonorBoard() {
   const today = dayMonth(settings.asOf, settings.asOf);
   const filtered = filtersActive(filters);
   const ready = board.status === "ready";
+  const assigneeOptions = useMemo(
+    () => [
+      { value: "all", label: "Everyone" },
+      ...board.assignees.names.map((a) => ({ value: a.name, label: a.name, count: a.count })),
+      { value: NOBODY, label: "Nobody yet", count: board.assignees.nobody },
+    ],
+    [board.assignees],
+  );
 
   // A small move before a drag starts, so a plain click still opens the card.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -242,6 +251,7 @@ export function DonorBoard() {
             )}
           </div>
           <FilterMenu icon={Clock} label="Last contacted" value={filters.lastActivity} options={LAST_ACTIVITY} onChange={(value) => setFilters({ ...filters, lastActivity: value as LastActivityFilter })} />
+          <FilterMenu icon={UserRound} label="Assigned to" value={filters.owner} options={assigneeOptions} onChange={(value) => setFilters({ ...filters, owner: value })} />
           {filtered && (
             <Button variant="ghost" size="lg" className="h-9" onClick={() => setFilters(NO_FILTERS)}>
               <X />
@@ -308,7 +318,7 @@ export function DonorBoard() {
         </footer>
       </div>
 
-      <CardDialog card={openCard} steps={settings.steps} asOf={settings.asOf} allLabels={board.labels.all} onToggleLabel={board.toggleLabel} onLog={log} onMove={(card, step) => { setOpenKey(null); move(card, step); }} onClose={() => setOpenKey(null)} />
+      <CardDialog card={openCard} steps={settings.steps} asOf={settings.asOf} allLabels={board.labels.all} onToggleLabel={board.toggleLabel} assignees={board.assignees.names.map((a) => a.name)} onAssign={board.assignDonor} onLog={log} onMove={(card, step) => { setOpenKey(null); move(card, step); }} onClose={() => setOpenKey(null)} />
 
       <SettingsSheet
         open={settingsOpen}
