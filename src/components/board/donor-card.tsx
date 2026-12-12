@@ -51,9 +51,8 @@ function Amount({ card }: { card: BoardCard }) {
   }
   if (card.yearlyValue === null) return null;
   return (
-    <span className="shrink-0 text-sm font-semibold tabular-nums" title="Yearly value: the average given per fiscal year in the years they gave">
-      {dollars(card.yearlyValue)}
-      <span className="ml-0.5 text-[11px] font-normal text-muted-foreground">/yr</span>
+    <span className="shrink-0 text-[13px] whitespace-nowrap text-muted-foreground" title="What they give in a usual year: the average per fiscal year in the years they gave">
+      gives about <span className="font-semibold text-foreground tabular-nums">{dollars(card.yearlyValue)}</span> a year
     </span>
   );
 }
@@ -86,14 +85,16 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
             <p className="truncate text-sm leading-5 font-semibold" title={card.name}>
               {card.name}
             </p>
-            <Amount card={card} />
           </div>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="font-mono text-[11px]">{card.constituentId}</span>
             <span aria-hidden>·</span>
             <span className="truncate">{card.type}</span>
+            <span className="ml-auto">
+              <Amount card={card} />
+            </span>
           </p>
-          <p className={cn("mt-1.5 line-clamp-2 text-[13px] leading-[18px]", donated ? "font-medium text-leaf-ink" : "text-foreground/80")}>{card.statusLine}</p>
+          <p className={cn("mt-1.5 line-clamp-3 text-[13.5px] leading-[19px]", donated ? "font-medium text-leaf-ink" : "text-foreground")}>{card.statusLine}</p>
           <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
             {card.touches.map((touch) => (
               <Tag key={touch} tone="done" icon={TOUCH_ICON[touch]}>
@@ -107,18 +108,12 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
             )}
             {card.thank?.thankOnly && <Tag tone="warn">Thank only</Tag>}
             <NextTag action={card.nextAction} />
-            {card.ranked?.likelihood !== undefined && card.ranked.size !== undefined && (
-              <span className="text-xs whitespace-nowrap text-muted-foreground" title={`Likelihood ${card.ranked.likelihood} (will they give?) and Size ${card.ranked.size} (how much?), each out of 100. Priority = Likelihood × Size ÷ 100.`}>
-                L <span className="font-semibold text-foreground tabular-nums">{card.ranked.likelihood}</span> · S <span className="font-semibold text-foreground tabular-nums">{card.ranked.size}</span>
-              </span>
-            )}
             {card.chance && (
               <span
                 className="ml-auto text-xs whitespace-nowrap text-muted-foreground"
                 title={`Chance of giving by June: ${card.chance.percent}% (${card.chance.similarCount} similar donors last year). ${card.chance.basis}`}
               >
-                <span className="font-semibold text-foreground tabular-nums">{card.chance.percent}%</span> chance
-                <span className="tabular-nums"> · {card.chance.similarCount} similar</span>
+                About <span className="font-semibold text-foreground tabular-nums">{Math.round(card.chance.percent / 10)} in 10</span> like this gave by June
               </span>
             )}
           </div>

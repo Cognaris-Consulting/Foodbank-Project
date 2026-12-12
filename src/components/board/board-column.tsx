@@ -15,6 +15,14 @@ import { isDonatedStep, type BoardColumn as Column } from "./pipeline";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
+/** One plain line under each built-in column name, so nobody has to guess what it is for. */
+const STEP_CAPTION: Record<string, string> = {
+  "To contact": "Start here, from the top",
+  Contacted: "You reached out. Waiting to hear back",
+  Responded: "They answered. Follow up",
+  Donated: "Gave after you reached out",
+};
+
 /** A dot that darkens step by step, and turns green at Donated, so progress reads at a glance. */
 function StepDot({ index, donated }: { index: number; donated: boolean }) {
   const shade = ["bg-foreground/20", "bg-foreground/40", "bg-foreground/60", "bg-foreground/80"][Math.min(index, 3)];
@@ -57,7 +65,7 @@ function EmptyColumn({ first, donated, filtered, onClearFilters }: { first: bool
     <div className="m-1 rounded-lg border border-dashed border-foreground/15 px-4 py-8 text-center">
       <p className="text-sm font-medium text-foreground/70">Nothing here yet</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {donated ? "Fills in by itself when a later export shows a gift after a contact." : "Drag a card here, or open one and log what happened."}
+        {donated ? "Fills in by itself when a newer export shows a gift after you reached out." : "Open a donor and say what happened. The card moves here by itself."}
       </p>
     </div>
   );
@@ -98,7 +106,9 @@ export function BoardColumn({
       ref={setNodeRef}
       aria-label={`${column.step}: ${cards.length} ${cards.length === 1 ? "donor" : "donors"}`}
       className={cn(
-        "flex min-h-0 min-w-[284px] flex-1 flex-col rounded-xl bg-muted/70 ring-1 ring-transparent transition-[background-color,box-shadow] duration-150",
+        "flex min-h-0 flex-col rounded-xl bg-muted/70 ring-1 ring-transparent transition-[background-color,box-shadow] duration-150",
+        // The list to work from gets the most room; the others only track progress.
+        first ? "min-w-[400px] flex-[1.7]" : "min-w-[264px] flex-1",
         canDrop && "ring-foreground/10",
         canDrop && isOver && "bg-leaf/[0.07] ring-leaf/50",
       )}
@@ -108,6 +118,7 @@ export function BoardColumn({
         <h2 className="text-xs font-semibold tracking-[0.07em] text-foreground/75 uppercase">{column.step}</h2>
         <AnimatedNumber value={cards.length} className="ml-auto rounded-md bg-card px-1.5 py-0.5 text-xs font-semibold text-foreground/80 tabular-nums ring-1 ring-border" />
       </header>
+      {STEP_CAPTION[column.step] && <p className="-mt-1.5 px-3.5 pb-2 text-xs text-muted-foreground">{STEP_CAPTION[column.step]}</p>}
 
       {/* Switching list swaps the first column in one go; within a list, cards glide to their new place. */}
       <motion.div key={first ? list : "steady"} layoutScroll className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
@@ -133,7 +144,7 @@ export function BoardColumn({
                 return [
                   item,
                   <motion.li key="top-line" layout="position" transition={{ duration: 0.32, ease: EASE }} className="flex items-center gap-2 px-1 py-0.5" aria-label={`The top ${topCount} are above this line`}>
-                    <span className="text-[10.5px] font-semibold tracking-[0.08em] text-brand-ink uppercase">Top {topCount} above</span>
+                    <span className="text-[10.5px] font-semibold tracking-[0.08em] text-brand-ink uppercase">Do these {topCount} first</span>
                     <span className="h-px flex-1 bg-brand" />
                   </motion.li>,
                 ];
@@ -145,13 +156,12 @@ export function BoardColumn({
 
       <footer className="flex flex-col gap-1 border-t border-foreground/[0.07] px-3.5 py-2.5">
         {donated ? (
-          <TotalRow label="Given since contact" value={totals.givenSinceContact} good title="Dollars these donors gave after the first contact" />
+          <TotalRow label="Given after you reached out" value={totals.givenSinceContact} good title="Dollars these donors gave after the first contact" />
         ) : first && list === "thank_first" ? (
           <TotalRow label="Gifts waiting for a thank-you" value={totals.giftsToThank} />
         ) : (
           <>
-            <TotalRow label="Yearly value" value={totals.yearlyValue} title="What the donors in this column give in a usual year" />
-            <TotalRow label="Expected" value={totals.expectedValue} title="Yearly value multiplied by each donor's chance of giving by June" />
+            <TotalRow label="These donors give in a usual year" value={totals.yearlyValue} title="What the donors in this column give in a usual year, added up" />
           </>
         )}
       </footer>

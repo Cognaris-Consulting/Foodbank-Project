@@ -218,7 +218,7 @@ def test_file_for_claude_keeps_ids_and_real_values_but_never_names(data):
     rows = _rows(built)
     assert rows[0] == exports.CLAUDE_COLUMNS
     assert not ({"display_name", "zip", "has_email", "has_phone", "assigned_to"} & set(rows[0]))
-    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"])
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"]) + len(lists["gaveThisYear"])
     first = lists["thisWeek"][0]
     row = next(r for r in rows if r[0] == first["constituent_id"] and r[1] == "This week")
     col = {name: row[i] for i, name in enumerate(rows[0])}
@@ -236,7 +236,8 @@ def test_deidentified_file_for_claude_uses_random_codes_and_bands(data, tmp_path
     from data import claude_codes, exports
 
     lists = build_call_lists(data)
-    ids = [t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]
+    ids = ([t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]
+           + [r["constituent_id"] for r in lists["gaveThisYear"]])
     codes = claude_codes.codes_for(ids, tmp_path / "codes.json")
     assert len(set(codes.values())) == len(set(ids)) and all(re.match(r"^D-[A-Z2-9]{6}$", c) for c in codes.values())
     # The same donor keeps the same code next week; a new donor gets a new one.
@@ -283,7 +284,7 @@ def test_staff_files_as_csv_and_excel(data):
     assert as_csv["hasNames"] and "CONTAINS-NAMES" in as_csv["fileName"]
     rows = list(csv.reader(io.StringIO(as_csv["content"].decode("utf-8"))))
     assert rows[0][-5:] == ["decision", "decided_by", "contacted_on", "outcome", "notes"]
-    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"])
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"]) + len(lists["gaveThisYear"])
     assert any(row[3] == lists["thisWeek"][0]["display_name"] for row in rows)
 
     sheet = load_workbook(io.BytesIO(exports.this_week_file(lists, "xlsx")["content"])).active
@@ -399,3 +400,31 @@ def test_two_requests_at_once_both_answer():
     started = time.perf_counter()
     assert client.get("/sample").status_code == 200  # the same files again: nothing is retrained
     assert time.perf_counter() - started < 3.0
+
+
+def test_donors_who_gave_this_year_are_still_possible_donors(data):
+    """They are off This week, but after a rest they go on their own list for a second gift."""
+    lists = build_call_lists(data)
+    again = lists["gaveThisYear"]
+    assert 0 < len(again) <= 20 and lists["gaveThisYearCount"] >= len(again)
+    donors = {d["constituent_id"]: d for d in data.donors}
+    listed = {r["constituent_id"] for r in lists["all"]}
+    last_gift = {}
+    for g in data.gifts:
+        if g["amount"] > 0 and g["kind"] != "in_kind":
+            last_gift[g["constituent_id"]] = max(last_gift.get(g["constituent_id"], ""), g["gift_date"])
+    for r in again:
+        d = donors[r["constituent_id"]]
+        assert r["situation"] == "gave_this_year" and r["constituent_id"] not in listed
+        assert not d["do_not_solicit"] and d["monthly_status"] != "Active"
+        assert "2026-07-01" <= last_gift[r["constituent_id"]] <= "2026-11-11"  # gave this fiscal year, and at least 30 days ago
+        assert r["reason"].startswith("Gave $") and "second gift" in r["reason"]
+        assert r["chance"] is None or r["chance"]["similarCount"] >= 20
+    assert [r["priority"] for r in again] == sorted((r["priority"] for r in again), reverse=True)
+    # A longer rest period leaves fewer donors eligible.
+    assert build_call_lists(data, {"restDaysAfterGift": 90})["gaveThisYearCount"] < lists["gaveThisYearCount"]
+    # They are in the staff file and the file for Claude, and never by name in the latter.
+    from data import exports
+
+    assert b"Gave this year" in exports.this_week_file(lists)["content"]
+    assert again[0]["display_name"].lower().encode() not in exports.file_for_claude(lists, data.donors)["content"].lower()

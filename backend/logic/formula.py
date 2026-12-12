@@ -28,6 +28,8 @@ DEFAULT_SETTINGS = {
     "organizationSlots": 3,
     "newDonorSlots": 2,
     "steps": ["To contact", "Contacted", "Responded", "Donated"],
+    # "Gave this year" list: leave a donor alone for this many days after a gift before suggesting another ask.
+    "restDaysAfterGift": 30,
     # The two-value formula's category weights. Each is a slider.
     "weights": {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40},
 }
@@ -497,7 +499,14 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
     gave_after = {g["constituent_id"] for g in data.gifts
                   if g["amount"] > 0 and g["kind"] != "in_kind" and then_date < g["gift_date"] <= window_end}
     bands = [[0, 0] for _ in range(10)]
+    # Donors who had already given by this date last year: how many gave again by June 30.
+    again = {True: [0, 0], False: [0, 0]}  # keyed by "more than one gift so far that year"
+    fy_then = fiscal_year_of(then_date)
     for cid, r in score_everyone(then_date).items():
+        if r["stats"]["lastCash"] is not None and position(r["stats"], then_date)["gaveThis"]:
+            several = r["stats"]["countByFy"].get(fy_then, 0) > 1
+            again[several][1] += 1
+            again[several][0] += cid in gave_after
         if r["situation"] is None or r["stats"]["lastCash"] is None:
             continue
         band = min(9, r["likelihood"] // 10)
@@ -515,14 +524,56 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
                         "basis": f"donors with a Likelihood of {lo * 10} to {hi * 10 + 10} on this date last year"}
         return None
 
+    def chance_again(several: bool) -> dict | None:
+        gave, total = again[several]
+        basis = "donors who had already given " + ("more than once" if several else "once") + " by this date last year, and gave again by June"
+        if total < MIN_SIMILAR:
+            gave, total = again[True][0] + again[False][0], again[True][1] + again[False][1]
+            basis = "donors who had already given by this date last year, and gave again by June"
+        return {"percent": js_round(100 * gave / total), "similarCount": total, "basis": basis} if total >= MIN_SIMILAR else None
+
     left_out = {"doNotSolicit": 0, "contactedRecently": 0, "noSituation": 0}
     scored = []
+    gave_this_year = []
+    fy_now = fiscal_year_of(as_of)
+    rest_days = settings.get("restDaysAfterGift", 30)
     for d in data.donors:
         cid = d["constituent_id"]
         r = now[cid]
         s, c, situation = r["stats"], r["contacts"], r["situation"]
         if situation is None:
             left_out["noSituation"] += 1
+            # They have already given this year. They are not on This week, but they are still possible donors:
+            # after a rest period they go on their own list, for a second gift or a monthly gift.
+            p_now = position(s, as_of)
+            recently_contacted = bool(c and c["lastReal"] and c["lastReal"]["date"] >= quiet_from)
+            if (p_now["gaveThis"] and s["lastCash"] is not None and not d["do_not_solicit"] and not recently_contacted
+                    and d["monthly_status"] != "Active" and days_between(s["lastCash"]["date"], as_of) >= rest_days):
+                notes = _capacity_notes(s, capacity.get(cid), d) + _connection_notes(d, s, c, as_of)
+                count_this = s["countByFy"].get(fy_now, 0)
+                reason = (f"Gave {dollars(s['cashByFy'].get(fy_now, 0))} this year"
+                          + (f" in {count_this} gifts, the last" if count_this > 1 else "")
+                          + f" on {short_date(s['lastCash']['date'])}. Could be asked for a second gift or a monthly gift.")
+                best = sorted((n for n in notes if n["group"] == "connection"), key=lambda n: -n["boost"])
+                if best:
+                    reason += f" {best[0]['label']}."
+                chance = chance_again(count_this > 1)
+                likely_gift = _median(s["askGifts"])
+                cats = r["categories"]
+                gave_this_year.append({
+                    "constituent_id": cid, "display_name": d["display_name"], "constituent_type": d["constituent_type"],
+                    "kind": d["kind"], "rank": 0, "priority": r["priority"], "likelihood": r["likelihood"], "size": r["size"],
+                    "categories": cats, "yearlyValue": js_round(r["yearly"]), "sizeAmongSimilar": r["sizePct"],
+                    "situation": "gave_this_year", "riskWeight": (cats["timing"]["score"] or 0) / 100,
+                    "capacityBoost": (cats["capacity"]["score"] or 0) / 100, "connectionBoost": (cats["connection"]["score"] or 0) / 100,
+                    "factors": notes, "chance": chance, "likelyGift": _round_ask(likely_gift) if likely_gift is not None else None,
+                    "expectedValue": js_round(likely_gift * chance["percent"] / 100) if chance and likely_gift is not None else 0,
+                    "reason": reason, "nextStep": next_step_for(d), "checkStatus": False,
+                    "suggestedAsk": suggested_ask(s, "gave_this_year"), "yearsInARow": years_in_a_row(s, as_of),
+                    "lastGiftDate": s["lastCash"]["date"], "lastGiftAmount": s["lastCash"]["amount"],
+                    "lastContactDate": c["last"]["date"] if c and c["last"] else None,
+                    "lastContactType": c["last"]["contact_type"] if c and c["last"] else None, "isNewDonor": False,
+                })
             continue
         if d["do_not_solicit"]:
             left_out["doNotSolicit"] += 1
@@ -560,7 +611,9 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
             "isNewDonor": situation == "first_gift_this_season",
         })
 
-    scored.sort(key=lambda r: (-r["priority"], -r["yearlyValue"], r["constituent_id"]))
+    order = lambda r: (-r["priority"], -r["yearlyValue"], r["constituent_id"])  # noqa: E731
+    scored.sort(key=order)
+    gave_this_year.sort(key=order)
     ranked = lambda items: [{**item, "rank": i + 1} for i, item in enumerate(items)]  # noqa: E731
 
     donors = {d["constituent_id"]: d for d in data.donors}
@@ -589,6 +642,9 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
         "thankFirst": build_thank_first(data, settings),
         "thisWeek": ranked([r for r in rest if r["constituent_id"] in picked]),
         "forDirector": ranked(directors),
+        # Donors who have given this year and have had a rest since: still possible donors, on their own list.
+        "gaveThisYear": ranked(gave_this_year[: settings["listSize"]]),
+        "gaveThisYearCount": len(gave_this_year),
         "all": ranked(scored),
         "leftOut": left_out,
     }

@@ -31,7 +31,7 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
     # Everyone with a reason to contact, with nobody left out for a recent contact. The board uses it to
     # show a card for donors who are sitting in Contacted or Responded.
     everyone = build_call_lists(data, {**merged, "quietDays": -1})["all"]
-    for rows in (lists["thisWeek"], lists["forDirector"], lists["all"], everyone):
+    for rows in (lists["thisWeek"], lists["forDirector"], lists["gaveThisYear"], lists["all"], everyone):
         for row in rows:
             row["model"] = model["byDonor"].get(row["constituent_id"])
     return {

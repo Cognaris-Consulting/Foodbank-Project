@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig, motion } from "motion/react";
-import { ChevronDown, Clock, Info, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { ChevronDown, Clock, Info, ListFilter, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ListName, ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -24,14 +24,24 @@ import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
 import { DropZone } from "./drop-zone";
 import { ExportMenu } from "./export-menu";
-import { NEXT_LABEL, NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
+import { NEXT_LABEL, NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter, type ReasonFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
 import { useBoard } from "./use-board";
 
-const LISTS: { id: ListName; label: string }[] = [
-  { id: "this_week", label: "This week" },
-  { id: "thank_first", label: "Thank first" },
-  { id: "for_director", label: "For the Director" },
+const LISTS: { id: ListName; label: string; caption: string }[] = [
+  { id: "this_week", label: "This week's list", caption: "The donors most worth a call, email or card this week, best first, each with the reason." },
+  { id: "thank_first", label: "Thank-yous due", caption: "Gifts of $100 or more, and food drives, with no thank-you recorded after 5 days. Do these before asking anyone for anything." },
+  { id: "for_director", label: "For the Director", caption: "Donors assigned to the Director of Development, and all foundations. Pass these on." },
+  { id: "gave_this_year", label: "Gave this year", caption: "Donors who have already given this year and have had a month's rest. Still possible donors: a second gift, or a monthly gift." },
+];
+
+const REASONS: { value: ReasonFilter; label: string }[] = [
+  { value: "all", label: "Any reason" },
+  { value: "lapsed", label: "Gave last year, not yet this year" },
+  { value: "card_failed", label: "Monthly card failed" },
+  { value: "new", label: "First gift this season" },
+  { value: "volunteer", label: "Volunteers and gives" },
+  { value: "pledge", label: "Said they would give at year end" },
 ];
 
 const LAST_ACTIVITY: { value: LastActivityFilter; label: string }[] = [
@@ -112,11 +122,12 @@ function FilterMenu({
 /** The model's back-test in one sentence, for the chip's tooltip. Always says how it did, good or bad. */
 function modelNote(report: ModelReport | null): string {
   const test = report?.backTest;
-  if (!report?.available || !test) return "Ranked by the two-value formula: Likelihood × Size ÷ 100. The prediction model needs about two years of gift history.";
+  if (!report?.available || !test) return "The list is ranked by how likely each donor is to give and how much. The extra prediction needs about two years of gift history.";
   const others = test.withoutMonthlyDonors;
+  const noBetter = others !== undefined && others.top20WhoGave * 5 <= others.shareWhoGavePct;
   return (
-    `Ranked by Likelihood × Size ÷ 100. The model was tested on ${shortDate(test.asOf)}: ${test.top20WhoGave} of its top 20 gave within 60 days (${test.shareWhoGavePct}% of all donors did).` +
-    (others ? ` With monthly donors left out: ${others.top20WhoGave} of 20 (${others.shareWhoGavePct}% did).` : "")
+    `The list is ranked by how likely each donor is to give and how much. A separate prediction was tested against ${shortDate(test.asOf)}: ${test.top20WhoGave} of its top 20 gave within 60 days, when ${test.shareWhoGavePct}% of all donors did.` +
+    (others ? ` Leaving out monthly donors, ${others.top20WhoGave} of its top 20 gave, when ${others.shareWhoGavePct}% did${noBetter ? ": no better than chance, so it is not used for the ranking" : ""}.` : "")
   );
 }
 
@@ -200,7 +211,20 @@ export function DonorBoard() {
         <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border bg-card px-6">
           <Image src="/mcfb-logo.png" alt="Montgomery County Food Bank" width={582} height={202} priority unoptimized className="h-10 w-auto" />
           <span aria-hidden className="h-6 w-px bg-border" />
-          <h1 className="text-[17px] font-semibold tracking-[-0.01em]">Donors to call</h1>
+          <div className="min-w-0">
+            <h1 className="text-[17px] leading-5 font-semibold tracking-[-0.01em]">Donors to call</h1>
+            {ready && (
+              <p className="truncate text-[13px] leading-5 text-muted-foreground">
+                {board.list === "this_week" ? (
+                  <>
+                    This week: <span className="font-semibold text-foreground tabular-nums">{board.counts.this_week}</span> still to contact, <span className="font-semibold text-foreground tabular-nums">{board.reached}</span> reached so far. Start at the top, open a donor, and say what happened.
+                  </>
+                ) : (
+                  "Open a donor to see why they are here and to say what happened."
+                )}
+              </p>
+            )}
+          </div>
           <div className="ml-auto flex items-center gap-2.5 text-[13px] text-muted-foreground">
             {board.status === "loading" && <span>Reading the donor files…</span>}
             {board.data && board.status !== "loading" && (
@@ -210,18 +234,18 @@ export function DonorBoard() {
                 </span>
                 <span aria-hidden>·</span>
                 <span>As of {shortDate(settings.asOf)}</span>
-                {board.source === "sample" && <span className="rounded-md border border-dashed border-foreground/30 px-1.5 py-0.5 text-[11px] font-medium text-foreground/70">Sample data</span>}
+                {board.source === "sample" && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" title="Every donor, gift and contact on screen is invented. Load your own export with the box at the bottom.">Invented sample data</span>}
                 <span
                   className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", board.engineState === "on" ? "bg-leaf/10 text-leaf-ink" : "bg-muted text-foreground/70")}
                   title={
                     board.engineState === "on"
                       ? modelNote(board.modelReport)
                       : board.engineState === "off"
-                        ? "The Python back end is not running on this laptop, so the browser's own formula is ranking the list. Start it with backend/start-backend.bat."
-                        : "Asking the Python back end on this laptop to score the list. It learns from the gift history, which takes about ten seconds."
+                        ? "The helper program on this laptop is not running, so a simpler ranking is in use. Everything still works. To get the full ranking, ask whoever set this up to start it (backend/start-backend.bat)."
+                        : "Working out the full ranking from the gift history. This takes about ten seconds."
                   }
                 >
-                  {board.engineState === "on" ? "Python back end: on" : board.engineState === "off" ? "Browser formula" : "Scoring…"}
+                  {board.engineState === "on" ? "Full ranking" : board.engineState === "off" ? "Simple ranking" : "Ranking…"}
                 </span>
               </>
             )}
@@ -251,8 +275,9 @@ export function DonorBoard() {
             )}
           </div>
           <ListSwitch value={board.list} counts={board.counts} onChange={board.setList} />
-          <FilterMenu icon={UserRound} label="Owner" value={filters.owner} options={ownerOptions} onChange={(owner) => setFilters({ ...filters, owner })} />
-          <FilterMenu icon={Clock} label="Last activity" value={filters.lastActivity} options={LAST_ACTIVITY} onChange={(value) => setFilters({ ...filters, lastActivity: value as LastActivityFilter })} />
+          <FilterMenu icon={ListFilter} label="Show" value={filters.reason} options={REASONS} onChange={(reason) => setFilters({ ...filters, reason: reason as ReasonFilter })} />
+          <FilterMenu icon={UserRound} label="Assigned to" value={filters.owner} options={ownerOptions} onChange={(owner) => setFilters({ ...filters, owner })} />
+          <FilterMenu icon={Clock} label="Last contacted" value={filters.lastActivity} options={LAST_ACTIVITY} onChange={(value) => setFilters({ ...filters, lastActivity: value as LastActivityFilter })} />
           {filtered && (
             <Button variant="ghost" size="lg" className="h-9" onClick={() => setFilters(NO_FILTERS)}>
               <X />
@@ -260,6 +285,8 @@ export function DonorBoard() {
             </Button>
           )}
         </div>
+
+        {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">{LISTS.find((l) => l.id === board.list)?.caption}{board.list === "gave_this_year" && board.engineState !== "on" ? " This list needs the full ranking, which is not running right now." : ""}</p>}
 
         {showWarnings && (
           <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 px-3 py-2 text-[13px] leading-5 text-amber-900">

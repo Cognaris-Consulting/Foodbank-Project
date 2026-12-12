@@ -162,6 +162,9 @@ The food bank wants more than a rank: they want the chance a donor will give. Th
 | Thank first | A gift of $100 or more, or any food drive gift, not thanked after 5 days. Not scored; shown first |
 | This week | People, plus a few slots for businesses and faith groups, and 2 reserved slots for new donors |
 | For the Director | Donors assigned to the Director of Development, and all foundations |
+| Gave this year (added by Talal, 12:50) | Donors who have already given this fiscal year and have had 30 days' rest. Still possible donors: a second gift, or a monthly gift. Not mixed into This week |
+
+A card in Donated leaves that column by itself 60 days after the gift, and staff can put it back sooner with one button. From then on the donor is ranked like anyone else, and earlier contacts and gifts no longer pull the card back to Donated.
 
 ### Rules the formula follows
 
