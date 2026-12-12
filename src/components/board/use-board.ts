@@ -431,6 +431,8 @@ export function useBoard() {
     reached: counts.reached,
     /** "on" when the Python back end is scoring the lists; "off" when the browser formula is. */
     engineState,
+    /** true while the back end's lists are in use, including while it re-ranks after a settings change. */
+    engineReady: engine !== null,
     modelReport: engine?.modelReport ?? null,
     tracking: engine?.tracking ?? null,
     lists: model?.source.lists ?? null,

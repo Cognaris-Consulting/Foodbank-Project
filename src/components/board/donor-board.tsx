@@ -309,7 +309,7 @@ export function DonorBoard() {
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         settings={settings}
-        engineOn={board.engineState === "on"}
+        engineOn={board.engineReady}
         leftOut={leftOut}
         activityCount={board.activities.length}
         onChange={board.updateSettings}
