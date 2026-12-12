@@ -21,7 +21,7 @@ from datetime import date
 
 import numpy as np
 
-from .io import DonorData
+from data.files import DonorData
 
 HORIZON_DAYS = 60
 SNAPSHOT_STEP_DAYS = 30

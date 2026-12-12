@@ -1,10 +1,10 @@
-"""The engine as a local web service, for the screen to call.
+"""The back end as a local web service, for the screen to call.
 
 It listens on this computer only (127.0.0.1). Nothing is stored: files are read in memory,
 the answer is returned, and that is all. The same app can later be put on a real server
 behind a login without changing the code: run it with a different host.
 
-Start it from the engine folder:   .venv/Scripts/python -m mcfb_engine serve
+Start it from the backend folder:   .venv/Scripts/python run.py serve
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from .engine import ENGINE_VERSION, analyze
-from .io import read_files, read_folder
+from data.files import read_files, read_folder
+from logic.engine import ENGINE_VERSION, analyze
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_FILES = 12
@@ -46,7 +46,7 @@ def _settings(text: str | None) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "engine": "mcfb-engine (Python)", "version": ENGINE_VERSION}
+    return {"ok": True, "engine": "Python back end", "version": ENGINE_VERSION}
 
 
 @app.post("/analyze")

@@ -56,9 +56,10 @@ Four areas, scored 1 to 5, equal weight. Ties go to the higher Impact score.
 **Shape.** One direction of flow, matching our folders:
 
 1. `src/types/`: one type per CSV, fields named as the columns are. Land these first.
-2. `src/lib/data/`: load and parse the CSVs. No rules here.
-3. `src/lib/logic/`: pure functions that rank, match and flag. Each one tested with Vitest.
-4. `src/app/`: one screen, the pipeline board, ending in a download. It runs in the browser and calls the data and logic functions directly. No API routes.
+2. `backend/data/` (Python): load and parse the files. No rules here.
+3. `backend/logic/` (Python): pure functions that score, rank and flag. Each one tested with pytest.
+4. `backend/api/` (Python): the calls the screen makes, on `127.0.0.1` only.
+5. `src/app/`: one screen, the pipeline board, ending in a download.
 
 **Rules before AI.** Ranking, matching and arithmetic checks are plain code: fast, testable and explainable. Use Claude only where language is the job, such as turning a comment box into order lines or drafting a message. Our team rule still applies: the app doesn't call the Claude API unless Tyler says so.
 
@@ -85,7 +86,7 @@ Four areas, scored 1 to 5, equal weight. Ties go to the higher Impact score.
 - **Get it ugly and working, then improve it.**
 - **Ask the food bank early.** Find the two Claude Corps fellows, Jacob and Francisco, first; they bring in staff when needed. Each brief has a "Not known yet" list of good questions.
 - **Show staff the build while there's time to change it.**
-- **Keep `main` running.** Small PRs; `npm run build` and `npm test` pass before each.
+- **Keep `main` running.** Small PRs; `npm run build`, `npm test` and `pytest` pass before each.
 
 ## Submission checklist
 

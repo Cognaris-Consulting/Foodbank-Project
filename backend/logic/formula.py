@@ -2,8 +2,8 @@
 
     Priority = size among similar donors x risk x (1 + capacity boost + connection boost)
 
-This is the same logic as src/lib/logic (TypeScript), which the browser uses when this
-engine is not running. tests/test_parity.py checks the two give the same lists.
+This is a port of src/lib/logic (the TypeScript reference). test_backend.py checks that the
+two give the same lists on the sample files.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import math
 from collections import defaultdict
 from datetime import date, timedelta
 
-from .io import DonorData
+from data.files import DonorData
 
 DEFAULT_SETTINGS = {
     "asOf": "2026-12-11",

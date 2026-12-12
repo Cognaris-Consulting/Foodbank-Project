@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob:",
           "font-src 'self' data:",
-          "connect-src 'self' http://127.0.0.1:8765",
+          "connect-src 'self' http://127.0.0.1:8000",
           "object-src 'none'",
           "base-uri 'self'",
           "form-action 'self'",

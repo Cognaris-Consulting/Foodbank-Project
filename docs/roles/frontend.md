@@ -12,5 +12,5 @@ This person builds every screen the judges see. They have no coding experience, 
 - **Build with** shadcn/ui components and Tailwind classes. Add components with `npx shadcn@latest add <name>`. No custom CSS files, no other UI libraries.
 - Anything with state, effects or click handlers is a client component: put `'use client'` at the top.
 - **What to build:** the one-screen pipeline board in `docs/plan.md`.
-- **Data:** call Back end 1's and Back end 2's functions directly; there are no endpoints. If one isn't ready, use a small fake-data file in `src/components/` shaped like `src/types/`, and swap it out when the function lands.
+- **Data:** the screen asks the Python back end at `http://127.0.0.1:8000`; the calls are listed in `backend/README.md`. Until they land, use a small fake-data file in `src/components/` shaped like `src/types/`, and swap it out after.
 - Use the sample files for what is on screen; never invent donor names or details. Make sure every screen has a loading state and an empty state.

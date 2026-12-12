@@ -1,4 +1,4 @@
-"""Reads export files (CSV or Excel) into plain rows. Only allow-listed columns are kept.
+"""backend/data/files.py: reads export files (CSV or Excel) into plain rows. Only allow-listed columns are kept.
 
 Files are recognised by their columns, not their names. ZIP codes and the export's
 summary columns are dropped on read. Macros in an .xlsm workbook are never loaded or run.

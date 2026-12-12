@@ -1,12 +1,12 @@
 # Foodbank Project
 
-Team build for the Montgomery County Food Bank (Houston Claude Code Impact Lab, Dec 12). Next.js + TypeScript + Tailwind + shadcn/ui. Sample data only.
+Team build for the Montgomery County Food Bank (Houston Claude Code Impact Lab, Dec 12). The screen is Next.js + TypeScript + Tailwind + shadcn/ui; the back end is Python. Both run on one laptop. Sample data only.
 
 ## Before you start (each teammate, once, ideally the night before)
 
 Install these four things. All are free.
 
-1. **Node.js 20 or newer:** https://nodejs.org
+1. **Node.js 20 or newer:** https://nodejs.org, and **Python 3.11 or newer:** https://www.python.org (back end roles)
 2. **Git:** https://git-scm.com (on Windows this is "Git for Windows"; Claude Code needs it)
 3. **GitHub CLI:** https://cli.github.com, then run `gh auth login` and sign in with the GitHub account that was invited to this repo. Accept the invite first, from the email or at https://github.com/Cognaris-Consulting.
 4. **Claude Code:**

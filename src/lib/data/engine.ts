@@ -1,4 +1,4 @@
-// The bridge to the Python engine, which runs on this same computer (engine/README.md).
+// The bridge to the Python engine, which runs on this same computer (backend/README.md).
 // The engine adds prediction models on top of the lists. If it is not running, these
 // return null and the screen uses the browser's own logic (src/lib/logic) instead,
 // so the tool always works.
@@ -9,7 +9,7 @@
 import type { EngineResult, Settings } from "@/types";
 
 /** This computer only. Never a remote address: files with names in them are sent here. */
-export const ENGINE_URL = "http://127.0.0.1:8765";
+export const ENGINE_URL = "http://127.0.0.1:8000";
 
 async function call(path: string, init?: RequestInit, timeoutMs = 60_000): Promise<EngineResult | null> {
   const controller = new AbortController();

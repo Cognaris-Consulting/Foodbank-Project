@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .formula import DEFAULT_SETTINGS, build_call_lists, tracking_counts
-from .io import DonorData
+from data.files import DonorData
 from .models import build_model
 
 ENGINE_VERSION = "1.0"
@@ -18,7 +18,7 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
         for row in lists[key]:
             row["model"] = model["byDonor"].get(row["constituent_id"])
     return {
-        "engine": {"name": "mcfb-engine (Python)", "version": ENGINE_VERSION},
+        "engine": {"name": "Python back end", "version": ENGINE_VERSION},
         "lists": lists,
         "tracking": tracking_counts(data, merged["asOf"]),
         "modelReport": model["report"],

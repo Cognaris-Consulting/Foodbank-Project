@@ -47,9 +47,10 @@ CLAUDE.local.md
 .claude/settings.local.json
 .claude/inbox-state.json
 
-# Python engine
-engine/.venv/
-engine/out/
+# python
+.venv/
+backend/out/
+backend/activity-log.json
 __pycache__/
 *.pyc
 .pytest_cache/

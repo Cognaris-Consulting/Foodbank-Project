@@ -1,4 +1,4 @@
-"""Tests for the Python engine, run on the invented sample files."""
+"""Tests for the Python back end, run on the invented sample files."""
 
 import json
 from pathlib import Path
@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from mcfb_engine.api import app
-from mcfb_engine.engine import analyze
-from mcfb_engine.formula import build_call_lists, tracking_counts
-from mcfb_engine.io import read_files, read_folder
+from api.app import app
+from data.files import read_files, read_folder
+from logic.engine import analyze
+from logic.formula import build_call_lists, tracking_counts
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "public" / "sample"
 
 
@@ -35,7 +35,7 @@ def test_reads_the_sample(data):
 
 def test_same_lists_as_the_browser_logic(data):
     """The Python formula and the TypeScript formula must agree on every scored donor."""
-    expected = json.loads((ROOT / "engine" / "tests" / "fixtures" / "lists_from_typescript.json").read_text(encoding="utf-8"))
+    expected = json.loads((ROOT / "backend" / "logic" / "lists_from_typescript.json").read_text(encoding="utf-8"))
     lists = build_call_lists(data)
     assert lists["asOf"] == expected["asOf"]
     assert lists["leftOut"] == expected["leftOut"]

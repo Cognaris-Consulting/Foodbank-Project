@@ -38,7 +38,7 @@ test("the staff list ends with blank columns for the person's decision", () => {
 });
 
 // The browser's logic and the Python engine must give the same lists. This file is what the
-// Python tests compare against (engine/tests/test_parity.py). If the logic changes on purpose,
+// Python tests compare against (backend/test_backend.py). If the logic changes on purpose,
 // refresh it with:  UPDATE_PARITY=1 npm test   and run the Python tests.
 test("the lists match the file the Python engine is checked against", () => {
   const pick = (r: (typeof lists.all)[number]) => ({
@@ -56,7 +56,7 @@ test("the lists match the file the Python engine is checked against", () => {
     forDirector: lists.forDirector.map((r) => r.constituent_id),
     all: lists.all.map(pick),
   };
-  const path = "engine/tests/fixtures/lists_from_typescript.json";
+  const path = "backend/logic/lists_from_typescript.json";
   const text = JSON.stringify(snapshot, null, 1) + "\n";
   if (process.env.UPDATE_PARITY === "1" || !existsSync(path)) writeFileSync(path, text);
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(snapshot);

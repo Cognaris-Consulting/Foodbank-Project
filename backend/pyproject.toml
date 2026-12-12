@@ -1,7 +1,7 @@
 [project]
-name = "mcfb-engine"
+name = "donor-tool-backend"
 version = "1.0.0"
-description = "Donor ranking and prediction engine for the Montgomery County Food Bank tool. Runs on the staff laptop."
+description = "Back end: reads exports, ranks donors, runs the prediction models, for the Montgomery County Food Bank tool. Runs on the staff laptop."
 requires-python = ">=3.12"
 dependencies = [
   "numpy>=2",
@@ -18,7 +18,8 @@ dependencies = [
 dev = ["pytest>=8", "httpx>=0.27"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["."]
+pythonpath = ["."]
 
 [tool.setuptools]
-packages = ["mcfb_engine"]
+packages = ["data", "logic", "api"]

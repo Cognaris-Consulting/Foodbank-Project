@@ -1,0 +1,91 @@
+# The back end (Python)
+
+Runs on the staff laptop and listens on `127.0.0.1` only, so no other machine can reach it.
+Nothing is uploaded anywhere. The screen (Next.js) calls it at `http://127.0.0.1:8000`.
+
+## Run it
+
+Two commands, in two terminals, from the repo root:
+
+    backend\start-backend.bat        (Mac or Linux: sh backend/start-backend.sh)
+    npm run dev
+
+The first run of the back end sets up its own Python environment (Python 3.12 or newer, and an
+internet connection once). It then prints `Donor tool back end: http://127.0.0.1:8000`.
+
+To run it once on a folder of exports with no screen:  `.venv/Scripts/python run.py run ../public/sample out`
+
+## The calls the screen can make
+
+All answers are JSON. Field names are the ones in `src/types/index.ts`.
+
+| Call | Send | Get back |
+|---|---|---|
+| `GET /health` | nothing | `{ ok: true, engine, version }`. Use it to check the back end is running. |
+| `GET /sample` | optional `?model=false` to skip the models | `EngineResult` for the invented sample files |
+| `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
+
+`EngineResult` (see `src/types/index.ts`):
+
+- `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor in the last three is a `RankedDonor`, with `model` added (see below).
+- `tracking`: `TrackingCount[]`, for example "5 of 23 meetings were followed by a gift within 60 days".
+- `modelReport`: how the prediction models did when tested against the same date last year. Show it on screen.
+- `files`, `warnings`, `latestGiftDate`: what was read, and plain sentences to show if something was wrong with a file.
+
+Errors come back as `{ "detail": "plain sentence" }` with status 400, 413 or 500. File contents are never echoed.
+
+From the screen, use the helpers already in `src/lib/data/engine.ts`: `engineIsRunning()`, `engineSample()`,
+`engineAnalyze(files, settings)`. Each returns `null` if the back end is not running.
+
+**Not built yet in Python** (the TypeScript in `src/lib/data` still does these in the browser):
+the three export files, and the activity log.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `data/files.py` | Reads CSV and Excel. Files are recognised by their columns. Only allow-listed columns are kept; ZIP codes are dropped. Macros are never run. Files named `ANSWER_KEY` are never opened. |
+| `logic/formula.py` | The lists, reasons, chance of giving by June, suggested ask, tracking counts. **Today this is a port of the earlier formula (size x risk x boosts)** and matches the TypeScript reference donor for donor. The two-value formula in `docs/plan.md` (Likelihood and Size) is the next piece of work. |
+| `logic/models.py` | The prediction models (below). |
+| `logic/engine.py` | One function, `analyze`, that does all of it. |
+| `api/app.py` | The three calls above. |
+| `run.py` | `serve`, or `run <folder>`. |
+
+## What Python adds: prediction models
+
+1. **Chance of a gift in the next 60 days**, per donor: gradient boosting, calibrated so "30%" means about 30 in 100.
+2. **A likely gift range** for those 60 days (low, likely, high): quantile regression.
+3. **"Still active"**: the chance a donor has not stopped giving for good, from a donor-lifetime model (BG/NBD).
+4. **A back-test, every time.** The model is trained only on what was known before the same date last year, then checked against what donors actually did.
+
+The model is **learned from whatever export is loaded**, on the laptop, in about ten seconds. Nothing
+trained on the invented sample ships with the tool. It never uses names, ZIP codes, age, income, or
+anything about a person other than their giving.
+
+### How well it works, honestly (invented sample, tested on December 11, 2025)
+
+| Check | Result |
+|---|---|
+| Of the model's top 20, how many gave within 60 days | 19 (25% of all donors gave) |
+| The same for a simple rule, "most recent donors first" | 4 |
+| How often the actual gift fell inside the predicted range | 58% (the range is built to catch about half) |
+| **With monthly donors left out:** of the model's top 20, how many gave | **3 (20% of those donors gave)** |
+
+Read the last row carefully. The model is very good at knowing monthly donors will give next month, which
+staff already know. For one-off donors on this sample it is **no better than chance**. So the formula's
+ranking stays the main list and the model is an extra view, labelled as a model. The sample is invented;
+real history may hold more signal, and the back-test will say so each time it runs.
+
+## Putting it on a server later
+
+`api/app.py` is a standard FastAPI app, so nothing in the code assumes a laptop. Before hosting it:
+**add a login** (today the only protection is that it listens on `127.0.0.1`, and the answers contain
+donor names), serve it over HTTPS, and change `allow_origins` in `api/app.py` to the screen's real address.
+
+## Tests
+
+    .venv/Scripts/python -m pip install pytest httpx
+    .venv/Scripts/python -m pytest -q
+
+Ten tests on the sample files: reading, the match with the TypeScript reference for every scored donor,
+do-not-solicit, the models' sanity and repeatability, Excel, the answer keys, and the service's limits.

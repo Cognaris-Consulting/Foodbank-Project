@@ -1,7 +1,7 @@
 """Command line.
 
-  python -m mcfb_engine serve                 start the local service on http://127.0.0.1:8765
-  python -m mcfb_engine run <folder> [out]    read the exports in a folder, write the results as JSON
+  python run.py serve                 start the back end on http://127.0.0.1:8000
+  python run.py run <folder> [out]    read the exports in a folder, write the results as JSON
 """
 
 from __future__ import annotations
@@ -16,13 +16,13 @@ def main(argv: list[str]) -> int:
         import uvicorn
 
         host = "127.0.0.1"  # this computer only
-        port = int(argv[1]) if len(argv) > 1 else 8765
-        print(f"MCFB donor engine: http://{host}:{port}  (this computer only; press Ctrl+C to stop)")
-        uvicorn.run("mcfb_engine.api:app", host=host, port=port, log_level="warning", access_log=False)
+        port = int(argv[1]) if len(argv) > 1 else 8000
+        print(f"Donor tool back end: http://{host}:{port}  (this computer only; press Ctrl+C to stop)")
+        uvicorn.run("api.app:app", host=host, port=port, log_level="warning", access_log=False)
         return 0
     if len(argv) >= 2 and argv[0] == "run":
-        from .engine import analyze
-        from .io import read_folder
+        from data.files import read_folder
+        from logic.engine import analyze
 
         result = analyze(read_folder(argv[1]))
         out = Path(argv[2] if len(argv) > 2 else "out")
