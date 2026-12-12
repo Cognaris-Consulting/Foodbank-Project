@@ -21,8 +21,8 @@ The pipeline is the whole tool. One page, laid out like a sales pipeline board.
 
 - **Columns, left to right:** To call, Called, Responded, Donated, and "+ Add step" so staff can add their own steps.
 - **Each column header:** the step name and a count.
-- **Each card:** donor name and ID, yearly value, a status line ("Called 2 days ago, no answer"), and a next-step tag ("Next: call").
-- **Foot of each column:** a total. Yearly value at stake; under Donated, the amount given since contact.
+- **Each card:** donor name and ID, yearly value, chance of giving, a status line ("Called 2 days ago, no answer"), and a next-step tag ("Next: call").
+- **Foot of each column:** two totals, yearly value and expected value (yearly value × chance of giving); under Donated, the amount given since contact.
 - **To call is ranked** by the formula below. A line marks the top 10.
 - **Moving a card:** drag it to the next column, or use a button. Every move is logged as an activity with the date.
 - **Donated** fills in by itself when the next export shows a gift after the contact.
@@ -70,13 +70,62 @@ Rules for builders:
 | Gave last fiscal year only, not yet this year | 0.5 |
 | First gift this season (since October 1) | 0.4 |
 
-- **Capacity boost, people:** home value band, executive yes or no.
-- **Capacity boost, organizations:** foundation assets, employee band, matching-gift program, two or more past sponsorships.
-- **Connection boost:** volunteer hours, events attended, active monthly donor, years giving.
 - **Every weight is a slider.** Boosts are capped. Missing information means unknown and adds nothing; it never counts against a donor.
 - **Default numbers are placeholders** until the food bank says which signals they trust.
 
-Capacity values come from an optional "capacity file" keyed by donor ID. For today they are invented. More factors are being researched; this section will be updated.
+### The factors
+
+Seven factors feed the boosts. Four need nothing but the export, so they are real in today's demo.
+
+| # | Factor | Boost | Where it comes from | Today |
+|---|---|---|---|---|
+| 1 | Gifts made from stock, a donor-advised fund (DAF) or workplace giving | Capacity | Gift ledger, `payment_method` | Real |
+| 2 | Momentum: years given in a row, giving up or down on the two years before, usual giving month | Risk and timing | Gift ledger | Real |
+| 3 | Engagement: warehouse tour, volunteer hours, events, a good contact in the last 12 months | Connection | Export and contact log | Real |
+| 4 | Home value | Capacity | County appraisal file, matched to the donor's address on the laptop | Invented |
+| 5 | Years in the home | Capacity | Same file (deed date) | Invented |
+| 6 | Other properties and large land | Capacity | Same file | Invented |
+| 7 | Foundation assets and grants paid (foundations only) | Capacity | Public tax filings (Form 990-PF) | Invented |
+
+Count years in a row from the gift ledger, not from the three `gave_fy` columns.
+
+A staff rating is **not** a factor: staff would have to remember to fill it in. If a real export already carries a rating column, the tool may read it; it never asks for one.
+
+### The capacity file (optional)
+
+Factors 4 to 7 arrive in a separate CSV, one row per donor, keyed by `constituent_id`. Back end 1 ships an invented one for the demo. A blank cell means unknown and adds nothing.
+
+| Column | Allowed values |
+|---|---|
+| `constituent_id` | The donor ID |
+| `home_value_band` | `under_200k`, `200k_400k`, `400k_700k`, `700k_1m`, `1m_2m`, `2m_plus`, blank |
+| `years_in_home_band` | `under_3`, `3_9`, `10_19`, `20_plus`, blank |
+| `property_count` | Whole number, 1 or more (includes the home), blank |
+| `large_land` | `yes`, `no`, blank (10 acres or more) |
+| `match_confidence` | `high`, `medium`, `low`, blank. Ignore the four columns above unless `high` or `medium` |
+| `foundation_assets_band` | `under_1m`, `1m_10m`, `10m_100m`, `100m_plus`, blank |
+| `foundation_grants_band` | `under_50k`, `50k_250k`, `250k_1m`, `1m_plus`, blank |
+| `capacity_file_date` | `YYYY-MM-DD`, the date the file was built |
+
+### Never used in the score
+
+- Income or job status. No lawful public source exists for one person's income or employment.
+- Political donation records and the voter file. The law limits using them to ask for money.
+- Age, disability, race, ethnicity or religion, or anything that stands in for them (including the over-65 and disability flags in the appraisal file).
+- Neighbourhood or ZIP income. The files in `docs/county-data/` are background for the video only; the app does not read them.
+- LinkedIn, people-search sites, or any online lookup that sends a donor's name or address off the laptop.
+
+### Chance of giving
+
+The food bank wants more than a rank: they want the chance a donor will give. The tool works it out from the food bank's own history, with no model and no outside data.
+
+- **How:** look one year back. Find donors who were in the same position on the same date last year, and count how many went on to give by the end of the fiscal year (June 30). That share is the chance.
+- **Position means:** gave last fiscal year, nothing yet this year, split by (a) whether their usual giving month is still ahead, (b) one gift or several last year, (c) whether they also gave the year before.
+- **On the card:** "Chance of giving by June: 69% (45 similar donors last year)". Always show the count. If fewer than 20 similar donors, widen the group; never show a percentage from a handful.
+- **It works on the sample:** a year ago, donors who also gave the year before went on to give 69% of the time; first-year donors 36%. In the three weeks after December 11, donors who gave in late December the year before gave 55% of the time; the rest 27%.
+- **Column foot:** show two totals, like a sales pipeline: yearly value, and expected value (yearly value × chance).
+- **It is not the same as priority.** A donor certain to give anyway does not need the call most. Show the chance beside the rank; do not replace the rank with it.
+- **Say it plainly in the README:** it is what similar donors did last year, not a prediction about one person.
 
 ### Three lists
 
@@ -109,10 +158,10 @@ No API routes. Everything runs in the browser.
 | Orchestrator | This plan, merging, questions to the food bank |
 | Front end | The one-screen pipeline board, card pop-up, Settings, Export menu, drop area |
 | Back end 1 (data) | Reading the files, the column allow-list, shared types in `src/types/`, sample loader, the invented capacity file, the three export files |
-| Back end 2 (logic) | The formula, flags, reasons, next step, the three lists, tracking counts, with tests |
+| Back end 2 (logic) | The formula, chance of giving, flags, reasons, next step, the three lists, tracking counts, with tests |
 | Flex + video | Testing on the sample files, the README from the event's template, the 90-second demo video |
 
-Sample data is in `data/` (the four `p2_` files). Leave the `ANSWER_KEY` files alone.
+Sample data is in `data/` (the four `p2_` files). The browser cannot read that folder directly, so Back end 1 copies those four files to `public/sample/` for the "load sample" button. Leave the `ANSWER_KEY` files alone.
 
 ## Today
 
@@ -135,6 +184,7 @@ If we fall behind, cut in this order:
 5. Capacity file upload (keep the built-in invented one)
 6. Tracking counts
 7. Separate organization factors
+8. Chance of giving (keep the rank)
 
 ## Open questions for the food bank
 

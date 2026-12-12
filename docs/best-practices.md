@@ -1,6 +1,8 @@
 # Best practices for the food bank build
 
-Drawn from the event repo (`Houston-Claude-Community/impact-labs-december-2026`) and the MCFB builder pack. Read this before picking what to build, and again before opening a PR.
+Drawn from the event repo (`Houston-Claude-Community/impact-labs-december-2026`) and the MCFB builder pack. Read this again before opening a PR.
+
+**We picked problem 2, "Donors to call". The plan is `docs/plan.md`. Where this page and the plan disagree, the plan wins.**
 
 ## The one idea
 
@@ -33,10 +35,10 @@ Four areas, scored 1 to 5, equal weight. Ties go to the higher Impact score.
 |---|---|
 | Start from an export that exists | Input is the CSV files in `data/`, loaded as files. No live connections, no invented feeds. Keep the column names exactly as exported so a real export drops in. |
 | Hand back something usable on Monday | Every screen ends in a download (CSV or spreadsheet), a copyable email or text draft, or a page that prints cleanly on one sheet. |
-| Acknowledge the constraints | Read "What you can't change" in the brief first. Nothing writes into Primarius, Raiser's Edge, Airtable or Link2Feed. |
+| Acknowledge the constraints | Read "What you can't change" in the brief first. The tool never writes into Raiser's Edge. It makes an Excel sheet that staff may upload themselves. |
 | A person checks before anything goes out | The app produces lists, drafts and flags. It never sends, orders or changes a record. Show an approve step in the UI. |
 | Know who runs it | Office staff have Claude. Warehouse staff and drivers don't: their part is paper. Partners are on phones, with no new login and no new app. |
-| Use IDs, not names | Key everything on `partner_id`, `constituent_id`, `pallet_id`, `order_no`. Show IDs in outputs; staff look names up in their own system. |
+| Use IDs, not names | Key everything on `constituent_id`. The CEO agreed names may show on screen and in the Excel export because the tool runs on the staff laptop. The file meant for Claude never carries names, addresses or contact details. |
 | Name the owner | The README names the staff role whose job this helps. |
 | Show input and output | The demo shows what went in, what came out, and what a person still decides. |
 
@@ -56,8 +58,7 @@ Four areas, scored 1 to 5, equal weight. Ties go to the higher Impact score.
 1. `src/types/`: one type per CSV, fields named as the columns are. Land these first.
 2. `src/lib/data/`: load and parse the CSVs. No rules here.
 3. `src/lib/logic/`: pure functions that rank, match and flag. Each one tested with Vitest.
-4. `src/app/api/`: thin route handlers that load, call logic and return typed JSON.
-5. `src/app/`: one screen for one user, ending in a download, a draft or a printout.
+4. `src/app/`: one screen, the pipeline board, ending in a download. It runs in the browser and calls the data and logic functions directly. No API routes.
 
 **Rules before AI.** Ranking, matching and arithmetic checks are plain code: fast, testable and explainable. Use Claude only where language is the job, such as turning a comment box into order lines or drafting a message. Our team rule still applies: the app doesn't call the Claude API unless Tyler says so.
 
