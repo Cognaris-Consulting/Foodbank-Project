@@ -323,7 +323,7 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     monkeypatch.setattr(activity_log.load, "__defaults__", (tmp_path / "log.json",))
     monkeypatch.setattr(activity_log.add, "__defaults__", (tmp_path / "log.json",))
     monkeypatch.setattr(activity_log.clear, "__defaults__", (tmp_path / "log.json",))
-    app_module._loaded.update({"data": None, "lists": None})
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None})
     client = TestClient(app)
 
     assert client.get("/export/this-week").status_code == 409  # nothing loaded yet
@@ -349,3 +349,25 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     assert len(listed) == 1 and listed[0]["givenSinceContact"] > 0  # C106405 gave on Nov 30
     assert client.post("/activities", json={"constituent_id": "C1", "date": "bad", "step": "x"}).status_code == 400
     assert client.delete("/activities").json() == {"cleared": 1}
+
+
+def test_rerank_is_fast_and_keeps_the_model():
+    import time
+
+    from api import app as app_module
+
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None})
+    client = TestClient(app)
+    assert client.post("/rank", json={}).status_code == 409  # nothing loaded yet
+    first = client.get("/sample").json()
+    assert first["modelReport"]["available"] is True
+    started = time.perf_counter()
+    again = client.post("/rank", json={"weights": {"timing": 100, "givingHabit": 0, "connection": 0}, "listSize": 12}).json()
+    assert time.perf_counter() - started < 2.0  # a slider move must not retrain the models
+    assert len(again["lists"]["thisWeek"]) == 12
+    assert again["modelReport"] == first["modelReport"]
+    assert [r["model"] for r in again["lists"]["all"]][:5] != [None] * 5
+    assert [r["constituent_id"] for r in again["lists"]["all"]] != [r["constituent_id"] for r in first["lists"]["all"]]
+    # The exports follow the latest ranking.
+    assert again["lists"]["thisWeek"][0]["constituent_id"] in client.get("/export/this-week").text
+    assert client.post("/rank", json={"weights": "nonsense"}).status_code == 400

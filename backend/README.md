@@ -25,6 +25,7 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `GET /sample` | optional `?model=false` to skip the models | `EngineResult` for the invented sample files |
 | `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
 
+| `POST /rank` | JSON of any `Settings` fields, for example `{"weights": {"timing": 60}}` | `EngineResult` for the files loaded last. **Use this when a slider moves:** it answers in under a second, because the models are kept and not retrained |
 | `GET /export/this-week?format=csv` or `xlsx` | nothing; uses the files loaded last | This week's list, with names, as a download |
 | `GET /export/activities?format=csv` or `xlsx` | nothing | Every logged activity, with names, for staff to upload to Raiser's Edge |
 | `GET /export/for-claude` | optional `?detail=deidentified` | The file for Claude: CSV, never names. By default it has the donor ID and the real values. With `detail=deidentified` it has a random code and bands. The header `X-Has-Names` says `no` |
@@ -32,7 +33,8 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes? }` | The saved activity, with its `id` |
 | `DELETE /activities` | nothing | `{ cleared: n }`, for a "Clear saved activity" button |
 
-The exports answer `409` until files or the sample have been loaded.
+`/rank` and the exports answer `409` until files or the sample have been loaded. Loading takes about ten seconds
+with the models (show a loading state); send `model=false` to skip them and answer at once.
 
 `EngineResult` (see `src/types/index.ts`):
 
@@ -45,7 +47,7 @@ The exports answer `409` until files or the sample have been loaded.
 Errors come back as `{ "detail": "plain sentence" }` with status 400, 413 or 500. File contents are never echoed.
 
 From the screen, use the helpers already in `src/lib/data/engine.ts`: `engineIsRunning()`, `engineSample()`,
-`engineAnalyze(files, settings)`, `engineExportUrl(kind, format)`, `engineActivities()`, `engineLogActivity(activity)`
+`engineAnalyze(files, settings)`, `engineRerank(settings)`, `engineExportUrl(kind, format, detail)`, `engineActivities()`, `engineLogActivity(activity)`
 and `engineClearActivities()`. Each returns `null` if the back end is not running.
 
 ### What the file for Claude holds

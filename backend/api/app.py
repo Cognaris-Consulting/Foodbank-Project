@@ -18,7 +18,8 @@ from fastapi.responses import Response
 
 from data import activity_log, claude_codes, exports
 from data.files import DonorData, read_files, read_folder
-from logic.engine import ENGINE_VERSION, analyze
+from logic.engine import ENGINE_VERSION, analyze, train
+from logic.formula import DEFAULT_SETTINGS
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_FILES = 12
@@ -36,11 +37,15 @@ app.add_middleware(
 
 # The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
 # One person uses this at a time, on one laptop. Nothing here is written to disk.
-_loaded: dict = {"data": None, "lists": None}
+_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None}
 
 
-def _remember(data: DonorData, result: dict) -> dict:
-    _loaded["data"], _loaded["lists"] = data, result["lists"]
+def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool) -> dict:
+    """Trains the models once per set of files and as-of date, then keeps them for fast re-ranks."""
+    as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
+    trained = train(data, as_of) if with_model else None
+    result = analyze(data, settings, with_model=with_model, trained=trained)
+    _loaded.update({"data": data, "lists": result["lists"], "trained": trained, "trainedAsOf": as_of if with_model else None})
     return result
 
 
@@ -79,8 +84,7 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
             raise HTTPException(status_code=413, detail="A file is larger than 20 MB.")
         loaded.append((f.filename or "file", content))
     try:
-        data = read_files(loaded)
-        return _remember(data, analyze(data, _settings(settings), with_model=model))
+        return _analyze_and_remember(read_files(loaded), _settings(settings), model)
     except HTTPException:
         raise
     except Exception:
@@ -93,8 +97,25 @@ def sample(model: bool = True) -> dict:
     """The same answer for the invented sample files that ship with the tool."""
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
-    data = read_folder(SAMPLE_DIR)
-    return _remember(data, analyze(data, {}, with_model=model))
+    return _analyze_and_remember(read_folder(SAMPLE_DIR), {}, model)
+
+
+@app.post("/rank")
+def rank(settings: dict = Body(default={})) -> dict:
+    """Re-ranks the files loaded last with new settings (for the sliders). Fast: the models are not retrained
+    unless the as-of date changed."""
+    data, _ = _need_loaded()
+    if not isinstance(settings, dict):
+        raise HTTPException(status_code=400, detail="Settings could not be read.")
+    as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
+    try:
+        if _loaded["trained"] is not None and _loaded["trainedAsOf"] != as_of:
+            _loaded.update({"trained": train(data, as_of), "trainedAsOf": as_of})
+        result = analyze(data, settings, with_model=False, trained=_loaded["trained"])
+    except Exception:
+        raise HTTPException(status_code=400, detail="Those settings could not be used.") from None
+    _loaded["lists"] = result["lists"]
+    return result
 
 
 @app.get("/export/{kind}")

@@ -43,6 +43,15 @@ export async function engineAnalyze(files: File[], settings?: Partial<Settings>)
   return call("/analyze", { method: "POST", body });
 }
 
+/**
+ * Re-ranks the files loaded last with new settings. Use this when a slider moves: it answers in well
+ * under a second, because the prediction models are kept and not retrained. Returns null if the back
+ * end is not running or nothing has been loaded yet.
+ */
+export async function engineRerank(settings: Partial<Settings>): Promise<EngineResult | null> {
+  return call("/rank", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) }, 30_000);
+}
+
 /** The same answer for the built-in sample files. Returns null if the engine is not running. */
 export async function engineSample(): Promise<EngineResult | null> {
   return call("/sample");
