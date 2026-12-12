@@ -219,7 +219,9 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
     # the home). With only one of them known, one yes-or-no answer would otherwise swing 40% of Size to 0 or 100.
     # So the category counts in proportion to how much of it is known.
     known = sum(1 for i in capacity if i["score"] is not None)
-    possible = 5 if d["kind"] == "person" else max(known, 1)
+    # An organization has two possible signs (how it gave; for a foundation, its assets and grants). Counting one
+    # known sign as the whole picture let a single "no" take 40% of Size from a business that pays by check.
+    possible = 5 if d["kind"] == "person" else max(known, 2)
     coverage = round(min(1.0, known / possible), 2)
     signs = _average(capacity)
     # What is shown: the signs that are known pull the bar away from the middle only as far as they cover.

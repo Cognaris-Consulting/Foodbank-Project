@@ -310,7 +310,7 @@ def donor_facts(d: dict, s: dict, c: dict | None, as_of: str) -> list[dict]:
     if s["firstCashDate"]:
         years = days_between(s["firstCashDate"], as_of) / 365.25
         add("Giving since", f"{short_date(s['firstCashDate'])} ({years:.1f} years)" if years >= 1 else short_date(s["firstCashDate"]))
-    add("Gifts on record", f"{count} (since 2024)" if count else None)
+    add("Gifts on record", count)
     year_ago = add_years(as_of, -1)
     add("Gifts in the last 12 months", sum(1 for date in s["cashDates"] if date > year_ago))
     add("Given this fiscal year", dollars(s["cashByFy"].get(fy, 0)) if s["cashByFy"].get(fy, 0) else None)
