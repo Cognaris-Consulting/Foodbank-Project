@@ -52,7 +52,7 @@ function downloadFrom(url: string): void {
   link.remove();
 }
 
-/** Saves this week's list as an Excel file: the one file most people need. Returns the file's name. */
+/** Saves the call list as an Excel file: the one file most people need. Returns the file's name. */
 export async function saveThisWeeksList(lists: CallLists, asOf: string, engineOn: boolean): Promise<string> {
   if (engineOn) {
     downloadFrom(engineExportUrl("this-week", "xlsx"));

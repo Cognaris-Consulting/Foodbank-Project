@@ -160,7 +160,7 @@ export function DonorBoard() {
         <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border bg-card px-6">
           <Image src="/mcfb-logo.png" alt="Montgomery County Food Bank" width={582} height={202} priority unoptimized className="h-10 w-auto" />
           <span aria-hidden className="h-6 w-px bg-border" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="text-[17px] leading-5 font-semibold tracking-[-0.01em]">Donors to call</h1>
             {ready && (
               <p className="truncate text-[13px] leading-5 text-muted-foreground">
@@ -168,7 +168,26 @@ export function DonorBoard() {
               </p>
             )}
           </div>
-          <div className="ml-auto flex items-center gap-2.5 text-[13px] text-muted-foreground">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <LoadFilesButton busy={reading} onFiles={onFiles} />
+            <Button
+              size="lg"
+              className="h-9 gap-2 px-3 text-[13px] whitespace-nowrap"
+              disabled={!ready || board.lists === null}
+              title="Saves the call list as one Excel file, with reasons and blank columns for your notes. It has names, so keep it on this laptop."
+              onClick={() => {
+                if (!board.lists) return;
+                saveThisWeeksList(board.lists, settings.asOf, board.engineState === "on").then(
+                  (fileName) => toast.success("The call list was saved", { description: `${fileName} is in your Downloads folder.` }),
+                  () => toast.error("The list was not saved", { description: "Something went wrong while building the file." }),
+                );
+              }}
+            >
+              <Download />
+              Save the call list
+            </Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5 text-[13px] whitespace-nowrap text-muted-foreground">
             {board.status === "loading" && <span>Reading the donor files…</span>}
             {board.data && board.status !== "loading" && (
               <>
@@ -192,25 +211,6 @@ export function DonorBoard() {
                 </span>
               </>
             )}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <LoadFilesButton busy={reading} onFiles={onFiles} />
-            <Button
-              size="lg"
-              className="h-9 gap-2 px-3 text-[13px] whitespace-nowrap"
-              disabled={!ready || board.lists === null}
-              title="Saves every list as one Excel file, with reasons, next steps and blank columns for your notes. It has names, so keep it on this laptop."
-              onClick={() => {
-                if (!board.lists) return;
-                saveThisWeeksList(board.lists, settings.asOf, board.engineState === "on").then(
-                  (fileName) => toast.success("This week's list saved", { description: `${fileName} is in your Downloads folder.` }),
-                  () => toast.error("The list was not saved", { description: "Something went wrong while building the file." }),
-                );
-              }}
-            >
-              <Download />
-              Save this week&apos;s list
-            </Button>
           </div>
         </header>
 
