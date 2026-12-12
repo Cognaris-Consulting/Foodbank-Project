@@ -43,5 +43,6 @@ next-env.d.ts
 # personal Claude Code role pointer, one per laptop
 CLAUDE.local.md
 
-# per-laptop Claude Code permissions
+# per-laptop Claude Code permissions and team board state
 .claude/settings.local.json
+.claude/inbox-state.json
