@@ -449,6 +449,54 @@ def test_six_months_rest_after_a_gift(data):
     assert again[0]["display_name"].lower().encode() not in exports.file_for_claude(sooner, data.donors)["content"].lower()
 
 
+def test_reader_passes_phone_and_email_through_when_the_export_has_them():
+    """A real export may carry phone and email columns under several names. They are kept, and reach each ranked donor."""
+    header = "constituent_id,display_name,constituent_type,has_email,has_phone,do_not_solicit,{}\r\n"
+    for phone_col, email_col in (("phone", "email"), ("Phone Number", "Email Address"), ("HOME_PHONE", "email_address"),
+                                 ("mobile", "EMAIL"), ("phone_number", "Email")):
+        text = header.format(f"{phone_col},{email_col}") + "C1,Test Donor,Individual,yes,yes,no,(936) 555-0142,donor.c1@example.org\r\n"
+        data = read_files([("donors.csv", text.encode())])
+        assert data.donors[0]["phone"] == "(936) 555-0142" and data.donors[0]["email"] == "donor.c1@example.org"
+        dropped = next(f for f in data.files if f["kind"] == "donors")["droppedColumns"]
+        assert phone_col not in dropped and email_col not in dropped
+
+
+def test_reader_gives_null_phone_and_email_when_absent():
+    text = "constituent_id,display_name,constituent_type,has_email,has_phone,do_not_solicit,phone\r\nC1,Test Donor,Individual,yes,yes,no,\r\n"
+    data = read_files([("donors.csv", text.encode())])
+    assert data.donors[0]["phone"] is None and data.donors[0]["email"] is None
+
+
+def test_ranked_donors_carry_phone_and_email(data, result):
+    donors = {d["constituent_id"]: d for d in data.donors}
+    lists = result["lists"]
+    rows = lists["all"] + lists["thankFirst"] + lists["thisWeek"] + result["everyone"]
+    assert rows and all("phone" in r and "email" in r for r in rows)
+    for r in rows:
+        d = donors[r["constituent_id"]]
+        assert r["phone"] == d["phone"] and r["email"] == d["email"]
+    # The invented sample: a number only when the flag says one is on file, in the fictional 555-01xx range, emails at example.org.
+    for d in data.donors:
+        assert (d["phone"] is not None) == (d["has_phone"] is True)
+        assert (d["email"] is not None) == (d["has_email"] is True)
+        if d["phone"]:
+            assert "555-01" in d["phone"]
+        if d["email"]:
+            assert d["email"] == f"donor.{d['constituent_id'].lower()}@example.org"
+
+
+def test_file_for_claude_never_holds_phone_or_email(data):
+    from data import exports
+
+    lists = build_call_lists(data)
+    assert any(d["phone"] for d in data.donors) and any(d["email"] for d in data.donors)  # the sample has them to leak
+    for detail in ("full", "deidentified"):
+        text = exports.file_for_claude(lists, data.donors, detail)["content"].decode("utf-8")
+        assert "@" not in text and "555-01" not in text
+        assert "phone" not in text.lower().split("\r\n")[0] and "email" not in text.lower().split("\r\n")[0]
+        assert sum(1 for d in data.donors if (d["phone"] and d["phone"] in text) or (d["email"] and d["email"] in text)) == 0
+
+
 def test_state_survives_a_page_refresh(tmp_path, monkeypatch):
     """After a refresh the page asks for /state and gets back the files it loaded, the lists, the log and the labels."""
     from api import app as app_module

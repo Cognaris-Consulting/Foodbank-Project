@@ -33,6 +33,9 @@ export interface Donor {
   volunteer_hours_last_12_mo: number | null;
   /** Event codes, e.g. ["24GALA", "26CLAY"]. */
   events_attended: string[];
+  /** The number and address themselves, when the export has them (the event's sample has only the flags). Shown on screen only; never in the file for Claude. */
+  phone?: string | null;
+  email?: string | null;
 }
 
 export type GiftKind = "one_time" | "recurring" | "event" | "sponsorship" | "grant" | "in_kind" | "other";
@@ -142,6 +145,8 @@ export interface Settings {
   restDaysAfterGift?: number;
   /** The two-value formula's category weights (Python back end). Each is a slider. */
   weights?: CategoryWeights;
+  /** Gifts since contact of this many dollars or more go to the top of Donated, for a thank-you call from the CEO. */
+  bigGiftAmount?: number;
 }
 
 export type CategoryKey = "givingHabit" | "timing" | "connection" | "pastGiving" | "capacity";
@@ -249,6 +254,9 @@ export interface RankedDonor {
   isNewDonor: boolean;
   /** Predictions from the Python engine. Absent when the engine is not running or has no history for this donor. */
   model?: ModelPrediction | null;
+  /** From the donor file when it has the values. Python back end only. Never in the file for Claude. */
+  phone?: string | null;
+  email?: string | null;
 }
 
 /** What the Python engine's models say about one donor. Learned from the loaded gift history. */
@@ -324,6 +332,9 @@ export interface ThankItem {
   nextStep: NextStep;
   /** A do-not-solicit donor can still be thanked: thank only, no ask. */
   thankOnly: boolean;
+  /** From the donor file when it has the values. Python back end only. Never in the file for Claude. */
+  phone?: string | null;
+  email?: string | null;
 }
 
 /** How many donors were left out, and why. */

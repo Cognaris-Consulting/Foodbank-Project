@@ -450,6 +450,7 @@ def build_thank_first(data: DonorData, settings: dict) -> list[dict]:
             "amount": g["amount"], "in_kind_pounds": g["in_kind_pounds"], "daysWaiting": waiting,
             "reason": f"{what} on {short_date(g['gift_date'])}, not thanked after {waiting} days.{thank_only}",
             "nextStep": next_step_for(donor), "thankOnly": donor["do_not_solicit"],
+            "phone": donor.get("phone"), "email": donor.get("email"),
         })
     return sorted(items, key=lambda t: (-t["daysWaiting"], t["constituent_id"]))
 
@@ -630,6 +631,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
                 cats = r["categories"]
                 gave_this_year.append({
                     "constituent_id": cid, "display_name": d["display_name"], "constituent_type": d["constituent_type"],
+                    "phone": d.get("phone"), "email": d.get("email"),
                     "kind": d["kind"], "rank": 0, "priority": r["priority"], "likelihood": r["likelihood"], "size": r["size"],
                     "categories": cats, "yearlyValue": js_round(r["yearly"]), "sizeAmongSimilar": r["sizePct"],
                     "situation": "gave_this_year", "riskWeight": (cats["timing"]["score"] or 0) / 100,
@@ -666,6 +668,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
         cats = r["categories"]
         scored.append({
             "constituent_id": cid, "display_name": d["display_name"], "constituent_type": d["constituent_type"],
+            "phone": d.get("phone"), "email": d.get("email"),
             "kind": d["kind"], "rank": 0,
             "priority": r["priority"], "likelihood": r["likelihood"], "size": r["size"], "categories": cats,
             "yearlyValue": js_round(r["yearly"]), "sizeAmongSimilar": r["sizePct"], "situation": situation,

@@ -19,13 +19,10 @@ import type {
   Donor,
   DonorData,
   IsoDate,
-  ListName,
-  NextStep,
   RankedDonor,
   Settings,
-  ThankItem,
 } from "@/types";
-import { FOLLOW_UP_DAYS, dollars } from "@/lib/logic";
+import { DEFAULT_SETTINGS, FOLLOW_UP_DAYS, dollars, isDirectors } from "@/lib/logic";
 import { addDays, daysBetween } from "@/lib/logic/dates";
 import { giftStatsByDonor, yearlyValue } from "@/lib/logic/profile";
 import { REAL_CONTACT_TYPES } from "@/lib/logic/settings";
@@ -36,16 +33,41 @@ export const STEP_CONTACTED = "Contacted";
 export const STEP_RESPONDED = "Responded";
 export const STEP_DONATED = "Donated";
 export const STEP_THANKED = "Thanked";
-/** The four steps the tool fills by itself. Staff can add more, but not remove these. */
+/** What the column is called on screen. */
+export const stepLabel = (step: string) => (step === STEP_THANKED ? "Donated, thanked" : step);
+/** The five columns of the board, left to right. */
 export const CORE_STEPS = ["To contact", STEP_CONTACTED, STEP_RESPONDED, STEP_DONATED, STEP_THANKED];
 
-/** The two steps a donor is in once they have given: Donated (thank them) and Thanked (done). */
+/** Donated or Donated, thanked: the donor has given. */
 export const isDonatedStep = (step: string) => step === STEP_DONATED || step === STEP_THANKED;
+
+/** One colour per column: the dot beside its name, and its glow while a card is dragged over it. */
+export const STEP_COLOR: Record<string, string> = {
+  "To contact": "#3b6fe0",
+  [STEP_CONTACTED]: "#e08a00",
+  [STEP_RESPONDED]: "#8257e5",
+  [STEP_DONATED]: "#009927",
+  [STEP_THANKED]: "#0b8f8a",
+};
+export const stepColor = (step: string) => STEP_COLOR[step] ?? "#6b6b6b";
+
+/** How long a card has been waiting for someone, and how red that should make it. */
+export interface Overdue {
+  days: number;
+  /** 0 = fine, 1 = as red as it gets. */
+  heat: number;
+  /** "Waiting 12 days for a thank-you" */
+  label: string;
+}
+
+function overdueOf(days: number, fineUntil: number, worstAt: number, what: string): Overdue | null {
+  if (days <= fineUntil) return null;
+  const heat = Math.min(1, (days - fineUntil) / (worstAt - fineUntil));
+  return { days, heat, label: `Waiting ${days} days ${what}` };
+}
 
 // ----------------------------------------------------------------------- types
 
-/** What to do next. The first three come from the logic; the last two only appear after a contact. */
-export type NextAction = NextStep | "thank" | "done";
 /** How a donor was reached. "met" covers meetings, tours and event conversations from the export. */
 export type TouchKind = Channel | "met";
 
@@ -70,7 +92,7 @@ export interface HistoryEntry {
 }
 
 export interface BoardCard {
-  /** Unique on the board. The donor ID, or "thank:<gift id>" on the Thank first list. */
+  /** Unique on the board: the donor ID. */
   key: string;
   constituentId: string;
   name: string;
@@ -80,13 +102,11 @@ export interface BoardCard {
   /** Rank on the list in view. null once the donor has left the first column. */
   rank: number | null;
   ranked: RankedDonor | null;
-  thank: ThankItem | null;
   yearlyValue: number | null;
   chance: Chance | null;
   expectedValue: number;
   statusLine: string;
   touches: TouchKind[];
-  nextAction: NextAction;
   checkStatus: boolean;
   history: HistoryEntry[];
   lastActivityDate: IsoDate | null;
@@ -96,14 +116,19 @@ export interface BoardCard {
   labels: string[];
   hasPhone: boolean | null;
   hasEmail: boolean | null;
+  /** The number and address, when the export has them. Shown on screen only. */
+  phone: string | null;
+  email: string | null;
+  /** In Donated with a gift since contact at or above the thank-you call threshold: the CEO calls to thank. */
+  bigGift: boolean;
+  /** Set when the card has sat too long: no follow-up, or no thank-you. */
+  overdue: Overdue | null;
 }
 
 export interface ColumnTotals {
   yearlyValue: number;
   expectedValue: number;
   givenSinceContact: number;
-  /** Thank first: dollars waiting for a thank-you. */
-  giftsToThank: number;
 }
 
 export interface BoardColumn {
@@ -129,8 +154,8 @@ export interface BoardFilters {
 
 export const NO_FILTERS: BoardFilters = { query: "", reason: "all", label: "all", owner: "all", lastActivity: "any" };
 
-/** A card stays in Donated or Thanked for six months after the gift. Then the donor goes back to the list to be ranked like anyone else. */
-export const DONATED_STAYS_DAYS = 183;
+/** A card stays in Donated this many days after the gift. Then the donor is a possible donor again. */
+export const DONATED_STAYS_DAYS = 183; // six months' rest after a gift, the same as the formula's rest period
 
 export const filtersActive = (f: BoardFilters) => f.query.trim() !== "" || f.reason !== "all" || f.label !== "all" || f.owner !== "all" || f.lastActivity !== "any";
 
@@ -152,14 +177,6 @@ export function whenLabel(date: IsoDate, asOf: IsoDate): string {
   if (days <= 14) return `${days} days ago`;
   return dayMonth(date, asOf);
 }
-
-export const NEXT_LABEL: Record<NextAction, string> = {
-  call: "Next: call",
-  email: "Next: email",
-  card: "Next: mail a card",
-  thank: "Next: thank",
-  done: "Done",
-};
 
 export const TOUCH_LABEL: Record<TouchKind, string> = {
   called: "Called",
@@ -210,40 +227,6 @@ function entryFromActivity(a: Activity): HistoryEntry {
 export function statusLineFor(entry: HistoryEntry, asOf: IsoDate): string {
   const extra = entry.detail || entry.notes.split("\n")[0].trim();
   return `${entry.verb} ${whenLabel(entry.date, asOf)}${extra ? ` · ${extra}` : ""}`;
-}
-
-// ------------------------------------------------------------------- next step
-
-/**
- * The suggested next step, from what was already tried: emailed, so call next;
- * called with no answer, so send a card. Never suggests a way the donor cannot be reached.
- */
-export function suggestNext(
-  last: Pick<HistoryEntry, "kind" | "detail" | "responded"> | null,
-  reach: { hasPhone: boolean | null; hasEmail: boolean | null },
-  fallback: NextStep,
-): NextAction {
-  if (!last || last.kind === null) return fallback;
-  if (last.responded) return last.detail === "asked for a tour" && reach.hasPhone !== false ? "call" : "thank";
-  if (last.kind === "called") return "card";
-  if (last.kind === "emailed") return reach.hasPhone === true ? "call" : "card";
-  if (last.kind === "mailed") return reach.hasEmail === true ? "email" : reach.hasPhone === true ? "call" : "card";
-  return "thank";
-}
-
-/** One short sentence for the pop-up: why this is the suggested next step. */
-export function nextReason(last: Pick<HistoryEntry, "kind" | "detail" | "responded"> | null, next: NextAction): string {
-  if (next === "done") return "They gave and have been thanked. Nothing more to do until they come back onto the list.";
-  if (!last || last.kind === null) {
-    if (next === "call") return "A phone number is on file, so start with a call.";
-    if (next === "email") return "No phone on file, so start with an email.";
-    return "No phone or email on file, so send a card.";
-  }
-  if (last.responded) return next === "call" ? "They asked for a tour, so call to book it." : "They responded, so a thank-you keeps it warm.";
-  if (last.kind === "called") return "The call did not get through, so a card is next.";
-  if (last.kind === "emailed") return next === "call" ? "You emailed, so a call is next." : "You emailed and there is no phone on file, so send a card.";
-  if (last.kind === "mailed") return next === "email" ? "A card went out, so follow up by email." : "A card went out, so follow up with a call.";
-  return "Follow up while the conversation is fresh.";
 }
 
 // -------------------------------------------------------------------- progress
@@ -448,11 +431,11 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   const asOf = model.source.settings.asOf;
   const ranked = model.rankedById.get(id) ?? null;
   const donated = isDonatedStep(p.step);
+  let overdue: Overdue | null = null;
+  if (p.step === STEP_DONATED && p.lastGift) overdue = overdueOf(daysBetween(p.lastGift.date, asOf), 3, 21, "for a thank-you");
+  else if (!donated && p.lastActivityDate) overdue = overdueOf(daysBetween(p.lastActivityDate, asOf), 7, 30, "for a follow-up");
   // The newest entry that says something about the donor, not a thank-you card from the export.
   const latest = p.history.find((e) => e.source === "tool" || e.kind !== null) ?? null;
-  const latestContact = p.history.find((e) => e.kind !== null) ?? null;
-  const reach = { hasPhone: donor.has_phone, hasEmail: donor.has_email };
-  const fallback: NextStep = ranked?.nextStep ?? (donor.has_phone === true ? "call" : donor.has_email === true ? "email" : "card");
 
   let statusLine = latest ? statusLineFor(latest, asOf) : "";
   if (donated && p.lastGift) {
@@ -471,13 +454,11 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     step: p.step,
     rank: null,
     ranked,
-    thank: null,
     yearlyValue: model.yearlyValueOf(id),
     chance: donated ? null : (ranked?.chance ?? null),
     expectedValue: donated ? 0 : (ranked?.expectedValue ?? 0),
     statusLine,
     touches: p.touches,
-    nextAction: p.step === STEP_THANKED ? "done" : donated ? "thank" : suggestNext(latestContact, reach, fallback),
     checkStatus: ranked?.checkStatus ?? false,
     history: p.history,
     lastActivityDate: p.lastActivityDate,
@@ -485,6 +466,9 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     labels: model.source.labels?.[id] ?? [],
     hasPhone: donor.has_phone,
     hasEmail: donor.has_email,
+    ...contactOf(donor, ranked),
+    bigGift: false,
+    overdue,
   };
 }
 
@@ -500,13 +484,11 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
     step,
     rank,
     ranked: r,
-    thank: null,
     yearlyValue: r.yearlyValue,
     chance: r.chance,
     expectedValue: r.expectedValue,
     statusLine: r.reason,
     touches: [],
-    nextAction: r.nextStep,
     checkStatus: r.checkStatus,
     history: p?.history ?? model.pastContacts.get(r.constituent_id) ?? [],
     lastActivityDate: p?.lastActivityDate ?? r.lastContactDate,
@@ -514,35 +496,36 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
     labels: model.source.labels?.[r.constituent_id] ?? [],
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
+    ...contactOf(donor, r),
+    bigGift: false,
+    overdue: null,
   };
 }
 
-function cardFromThank(model: BoardModel, t: ThankItem, step: string): BoardCard {
-  const donor = model.donorById.get(t.constituent_id);
+export { isDirectors };
+
+/** Phone and email from the donor file (read in the browser) or from the back end's rows, whichever has them. */
+function contactOf(donor: Donor | undefined, ranked: RankedDonor | null) {
   return {
-    key: `thank:${t.gift_id}`,
-    constituentId: t.constituent_id,
-    name: t.display_name,
-    type: t.constituent_type,
-    owner: donor?.assigned_to ?? null,
-    step,
-    rank: null,
-    ranked: model.rankedById.get(t.constituent_id) ?? null,
-    thank: t,
-    yearlyValue: null,
-    chance: null,
-    expectedValue: 0,
-    statusLine: t.reason,
-    touches: [],
-    nextAction: t.nextStep,
-    checkStatus: false,
-    history: model.progress.get(t.constituent_id)?.history ?? model.pastContacts.get(t.constituent_id) ?? [],
-    lastActivityDate: null,
-    givenSinceContact: 0,
-    labels: model.source.labels?.[t.constituent_id] ?? [],
-    hasPhone: donor?.has_phone ?? null,
-    hasEmail: donor?.has_email ?? null,
+    phone: donor?.phone || ranked?.phone || null,
+    email: donor?.email || ranked?.email || null,
   };
+}
+
+/** Is this donor the Director's (assigned to the Director of Development, or a foundation)? Then they are not on the board. */
+function directorsById(model: Pick<BoardModel, "donorById">, id: string, type?: ConstituentType): boolean {
+  const donor = model.donorById.get(id);
+  return donor ? isDirectors(donor) : type === "Foundation";
+}
+
+/**
+ * The call list, in the order to call: every scored donor, highest priority first, no cap. Donors who are
+ * here only because a thank-you is due are not on it, and neither are the Director's donors.
+ */
+export function callList(model: Pick<BoardModel, "donorById">, lists: Pick<CallLists, "all">): RankedDonor[] {
+  return lists.all
+    .filter((r) => !directorsById(model, r.constituent_id, r.constituent_type))
+    .sort((a, b) => b.priority - a.priority || a.rank - b.rank);
 }
 
 /** Has this donor left the first column? */
@@ -551,16 +534,11 @@ const inProgress = (model: BoardModel, id: string) => {
   return p !== undefined && p.step !== model.source.settings.steps[0];
 };
 
-/** How many are still waiting in the first column, per list. Shown on the list switch. */
-export function waitingCounts(model: BoardModel): Record<ListName, number> {
-  const { lists } = model.source;
-  const waiting = (ids: string[]) => ids.filter((id) => !inProgress(model, id)).length;
-  return {
-    this_week: waiting(lists.thisWeek.map((r) => r.constituent_id)),
-    thank_first: waiting(lists.thankFirst.map((t) => t.constituent_id)),
-    for_director: waiting(lists.forDirector.map((r) => r.constituent_id)),
-    gave_this_year: waiting((lists.gaveThisYear ?? []).map((r) => r.constituent_id)),
-  };
+/** How many are still waiting in the first column, and how many have left it (reached, answered or gave). */
+export function waitingCount(model: BoardModel): { waiting: number; reached: number } {
+  const waiting = callList(model, model.source.lists).filter((r) => !inProgress(model, r.constituent_id)).length;
+  const reached = [...model.progress.keys()].filter((id) => inProgress(model, id) && !directorsById(model, id)).length;
+  return { waiting, reached };
 }
 
 function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean {
@@ -571,7 +549,7 @@ function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean
     if (!r) return false;
     const has = (text: string) => r.factors.some((f) => f.label.includes(text));
     if (filters.reason === "card_failed" && r.situation !== "card_failed") return false;
-    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year" && r.situation !== "lapsed_longer") return false;
+    if (filters.reason === "lapsed" && r.situation !== "lapsed_two_years" && r.situation !== "lapsed_one_year") return false;
     if (filters.reason === "new" && r.situation !== "first_gift_this_season") return false;
     if (filters.reason === "volunteer" && !has("Volunteered")) return false;
     if (filters.reason === "pledge" && !has("will give at year end")) return false;
@@ -591,44 +569,36 @@ function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean
 }
 
 function totalsOf(cards: BoardCard[]): ColumnTotals {
-  const totals: ColumnTotals = { yearlyValue: 0, expectedValue: 0, givenSinceContact: 0, giftsToThank: 0 };
+  const totals: ColumnTotals = { yearlyValue: 0, expectedValue: 0, givenSinceContact: 0 };
   for (const c of cards) {
     totals.yearlyValue += c.yearlyValue ?? 0;
     totals.expectedValue += c.expectedValue;
     totals.givenSinceContact += c.givenSinceContact;
-    totals.giftsToThank += c.thank?.amount ?? 0;
   }
   return totals;
 }
 
-/** The columns for one list, left to right, with the filters applied. */
-export function buildColumns(model: BoardModel, list: ListName, filters: BoardFilters): BoardColumn[] {
+/** The columns, left to right, with the filters applied. The first column is the whole call list, uncapped. */
+export function buildColumns(model: BoardModel, filters: BoardFilters): BoardColumn[] {
   const { lists, settings } = model.source;
   const steps = settings.steps;
   const first = steps[0];
   const byStep = new Map<string, BoardCard[]>(steps.map((s) => [s, []]));
 
-  // First column: the list in view, in the formula's order, minus anyone already in progress.
+  // First column: the call list, highest priority first, minus anyone already in progress. Ranked 1, 2, 3... as shown.
   const seen = new Set<string>();
-  if (list === "thank_first") {
-    for (const t of lists.thankFirst) {
-      if (inProgress(model, t.constituent_id)) continue;
-      byStep.get(first)!.push(cardFromThank(model, t, first));
-      seen.add(t.constituent_id);
-    }
-  } else {
-    const members = list === "this_week" ? lists.thisWeek : list === "for_director" ? lists.forDirector : (lists.gaveThisYear ?? []);
-    for (const r of members) {
-      if (inProgress(model, r.constituent_id)) continue;
-      byStep.get(first)!.push(cardFromRanked(model, r, r.rank, first));
-      seen.add(r.constituent_id);
-    }
+  let rank = 0;
+  for (const r of callList(model, lists)) {
+    if (inProgress(model, r.constituent_id)) continue;
+    rank += 1;
+    byStep.get(first)!.push(cardFromRanked(model, r, rank, first));
+    seen.add(r.constituent_id);
   }
 
   // Every other column: donors in progress, most recent activity first.
   const moving: BoardCard[] = [];
   for (const [id, p] of model.progress) {
-    if (seen.has(id)) continue;
+    if (seen.has(id) || directorsById(model, id)) continue;
     if (p.step === first && !p.hasToolActivity) continue;
     const card = cardInProgress(model, id, p);
     if (card) moving.push(card);
@@ -639,6 +609,15 @@ export function buildColumns(model: BoardModel, list: ListName, filters: BoardFi
     return left > right ? -1 : left < right ? 1 : a.name.localeCompare(b.name);
   });
   for (const card of moving) (byStep.get(card.step) ?? byStep.get(first)!).push(card);
+
+  // Donated: big gifts go to the top, largest first, for a thank-you call from the CEO. Everyone else keeps their order.
+  const donated = byStep.get(STEP_DONATED);
+  if (donated) {
+    const min = settings.bigGiftAmount ?? DEFAULT_SETTINGS.bigGiftAmount!;
+    for (const card of donated) card.bigGift = card.givenSinceContact >= min;
+    const big = donated.filter((c) => c.bigGift).sort((a, b) => b.givenSinceContact - a.givenSinceContact);
+    byStep.set(STEP_DONATED, [...big, ...donated.filter((c) => !c.bigGift)]);
+  }
 
   return steps.map((step) => {
     const cards = (byStep.get(step) ?? []).filter((c) => matches(c, filters, settings.asOf));
@@ -661,3 +640,60 @@ export const TYPE_LABEL: Record<ConstituentType, string> = {
   Foundation: "Foundation",
   Other: "Other",
 };
+
+// ------------------------------------------------------------- why this rank
+
+export interface ScorePart {
+  label: string;
+  /** 0 to 100, for the bar. */
+  value: number;
+  /** "92 of 100", "70%", "+15%". */
+  text: string;
+  /** One plain sentence on what it means for this donor. */
+  note: string;
+}
+
+export interface ScoreBreakdown {
+  score: number;
+  /** "Size x Urgency x Extras", in the formula's own words. */
+  formula: string;
+  parts: ScorePart[];
+}
+
+const SITUATION: Record<string, string> = {
+  card_failed: "Their monthly card failed, so a quick call can save the gift.",
+  lapsed_two_years: "Gave the last two years and nothing yet this year.",
+  lapsed_one_year: "Gave last year only and nothing yet this year.",
+  first_gift_this_season: "First gift this season. A warm welcome keeps new donors.",
+};
+
+const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+
+/** The pieces behind a donor's rank, in the order the formula uses them. */
+export function scoreBreakdown(r: RankedDonor): ScoreBreakdown {
+  // The Python back end sends two values; the built-in formula sends size, urgency and boosts.
+  if (r.likelihood !== undefined && r.size !== undefined) {
+    const parts: ScorePart[] = [
+      { label: "Likelihood", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Will they give? Giving habit, timing and connection." },
+      { label: "Size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much? Past giving and capacity." },
+    ];
+    for (const c of Object.values(r.categories ?? {})) {
+      if (c.score !== null) parts.push({ label: c.label, value: clamp(c.score), text: `${clamp(c.score)} of 100`, note: c.items.filter((i) => i.score !== null).map((i) => i.label).slice(0, 3).join(", ") });
+    }
+    return { score: Math.round(r.priority), formula: "Likelihood \u00d7 Size", parts };
+  }
+  const size = clamp(r.sizeAmongSimilar);
+  const urgency = clamp(r.riskWeight * 100);
+  const cap = Math.round(r.capacityBoost * 100);
+  const con = Math.round(r.connectionBoost * 100);
+  return {
+    score: Math.round(r.priority),
+    formula: "Giving size \u00d7 Urgency, plus extras",
+    parts: [
+      { label: "Giving size", value: size, text: `${size} of 100`, note: `Gives more than ${size}% of similar donors.` },
+      { label: "Urgency", value: urgency, text: `${urgency}%`, note: SITUATION[r.situation] ?? "" },
+      { label: "Capacity", value: clamp(cap * 2), text: cap > 0 ? `+${cap}%` : "none", note: cap > 0 ? "Signs they could give more." : "No sign of extra capacity on file." },
+      { label: "Connection", value: clamp(con * 2), text: con > 0 ? `+${con}%` : "none", note: con > 0 ? "Tours, volunteering, events or a good conversation." : "No recent connection on file." },
+    ],
+  };
+}

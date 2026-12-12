@@ -1,0 +1,156 @@
+// The call list on the board, run on the invented sample with the browser's own formula (the "Simple ranking").
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { fileForClaude, readFiles } from "@/lib/data";
+import { buildCallLists, DEFAULT_SETTINGS } from "@/lib/logic";
+import { buildColumns, buildModel, callList, isDirectors, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_THANKED, waitingCount } from "./pipeline";
+
+const names = ["p2_constituents.csv", "p2_gifts.csv", "p2_contact_log.csv", "p2_appeals.csv", "capacity_invented.csv"];
+const data = readFiles(names.map((name) => ({ name, text: readFileSync(`public/sample/${name}`, "utf8") })));
+const lists = buildCallLists(data);
+const everyone = buildCallLists(data, { ...DEFAULT_SETTINGS, quietDays: -1 }).all;
+
+const donorOf = (id: string) => data.donors.find((d) => d.constituent_id === id)!;
+const allIds = new Set(lists.all.map((r) => r.constituent_id));
+/** Donors who are due a thank-you and are not scored: on the old list only to be thanked. */
+const thankOnly = [...new Set(lists.thankFirst.map((t) => t.constituent_id))].filter((id) => !allIds.has(id));
+const directorIds = lists.all.map((r) => r.constituent_id).filter((id) => isDirectors(donorOf(id)));
+
+describe("the call list", () => {
+  const model = buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
+  const list = callList(model, lists);
+  const ids = list.map((r) => r.constituent_id);
+
+  test("the sample has Director's donors, foundations and thank-you-only donors to leave out", () => {
+    expect(directorIds.length).toBeGreaterThan(0);
+    expect(lists.all.some((r) => r.constituent_type === "Foundation")).toBe(true);
+    expect(thankOnly.length).toBeGreaterThan(0);
+  });
+
+  test("is every scored donor who is not the Director's, once each, with no cap of 20", () => {
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBeGreaterThan(DEFAULT_SETTINGS.listSize);
+    const expected = lists.all.filter((r) => !isDirectors(donorOf(r.constituent_id))).map((r) => r.constituent_id);
+    expect([...ids].sort()).toEqual([...expected].sort());
+  });
+
+  test("has no Director's donor, no foundation and no thank-you-only donor", () => {
+    for (const id of directorIds) expect(ids).not.toContain(id);
+    expect(list.some((r) => r.constituent_type === "Foundation")).toBe(false);
+    for (const id of thankOnly) expect(ids).not.toContain(id);
+  });
+
+  test("is sorted by priority, highest first", () => {
+    for (let i = 1; i < list.length; i++) expect(list[i].priority).toBeLessThanOrEqual(list[i - 1].priority);
+  });
+});
+
+describe("the board", () => {
+  const model = buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
+  const columns = buildColumns(model, NO_FILTERS);
+  const [first, ...rest] = columns;
+  const onBoard = columns.flatMap((c) => c.cards);
+
+  test("To contact is every remaining ranked donor in priority order, ranked 1 to N", () => {
+    const inProgress = new Set(rest.flatMap((c) => c.cards.map((card) => card.constituentId)));
+    const expected = callList(model, lists).filter((r) => !inProgress.has(r.constituent_id));
+    expect(first.cards.map((c) => c.constituentId)).toEqual(expected.map((r) => r.constituent_id));
+    expect(first.cards.length).toBeGreaterThan(50);
+    expect(first.cards.map((c) => c.rank)).toEqual(first.cards.map((_, i) => i + 1));
+    for (let i = 1; i < first.cards.length; i++) expect(first.cards[i].ranked!.priority).toBeLessThanOrEqual(first.cards[i - 1].ranked!.priority);
+    expect(new Set(first.cards.map((c) => c.key)).size).toBe(first.cards.length);
+  });
+
+  test("no Director's donor, no foundation and no thank-you-only donor is in any column", () => {
+    for (const c of onBoard) expect(isDirectors(donorOf(c.constituentId))).toBe(false);
+    expect(onBoard.some((c) => c.type === "Foundation")).toBe(false);
+    const boardIds = new Set(onBoard.map((c) => c.constituentId));
+    for (const id of thankOnly) expect(boardIds.has(id)).toBe(false);
+  });
+
+  test("a Director's donor moved by hand still stays off the board", () => {
+    const id = directorIds[0];
+    const moved = { id: "d1", constituent_id: id, date: DEFAULT_SETTINGS.asOf, step: STEP_CONTACTED, channel: "called" as const, result: "no_answer" as const, notes: "" };
+    const withMove = buildColumns(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [moved] }), NO_FILTERS);
+    expect(withMove.flatMap((c) => c.cards).some((c) => c.constituentId === id)).toBe(false);
+  });
+
+  test("the count and totals cover every card, not only the 50 drawn", () => {
+    const yearly = first.cards.reduce((sum, c) => sum + (c.yearlyValue ?? 0), 0);
+    const expectedValue = first.cards.reduce((sum, c) => sum + c.expectedValue, 0);
+    expect(first.totals.yearlyValue).toBe(yearly);
+    expect(first.totals.expectedValue).toBeCloseTo(expectedValue);
+    expect(waitingCount(model).waiting).toBe(first.cards.length);
+    expect(waitingCount(model).reached).toBe(rest.reduce((sum, c) => sum + c.cards.length, 0));
+  });
+
+  test("cards carry the invented phone and email from the sample, only when the flag says yes", () => {
+    for (const c of [first, ...rest].flatMap((col) => col.cards)) {
+      expect(c.phone !== null).toBe(c.hasPhone === true);
+      expect(c.email !== null).toBe(c.hasEmail === true);
+      if (c.phone) expect(c.phone).toMatch(/^\(\d{3}\) 555-01\d{2}$/);
+      if (c.email) expect(c.email).toBe(`donor.${c.constituentId.toLowerCase()}@example.org`);
+    }
+  });
+});
+
+test("the browser's file for Claude holds no phone or email", () => {
+  const text = fileForClaude(lists, data).content;
+  expect(text).not.toContain("@");
+  expect(text).not.toContain("555-01");
+});
+
+describe("Donated: big gifts at the top for a thank-you call", () => {
+  const donatedOf = (bigGiftAmount?: number) => {
+    const settings = { ...DEFAULT_SETTINGS, bigGiftAmount };
+    const model = buildModel({ data, lists, everyone, settings, activities: [] });
+    return buildColumns(model, NO_FILTERS).find((c) => c.step === STEP_DONATED)!;
+  };
+
+  test("the sample has donors in Donated", () => {
+    expect(donatedOf().cards.length).toBeGreaterThan(0);
+  });
+
+  test("gifts at or above the threshold come first, largest first, tagged; the rest keep their order", () => {
+    const all = donatedOf(Number.POSITIVE_INFINITY).cards;
+    expect(all.every((c) => !c.bigGift)).toBe(true);
+    const amounts = [...new Set(all.map((c) => c.givenSinceContact))].sort((a, b) => a - b);
+    // A threshold that tags some cards and not others, whatever the sample holds.
+    const min = amounts[Math.floor(amounts.length / 2)];
+    const cards = donatedOf(min).cards;
+    const big = cards.filter((c) => c.bigGift);
+    expect(big.length).toBeGreaterThan(0);
+    expect(big.length).toBeLessThan(cards.length);
+    expect(cards.slice(0, big.length).every((c) => c.bigGift)).toBe(true);
+    for (const c of cards) expect(c.bigGift).toBe(c.givenSinceContact >= min);
+    for (let i = 1; i < big.length; i++) expect(big[i].givenSinceContact).toBeLessThanOrEqual(big[i - 1].givenSinceContact);
+    // Everyone else follows in the order they had without the threshold.
+    const rest = cards.slice(big.length).map((c) => c.key);
+    expect(rest).toEqual(all.map((c) => c.key).filter((key) => rest.includes(key)));
+  });
+
+  test("the default threshold is $1,000, and Thanked is never tagged", () => {
+    expect(DEFAULT_SETTINGS.bigGiftAmount).toBe(1000);
+    for (const c of donatedOf().cards) expect(c.bigGift).toBe(c.givenSinceContact >= 1000);
+    const model = buildModel({ data, lists, everyone, settings: { ...DEFAULT_SETTINGS, bigGiftAmount: 0 }, activities: [] });
+    for (const c of buildColumns(model, NO_FILTERS).find((col) => col.step === STEP_THANKED)!.cards) expect(c.bigGift).toBe(false);
+  });
+
+  test("a gift of exactly the threshold is tagged; a dollar less is not", () => {
+    const top = donatedOf(0).cards[0];
+    expect(donatedOf(top.givenSinceContact).cards.find((c) => c.key === top.key)!.bigGift).toBe(true);
+    expect(donatedOf(top.givenSinceContact + 1).cards.find((c) => c.key === top.key)!.bigGift).toBe(false);
+  });
+
+  test("a tagged card marked thanked moves to Thanked and loses the tag", () => {
+    const top = donatedOf(0).cards[0];
+    expect(top.bigGift).toBe(true);
+    const thanked = { id: "t1", constituent_id: top.constituentId, date: DEFAULT_SETTINGS.asOf, step: STEP_THANKED, channel: "called" as const, result: "spoke" as const, notes: "" };
+    const model = buildModel({ data, lists, everyone, settings: { ...DEFAULT_SETTINGS, bigGiftAmount: 0 }, activities: [thanked] });
+    const columns = buildColumns(model, NO_FILTERS);
+    expect(columns.find((c) => c.step === STEP_DONATED)!.cards.some((c) => c.key === top.key)).toBe(false);
+    const card = columns.find((c) => c.step === STEP_THANKED)!.cards.find((c) => c.key === top.key);
+    expect(card).toBeDefined();
+    expect(card!.bigGift).toBe(false);
+  });
+});

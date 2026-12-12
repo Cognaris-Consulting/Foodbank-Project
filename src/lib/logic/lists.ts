@@ -188,7 +188,12 @@ function reasonFor(situation: RiskSituation, d: Donor, s: GiftStats, asOf: IsoDa
 
 // ------------------------------------------------------------------- the lists
 
-const isDirectors = (d: Donor) => d.constituent_type === "Foundation" || (d.assigned_to ?? "").toLowerCase().includes("director");
+/**
+ * The Director of Development's donors: assigned to the Director, and every foundation. The one copy of this
+ * rule on the screen side (the board leaves these donors off); the Python formula has the same rule.
+ */
+export const isDirectors = (d: Pick<Donor, "constituent_type" | "assigned_to">) =>
+  d.constituent_type === "Foundation" || (d.assigned_to ?? "").toLowerCase().includes("director");
 
 /** Builds the three lists. `settings` defaults to DEFAULT_SETTINGS; pass the sliders' values to change it. */
 export function buildCallLists(data: DonorData, settings: Settings = DEFAULT_SETTINGS): CallLists {
