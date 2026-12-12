@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type ComponentType } from "react";
-import { ArrowRight, Lightbulb, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
+import { ArrowRight, Copy, Lightbulb, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
 import type { CallResult, Channel, NextStep } from "@/types";
 import { dollars } from "@/lib/logic";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -45,12 +46,37 @@ function Fact({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-function Reach({ icon: Icon, known, yes, no }: { icon: ComponentType<{ className?: string }>; known: boolean | null; yes: string; no: string }) {
+/** The phone number or email as a link, with a copy button. When the export has only the flag, says so. */
+function Reach({ icon: Icon, what, value, href, known }: { icon: ComponentType<{ className?: string }>; what: "Phone" | "Email"; value: string | null; href: string; known: boolean | null }) {
+  if (value) {
+    const copy = () =>
+      navigator.clipboard.writeText(value).then(
+        () => toast.success(`${what} copied`),
+        () => toast.error(`The ${what.toLowerCase()} could not be copied`),
+      );
+    return (
+      <span className="inline-flex items-center gap-1 text-[13px] text-foreground">
+        <Icon className="size-3.5 text-foreground/70" />
+        <a href={href} className="font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground/60">
+          {value}
+        </a>
+        <button
+          type="button"
+          aria-label={`Copy the ${what.toLowerCase()}`}
+          title="Copy"
+          onClick={copy}
+          className="flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground/60"
+        >
+          <Copy className="size-3.5" />
+        </button>
+      </span>
+    );
+  }
   if (known === null) return null;
   return (
     <span className={cn("inline-flex items-center gap-1", known ? "text-foreground/80" : "text-muted-foreground")}>
       <Icon className="size-3.5" />
-      {known ? yes : no}
+      {known ? `${what} on file, not in this export` : `No ${what.toLowerCase()} on file`}
     </span>
   );
 }
@@ -123,8 +149,8 @@ function CardDialogBody({
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <Reach icon={Phone} known={card.hasPhone} yes="Phone on file" no="No phone on file" />
-          <Reach icon={Mail} known={card.hasEmail} yes="Email on file" no="No email on file" />
+          <Reach icon={Phone} what="Phone" value={card.phone} href={`tel:${(card.phone ?? "").replace(/[^\d+]/g, "")}`} known={card.hasPhone} />
+          <Reach icon={Mail} what="Email" value={card.email} href={`mailto:${card.email ?? ""}`} known={card.hasEmail} />
         </div>
       </header>
 

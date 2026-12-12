@@ -13,11 +13,17 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+# Optional contact columns. The event's export has only has_phone / has_email; a real export may carry the values.
+# They are shown on the staff laptop only and never go into the file for Claude. Matched case-insensitively.
+PHONE_COLUMNS = ("phone", "phone_number", "phone number", "home_phone", "mobile")
+EMAIL_COLUMNS = ("email", "email_address", "email address")
+
 KEPT = {
     "donors": (
         ["constituent_id", "constituent_type", "do_not_solicit"],
         ["constituent_id", "display_name", "constituent_type", "has_email", "has_phone", "do_not_solicit", "assigned_to",
-         "monthly_status", "monthly_amount", "giving_society_fy26", "volunteer_hours_last_12_mo", "events_attended"],
+         "monthly_status", "monthly_amount", "giving_society_fy26", "volunteer_hours_last_12_mo", "events_attended"]
+        + list(PHONE_COLUMNS) + list(EMAIL_COLUMNS),
     ),
     "gifts": (
         ["constituent_id", "gift_date", "amount"],
@@ -206,6 +212,8 @@ def read_files(files: list[tuple[str, bytes]]) -> DonorData:
                         "giving_society_fy26": get(row, "giving_society_fy26") or None,
                         "volunteer_hours_last_12_mo": to_number(get(row, "volunteer_hours_last_12_mo")),
                         "events_attended": [e.strip() for e in re.split(r"[;|]", get(row, "events_attended")) if e.strip()],
+                        "phone": next((v for v in (get(row, c) for c in PHONE_COLUMNS) if v), None),
+                        "email": next((v for v in (get(row, c) for c in EMAIL_COLUMNS) if v), None),
                     })
                 elif kind == "gifts":
                     gift_date, amount = to_iso_date(get(row, "gift_date")), to_number(get(row, "amount"))

@@ -72,7 +72,7 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
         {card.rank !== null && (
           <span
             className={cn(
-              "mt-px w-[18px] shrink-0 text-xs leading-5 font-semibold tabular-nums",
+              "mt-px min-w-[18px] shrink-0 text-xs leading-5 font-semibold tabular-nums",
               card.rank <= topCount ? "text-brand-ink" : "text-muted-foreground/70",
             )}
             aria-label={`Rank ${card.rank}`}
@@ -106,6 +106,8 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
                 Check status
               </Tag>
             )}
+            {card.thank && <Tag tone="warn" icon={Heart}>Thank first</Tag>}
+            {card.directors && <Tag tone="done">Director&apos;s donor</Tag>}
             {card.thank?.thankOnly && <Tag tone="warn">Thank only</Tag>}
             <NextTag action={card.nextAction} />
             {card.chance && (

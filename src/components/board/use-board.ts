@@ -6,7 +6,7 @@
 // browser's own storage so a refresh does not lose a morning of calls; donor files are not.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import type { Activity, CallResult, Channel, DonorData, EngineResult, ListName, Settings } from "@/types";
+import type { Activity, CallResult, Channel, DonorData, EngineResult, Settings } from "@/types";
 import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, loadSample, readDroppedFiles } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
@@ -17,7 +17,7 @@ import {
   ownersOf,
   STEP_DONATED,
   stepAfterContact,
-  waitingCounts,
+  waitingCount,
   type BoardFilters,
 } from "./pipeline";
 
@@ -86,7 +86,6 @@ export function useBoard() {
     const saved = readStored<Activity[]>(ACTIVITY_KEY);
     return Array.isArray(saved) ? saved : [];
   });
-  const [list, setList] = useState<ListName>("this_week");
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
   const loadCount = useRef(0);
 
@@ -249,8 +248,8 @@ export function useBoard() {
     return buildModel({ data, lists, everyone, settings: liveSettings, activities });
   }, [data, liveSettings, activities, engine]);
 
-  const columns = useMemo(() => (model ? buildColumns(model, list, filters) : []), [model, list, filters]);
-  const counts = useMemo(() => (model ? waitingCounts(model) : { this_week: 0, thank_first: 0, for_director: 0, gave_this_year: 0 }), [model]);
+  const columns = useMemo(() => (model ? buildColumns(model, filters) : []), [model, filters]);
+  const counts = useMemo(() => (model ? waitingCount(model) : { waiting: 0, reached: 0 }), [model]);
   const owners = useMemo(() => (data ? ownersOf(data) : []), [data]);
 
   const stepOf = useCallback(
@@ -338,18 +337,17 @@ export function useBoard() {
     settings,
     activities,
     model,
-    /** Donors on This week's list who have left the first column: reached, answered or gave. */
-    reached: model ? (model.source.lists.thisWeek.length - counts.this_week) : 0,
+    /** Donors who have left the first column: reached, answered or gave. */
+    reached: counts.reached,
     /** "on" when the Python back end is scoring the lists; "off" when the browser formula is. */
     engineState,
     modelReport: engine?.modelReport ?? null,
     tracking: engine?.tracking ?? null,
     lists: model?.source.lists ?? null,
     columns,
-    counts,
+    /** Donors still in the first column, before any filter. */
+    waiting: counts.waiting,
     owners,
-    list,
-    setList,
     filters,
     setFilters,
     loadSampleData,

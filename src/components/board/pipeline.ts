@@ -19,7 +19,6 @@ import type {
   Donor,
   DonorData,
   IsoDate,
-  ListName,
   NextStep,
   RankedDonor,
   Settings,
@@ -68,7 +67,7 @@ export interface HistoryEntry {
 }
 
 export interface BoardCard {
-  /** Unique on the board. The donor ID, or "thank:<gift id>" on the Thank first list. */
+  /** Unique on the board: the donor ID. */
   key: string;
   constituentId: string;
   name: string;
@@ -92,6 +91,11 @@ export interface BoardCard {
   givenSinceContact: number;
   hasPhone: boolean | null;
   hasEmail: boolean | null;
+  /** The number and address, when the export has them. Shown on screen only. */
+  phone: string | null;
+  email: string | null;
+  /** Assigned to the Director of Development, or a foundation: shown as a tag. */
+  directors: boolean;
 }
 
 export interface ColumnTotals {
@@ -462,6 +466,7 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     givenSinceContact: p.givenSinceContact,
     hasPhone: donor.has_phone,
     hasEmail: donor.has_email,
+    ...contactOf(donor, ranked, null),
   };
 }
 
@@ -490,19 +495,20 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
     givenSinceContact: 0,
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
+    ...contactOf(donor, r, null),
   };
 }
 
-function cardFromThank(model: BoardModel, t: ThankItem, step: string): BoardCard {
+function cardFromThank(model: BoardModel, t: ThankItem, step: string, rank: number | null = null): BoardCard {
   const donor = model.donorById.get(t.constituent_id);
   return {
-    key: `thank:${t.gift_id}`,
+    key: t.constituent_id,
     constituentId: t.constituent_id,
     name: t.display_name,
     type: t.constituent_type,
     owner: donor?.assigned_to ?? null,
     step,
-    rank: null,
+    rank,
     ranked: model.rankedById.get(t.constituent_id) ?? null,
     thank: t,
     yearlyValue: null,
@@ -517,7 +523,50 @@ function cardFromThank(model: BoardModel, t: ThankItem, step: string): BoardCard
     givenSinceContact: 0,
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
+    ...contactOf(donor, null, t),
   };
+}
+
+/** The Director's donors: assigned to the Director of Development, and all foundations. The same rule as the formula's. */
+export const isDirectors = (d: Pick<Donor, "constituent_type" | "assigned_to">) => d.constituent_type === "Foundation" || (d.assigned_to ?? "").toLowerCase().includes("director");
+
+/** Phone and email from the donor file (read in the browser) or from the back end's rows, whichever has them. */
+function contactOf(donor: Donor | undefined, ranked: RankedDonor | null, thank: ThankItem | null) {
+  return {
+    phone: donor?.phone || ranked?.phone || thank?.phone || null,
+    email: donor?.email || ranked?.email || thank?.email || null,
+    directors: donor ? isDirectors(donor) : false,
+  };
+}
+
+export interface ListEntry {
+  constituentId: string;
+  /** The formula's row. null for a donor who is here only to be thanked (they already gave this year). */
+  ranked: RankedDonor | null;
+  /** The gift waiting for a thank-you, when there is one. */
+  thank: ThankItem | null;
+}
+
+/**
+ * The one list, in the order to call: donors with a thank-you due first (thanking comes before asking),
+ * longest waiting first; then every scored donor, highest priority first. One entry per donor, no cap.
+ * The Director's donors are in it, ranked with everyone else.
+ */
+export function oneList(lists: Pick<CallLists, "thankFirst" | "all">): ListEntry[] {
+  const rankedById = new Map(lists.all.map((r) => [r.constituent_id, r]));
+  const entries: ListEntry[] = [];
+  const seen = new Set<string>();
+  for (const t of lists.thankFirst) {
+    if (seen.has(t.constituent_id)) continue; // two gifts waiting: the longest-waiting one stands for both
+    seen.add(t.constituent_id);
+    entries.push({ constituentId: t.constituent_id, ranked: rankedById.get(t.constituent_id) ?? null, thank: t });
+  }
+  for (const r of [...lists.all].sort((a, b) => a.rank - b.rank)) {
+    if (seen.has(r.constituent_id)) continue;
+    seen.add(r.constituent_id);
+    entries.push({ constituentId: r.constituent_id, ranked: r, thank: null });
+  }
+  return entries;
 }
 
 /** Has this donor left the first column? */
@@ -526,16 +575,11 @@ const inProgress = (model: BoardModel, id: string) => {
   return p !== undefined && p.step !== model.source.settings.steps[0];
 };
 
-/** How many are still waiting in the first column, per list. Shown on the list switch. */
-export function waitingCounts(model: BoardModel): Record<ListName, number> {
-  const { lists } = model.source;
-  const waiting = (ids: string[]) => ids.filter((id) => !inProgress(model, id)).length;
-  return {
-    this_week: waiting(lists.thisWeek.map((r) => r.constituent_id)),
-    thank_first: waiting(lists.thankFirst.map((t) => t.constituent_id)),
-    for_director: waiting(lists.forDirector.map((r) => r.constituent_id)),
-    gave_this_year: waiting((lists.gaveThisYear ?? []).map((r) => r.constituent_id)),
-  };
+/** How many are still waiting in the first column, and how many have left it (reached, answered or gave). */
+export function waitingCount(model: BoardModel): { waiting: number; reached: number } {
+  const waiting = oneList(model.source.lists).filter((e) => !inProgress(model, e.constituentId)).length;
+  const reached = [...model.progress.keys()].filter((id) => inProgress(model, id)).length;
+  return { waiting, reached };
 }
 
 function matches(card: BoardCard, filters: BoardFilters, asOf: IsoDate): boolean {
@@ -575,28 +619,23 @@ function totalsOf(cards: BoardCard[]): ColumnTotals {
   return totals;
 }
 
-/** The columns for one list, left to right, with the filters applied. */
-export function buildColumns(model: BoardModel, list: ListName, filters: BoardFilters): BoardColumn[] {
+/** The columns, left to right, with the filters applied. The first column is the whole one list, uncapped. */
+export function buildColumns(model: BoardModel, filters: BoardFilters): BoardColumn[] {
   const { lists, settings } = model.source;
   const steps = settings.steps;
   const first = steps[0];
   const byStep = new Map<string, BoardCard[]>(steps.map((s) => [s, []]));
 
-  // First column: the list in view, in the formula's order, minus anyone already in progress.
+  // First column: the one list, in the order to call, minus anyone already in progress. Ranked 1, 2, 3... as shown.
   const seen = new Set<string>();
-  if (list === "thank_first") {
-    for (const t of lists.thankFirst) {
-      if (inProgress(model, t.constituent_id)) continue;
-      byStep.get(first)!.push(cardFromThank(model, t, first));
-      seen.add(t.constituent_id);
-    }
-  } else {
-    const members = list === "this_week" ? lists.thisWeek : list === "for_director" ? lists.forDirector : (lists.gaveThisYear ?? []);
-    for (const r of members) {
-      if (inProgress(model, r.constituent_id)) continue;
-      byStep.get(first)!.push(cardFromRanked(model, r, r.rank, first));
-      seen.add(r.constituent_id);
-    }
+  let rank = 0;
+  for (const entry of oneList(lists)) {
+    if (inProgress(model, entry.constituentId)) continue;
+    rank += 1;
+    const card = entry.ranked ? cardFromRanked(model, entry.ranked, rank, first) : cardFromThank(model, entry.thank!, first, rank);
+    if (entry.ranked && entry.thank) Object.assign(card, { thank: entry.thank, statusLine: entry.thank.reason, nextAction: entry.thank.nextStep });
+    byStep.get(first)!.push(card);
+    seen.add(entry.constituentId);
   }
 
   // Every other column: donors in progress, most recent activity first.

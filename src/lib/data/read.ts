@@ -22,6 +22,10 @@ export interface TextFile {
   text: string;
 }
 
+/** Optional contact columns, under the names a real export may use. Shown on screen only; never in the file for Claude. */
+export const PHONE_COLUMNS = ["phone", "phone_number", "phone number", "home_phone", "mobile"];
+export const EMAIL_COLUMNS = ["email", "email_address", "email address"];
+
 /** The columns each file must have, and the ones we keep. Anything else is dropped on read. */
 export const KEPT_COLUMNS: Record<FileKind, { required: string[]; kept: string[] }> = {
   donors: {
@@ -39,6 +43,8 @@ export const KEPT_COLUMNS: Record<FileKind, { required: string[]; kept: string[]
       "giving_society_fy26",
       "volunteer_hours_last_12_mo",
       "events_attended",
+      ...PHONE_COLUMNS,
+      ...EMAIL_COLUMNS,
     ],
   },
   gifts: {
@@ -226,6 +232,8 @@ export function readFiles(files: TextFile[]): DonorData {
             .split(/[;|]/)
             .map((e) => e.trim())
             .filter(Boolean),
+          phone: PHONE_COLUMNS.map(get).find(Boolean) ?? null,
+          email: EMAIL_COLUMNS.map(get).find(Boolean) ?? null,
         });
       } else if (kind === "gifts") {
         const date = toIsoDate(get("gift_date"));

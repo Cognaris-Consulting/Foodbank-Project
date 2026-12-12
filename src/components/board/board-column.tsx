@@ -4,7 +4,6 @@ import { useState, type FormEvent } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { AnimatePresence, motion } from "motion/react";
 import { CircleCheck, Plus, Search } from "lucide-react";
-import type { ListName } from "@/types";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,8 @@ import { DonorCard } from "./donor-card";
 import { isDonatedStep, type BoardColumn as Column } from "./pipeline";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+/** Cards drawn at a time. The column count and totals always cover every card, drawn or not. */
+const PAGE = 50;
 
 /** One plain line under each built-in column name, so nobody has to guess what it is for. */
 const STEP_CAPTION: Record<string, string> = {
@@ -57,7 +58,7 @@ function EmptyColumn({ first, donated, filtered, onClearFilters }: { first: bool
       <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
         <CircleCheck className="size-5 text-leaf-ink" />
         <p className="text-sm font-medium">All caught up</p>
-        <p className="text-xs text-muted-foreground">Everyone on this list has been contacted.</p>
+        <p className="text-xs text-muted-foreground">Everyone on the list has been contacted.</p>
       </div>
     );
   }
@@ -74,7 +75,6 @@ function EmptyColumn({ first, donated, filtered, onClearFilters }: { first: bool
 export function BoardColumn({
   column,
   index,
-  list,
   topCount,
   filtered,
   dragging,
@@ -83,7 +83,6 @@ export function BoardColumn({
 }: {
   column: Column;
   index: number;
-  list: ListName;
   topCount: number;
   filtered: boolean;
   /** The step the card being dragged came from, or null when nothing is being dragged. */
@@ -96,6 +95,8 @@ export function BoardColumn({
   const donated = isDonatedStep(column.step);
   const canDrop = dragging !== null && dragging !== column.step;
   const { cards, totals } = column;
+  const [shown, setShown] = useState(PAGE);
+  const drawn = cards.slice(0, shown);
 
   // The line sits under the last top-ranked card, and only when it separates something.
   const above = cards.filter((c) => c.rank !== null && c.rank <= topCount).length;
@@ -120,14 +121,14 @@ export function BoardColumn({
       </header>
       {STEP_CAPTION[column.step] && <p className="-mt-1.5 px-3.5 pb-2 text-xs text-muted-foreground">{STEP_CAPTION[column.step]}</p>}
 
-      {/* Switching list swaps the first column in one go; within a list, cards glide to their new place. */}
-      <motion.div key={first ? list : "steady"} layoutScroll className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
+      {/* Cards glide to their new place. */}
+      <motion.div layoutScroll className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
         {cards.length === 0 ? (
           <EmptyColumn first={first} donated={donated} filtered={filtered} onClearFilters={onClearFilters} />
         ) : (
           <ul className="flex flex-col gap-1.5">
             <AnimatePresence initial={false} mode="popLayout">
-              {cards.flatMap((card, i) => {
+              {drawn.flatMap((card, i) => {
                 const item = (
                   <motion.li
                     key={card.key}
@@ -152,16 +153,21 @@ export function BoardColumn({
             </AnimatePresence>
           </ul>
         )}
+        {cards.length > drawn.length && (
+          <Button variant="outline" size="sm" className="mt-2 w-full bg-card" onClick={() => setShown(shown + PAGE)}>
+            Show {Math.min(PAGE, cards.length - drawn.length)} more
+            <span className="text-muted-foreground tabular-nums">({(cards.length - drawn.length).toLocaleString("en-US")} not shown)</span>
+          </Button>
+        )}
       </motion.div>
 
       <footer className="flex flex-col gap-1 border-t border-foreground/[0.07] px-3.5 py-2.5">
         {donated ? (
           <TotalRow label="Given after you reached out" value={totals.givenSinceContact} good title="Dollars these donors gave after the first contact" />
-        ) : first && list === "thank_first" ? (
-          <TotalRow label="Gifts waiting for a thank-you" value={totals.giftsToThank} />
         ) : (
           <>
             <TotalRow label="These donors give in a usual year" value={totals.yearlyValue} title="What the donors in this column give in a usual year, added up" />
+            {first && totals.giftsToThank > 0 && <TotalRow label="Gifts waiting for a thank-you" value={totals.giftsToThank} />}
           </>
         )}
       </footer>
