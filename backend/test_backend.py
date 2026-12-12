@@ -186,3 +186,120 @@ def test_service_runs_locally_and_does_not_leak():
     assert "access-control-allow-origin" not in cors.headers
     ok = client.get("/health", headers={"Origin": "http://localhost:3000"})
     assert ok.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+
+# ---------------------------------------------------------------- exports and the activity log
+
+
+def test_file_for_claude_has_no_names_ids_dates_or_exact_amounts(data):
+    import csv
+    import io
+    import re
+
+    from data import exports
+
+    lists = build_call_lists(data)
+    built = exports.file_for_claude(lists, data.donors)
+    assert built["hasNames"] is False and built["fileName"].endswith("no-names.csv")
+    text = built["content"].decode("utf-8")
+    lower = text.lower()
+    found = sum(1 for d in data.donors if d["display_name"].lower() in lower or d["constituent_id"].lower() in lower)
+    assert found == 0  # a count, so a failure never prints a name
+    assert not re.search(r"\b77\d{3}\b", text)  # no ZIP codes
+    assert not re.search(r"\b20\d\d-\d\d-\d\d\b|[A-Z][a-z]{2} \d{1,2}, 20\d\d", text)  # no dates
+    assert "$" not in text.replace("under $100", "").replace("$100 to $249", "").replace("$250 to $499", "").replace(
+        "$500 to $999", "").replace("$1,000 to $4,999", "").replace("$5,000 to $9,999", "").replace("$10,000 or more", "")
+    rows = list(csv.reader(io.StringIO(text)))
+    assert rows[0] == exports.CLAUDE_COLUMNS
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"])
+    assert all(re.match(r"^Donor \d{3}$", row[0]) for row in rows[1:])
+
+
+def test_file_for_claude_refuses_to_build_with_a_name_in_it(data):
+    from data import exports
+
+    lists = build_call_lists(data)
+    first = lists["thisWeek"][0]
+    leaky = {**lists, "thisWeek": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
+             + lists["thisWeek"][1:]}
+    with pytest.raises(exports.NamesInClaudeFile):
+        exports.file_for_claude(leaky, data.donors)
+
+
+def test_staff_files_as_csv_and_excel(data):
+    import csv
+    import io
+
+    from openpyxl import load_workbook
+
+    from data import exports
+
+    lists = build_call_lists(data)
+    as_csv = exports.this_week_file(lists, "csv")
+    assert as_csv["hasNames"] and "CONTAINS-NAMES" in as_csv["fileName"]
+    rows = list(csv.reader(io.StringIO(as_csv["content"].decode("utf-8"))))
+    assert rows[0][-5:] == ["decision", "decided_by", "contacted_on", "outcome", "notes"]
+    assert len(rows) - 1 == len(lists["thankFirst"]) + len(lists["thisWeek"]) + len(lists["forDirector"])
+    assert any(row[3] == lists["thisWeek"][0]["display_name"] for row in rows)
+
+    sheet = load_workbook(io.BytesIO(exports.this_week_file(lists, "xlsx")["content"])).active
+    assert sheet.max_row == len(rows)
+    assert [c.value for c in sheet[1]] == rows[0]
+
+    # A note that looks like a formula is written as text in both formats, and never runs.
+    risky = [{"id": "a", "constituent_id": lists["thisWeek"][0]["constituent_id"], "date": "2026-12-12", "step": "Contacted",
+              "channel": "called", "result": "spoke", "notes": '=HYPERLINK("http://x")'}]
+    text = exports.activities_file(risky, data.donors, "2026-12-11", "csv")["content"].decode("utf-8")
+    assert "\"'=HYPERLINK" in text
+    cell = load_workbook(io.BytesIO(exports.activities_file(risky, data.donors, "2026-12-11", "xlsx")["content"])).active["G2"]
+    assert cell.data_type == "s" and cell.value == '=HYPERLINK("http://x")'
+
+
+def test_activity_log_checks_what_it_saves(tmp_path):
+    from data import activity_log
+
+    path = tmp_path / "log.json"
+    saved = activity_log.add({"constituent_id": "C104201", "date": "2026-12-12", "step": "Contacted", "channel": "called",
+                              "result": "left_voicemail", "notes": "Call back Tuesday"}, path)
+    assert saved["id"] and activity_log.load(path) == [saved]
+    for bad in ({"constituent_id": "../x", "date": "2026-12-12", "step": "Contacted"},
+                {"constituent_id": "C1", "date": "12/12/2026", "step": "Contacted"},
+                {"constituent_id": "C1", "date": "2026-12-12", "step": "Contacted", "channel": "fax"},
+                {"constituent_id": "C1", "date": "2026-12-12", "step": "Contacted", "notes": "x" * 3000}):
+        with pytest.raises(activity_log.BadActivity):
+            activity_log.add(bad, path)
+    assert len(activity_log.load(path)) == 1
+    gifts = [{"constituent_id": "C104201", "gift_date": "2026-12-20", "amount": 50.0, "kind": "one_time"},
+             {"constituent_id": "C104201", "gift_date": "2026-12-01", "amount": 99.0, "kind": "one_time"}]
+    assert activity_log.with_gifts_since([saved], gifts)[0]["givenSinceContact"] == 50.0
+    assert activity_log.clear(path) == 1 and activity_log.load(path) == []
+
+
+def test_export_and_activity_calls(tmp_path, monkeypatch):
+    from api import app as app_module
+    from data import activity_log
+
+    monkeypatch.setattr(activity_log, "LOG_PATH", tmp_path / "log.json")
+    monkeypatch.setattr(activity_log.load, "__defaults__", (tmp_path / "log.json",))
+    monkeypatch.setattr(activity_log.add, "__defaults__", (tmp_path / "log.json",))
+    monkeypatch.setattr(activity_log.clear, "__defaults__", (tmp_path / "log.json",))
+    app_module._loaded.update({"data": None, "lists": None})
+    client = TestClient(app)
+
+    assert client.get("/export/this-week").status_code == 409  # nothing loaded yet
+    assert client.get("/sample", params={"model": "false"}).status_code == 200
+
+    for kind, has_names in (("this-week", "yes"), ("activities", "yes"), ("for-claude", "no")):
+        response = client.get(f"/export/{kind}")
+        assert response.status_code == 200 and response.headers["x-has-names"] == has_names
+        assert "attachment" in response.headers["content-disposition"]
+    assert client.get("/export/this-week", params={"format": "xlsx"}).content[:2] == b"PK"
+    assert client.get("/export/nope").status_code == 404
+    assert client.get("/export/this-week", params={"format": "exe"}).status_code == 400
+
+    posted = client.post("/activities", json={"constituent_id": "C106405", "date": "2026-11-01", "step": "Contacted", "channel": "emailed"})
+    assert posted.status_code == 200
+    listed = client.get("/activities").json()["activities"]
+    assert len(listed) == 1 and listed[0]["givenSinceContact"] > 0  # C106405 gave on Nov 30
+    assert client.post("/activities", json={"constituent_id": "C1", "date": "bad", "step": "x"}).status_code == 400
+    assert client.delete("/activities").json() == {"cleared": 1}

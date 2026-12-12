@@ -6,7 +6,7 @@
 //   const result = (await engineAnalyze(files, settings)) ?? null;
 //   const lists = result ? result.lists : buildCallLists(await readDroppedFiles(files), settings);
 
-import type { EngineResult, Settings } from "@/types";
+import type { Activity, EngineResult, Settings } from "@/types";
 
 /** This computer only. Never a remote address: files with names in them are sent here. */
 export const ENGINE_URL = "http://127.0.0.1:8000";
@@ -46,4 +46,43 @@ export async function engineAnalyze(files: File[], settings?: Partial<Settings>)
 /** The same answer for the built-in sample files. Returns null if the engine is not running. */
 export async function engineSample(): Promise<EngineResult | null> {
   return call("/sample");
+}
+
+// ------------------------------------------------------------ exports and the activity log
+
+export type ExportKind = "this-week" | "activities" | "for-claude";
+
+/**
+ * A link that downloads one of the three export files from the back end, for the files loaded last.
+ * Use it as the href of a plain <a download>. "for-claude" is always CSV and never has names.
+ */
+export function engineExportUrl(kind: ExportKind, format: "csv" | "xlsx" = "csv"): string {
+  return `${ENGINE_URL}/export/${kind}?format=${kind === "for-claude" ? "csv" : format}`;
+}
+
+/** An activity as the back end returns it. givenSinceContact fills the Donated column. */
+export type LoggedActivity = Activity & { givenSinceContact?: number };
+
+async function json<T>(path: string, init?: RequestInit): Promise<T | null> {
+  try {
+    const response = await fetch(ENGINE_URL + path, { ...init, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    return response.ok ? ((await response.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every logged activity, oldest first. null if the back end is not running. */
+export async function engineActivities(): Promise<LoggedActivity[] | null> {
+  return (await json<{ activities: LoggedActivity[] }>("/activities"))?.activities ?? null;
+}
+
+/** Saves one activity on the laptop. Returns it with its id, or null if it was not saved. */
+export async function engineLogActivity(activity: Omit<Activity, "id">): Promise<Activity | null> {
+  return json<Activity>("/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(activity) });
+}
+
+/** For a "Clear saved activity" button. Export the activities first. */
+export async function engineClearActivities(): Promise<number | null> {
+  return (await json<{ cleared: number }>("/activities", { method: "DELETE" }))?.cleared ?? null;
 }
