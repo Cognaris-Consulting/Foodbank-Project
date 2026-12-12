@@ -22,7 +22,16 @@ Install these four things. All are free.
 3. Say: **"Set me up."** Claude walks you through the rest (it follows `docs/SETUP.md`).
 4. When setup finishes, start a new Claude Code session before doing real work.
 
+## Event links
+
+- **Event repo** (the four problem briefs, submission and judging rules, README template): https://github.com/Houston-Claude-Community/impact-labs-december-2026
+- **MCFB builder pack** (how the food bank works today, data rules, every column explained): https://claude.ai/artifact/Mf748SfWgM36TQgaUY8AxN
+
+Submissions close at 3:30 PM.
+
 ## Where things are
+
+- `data/`: the event's 22 sample CSV files, all invented. Leave the two `ANSWER_KEY` files alone until the build is done; they are for testing afterwards.
 
 - `CLAUDE.md`: team rules every Claude session follows
 - `docs/roles/`: what each role owns
