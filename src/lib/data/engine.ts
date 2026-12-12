@@ -43,6 +43,15 @@ export async function engineAnalyze(files: File[], settings?: Partial<Settings>)
   return call("/analyze", { method: "POST", body });
 }
 
+/**
+ * Re-ranks the files loaded last with new settings. Use this when a slider moves: it answers in well
+ * under a second, because the prediction models are kept and not retrained. Returns null if the back
+ * end is not running or nothing has been loaded yet.
+ */
+export async function engineRerank(settings: Partial<Settings>): Promise<EngineResult | null> {
+  return call("/rank", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) }, 30_000);
+}
+
 /** The same answer for the built-in sample files. Returns null if the engine is not running. */
 export async function engineSample(): Promise<EngineResult | null> {
   return call("/sample");
@@ -85,6 +94,12 @@ export async function engineActivities(): Promise<LoggedActivity[] | null> {
 /** Saves one activity on the laptop. Returns it with its id, or null if it was not saved. */
 export async function engineLogActivity(activity: Omit<Activity, "id">): Promise<Activity | null> {
   return json<Activity>("/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(activity) });
+}
+
+/** Sends the screen's whole log, so the back end's copy (and its export) always matches what is on screen. */
+export async function engineSaveActivities(activities: Activity[]): Promise<boolean> {
+  const saved = await json<{ saved: number }>("/activities", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(activities) });
+  return saved !== null;
 }
 
 /** For a "Clear saved activity" button. Export the activities first. */

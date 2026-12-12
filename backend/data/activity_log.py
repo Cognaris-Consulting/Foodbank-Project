@@ -2,7 +2,8 @@
 
 It holds donor IDs and whatever staff type in the notes box, so it is never committed and never leaves the laptop.
 
-It is append-only. Each record has a `source`:
+The tool's own records are append-only; the screen may replace staff's records with its copy (replace_all).
+Each record has a `source`:
   staff   typed or dragged by a person in the tool (records written before `source` existed read as staff)
   export  written by re-sync: a gift in a new export moved the card to Donated (has gift_id, amount, gift_date)
   crm     written by re-sync: a contact made in Raiser's Edge outside the tool (has crm_key)
@@ -47,9 +48,10 @@ def _save(activities: list[dict], path: Path) -> None:
     temporary.replace(path)  # the log is never left half-written
 
 
-def add(activity: dict, path: Path | None = None) -> dict:
-    """Checks one activity and appends it. Returns it with its new id."""
-    path = path or LOG_PATH
+def _checked(activity: dict) -> dict:
+    """Checks one activity typed or dragged by staff. Returns a clean copy with an id, or raises BadActivity."""
+    if not isinstance(activity, dict):
+        raise BadActivity("An activity could not be read.")
     cid, date, step = activity.get("constituent_id"), activity.get("date"), activity.get("step")
     channel, result, notes = activity.get("channel"), activity.get("result"), activity.get("notes") or ""
     if not isinstance(cid, str) or not re.match(r"^[A-Za-z0-9_-]{1,40}$", cid):
@@ -64,8 +66,16 @@ def add(activity: dict, path: Path | None = None) -> dict:
         raise BadActivity("The result must be no_answer, left_voicemail or spoke.")
     if not isinstance(notes, str) or len(notes) > MAX_NOTES:
         raise BadActivity("The notes are too long.")
-    saved = {"id": uuid.uuid4().hex, "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel,
-             "result": result, "notes": notes, "source": "staff"}
+    given = activity.get("id")
+    return {"id": given if isinstance(given, str) and re.match(r"^[A-Za-z0-9_-]{1,64}$", given) else uuid.uuid4().hex,
+            "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel, "result": result, "notes": notes,
+            "source": "staff"}
+
+
+def add(activity: dict, path: Path | None = None) -> dict:
+    """Checks one activity and appends it. Returns it with its id."""
+    path = path or LOG_PATH
+    saved = _checked(activity)
     with _lock:
         activities = load(path)
         if len(activities) >= MAX_ACTIVITIES:
@@ -73,6 +83,35 @@ def add(activity: dict, path: Path | None = None) -> dict:
         activities.append(saved)
         _save(activities, path)
     return saved
+
+
+def replace_all(activities: list, path: Path | None = None) -> int:
+    """Replaces staff's part of the log with the screen's copy, so an Undo on screen is an undo here too. Every entry is
+    checked. Records the tool wrote itself (re-sync's moves to Donated, Raiser's Edge contacts, undos) are not on the
+    screen's copy and are kept, in place: the screen's log must not erase what an export showed. A staff record the
+    screen no longer has is dropped; one it changed is updated where it stood; a new one is added at the end.
+    Returns how many records the screen sent."""
+    path = path or LOG_PATH
+    if not isinstance(activities, list) or len(activities) > MAX_ACTIVITIES:
+        raise BadActivity("The activity log could not be read.")
+    with _lock:
+        current = load(path)
+        tool_ids = {a.get("id") for a in current if source_of(a) != "staff"}
+        # A tool-written record sent back by the screen stays as the back end wrote it.
+        cleaned = [_checked(a) for a in activities if not (isinstance(a, dict) and a.get("id") in tool_ids)]
+        incoming = {a["id"]: a for a in cleaned}
+        merged, placed = [], set()
+        for a in current:
+            if source_of(a) != "staff":
+                merged.append(a)
+            elif a.get("id") in incoming and a["id"] not in placed:
+                merged.append(incoming[a["id"]])
+                placed.add(a["id"])
+        merged += [a for a in cleaned if a["id"] not in placed and not placed.add(a["id"])]
+        if len(merged) > MAX_ACTIVITIES:
+            raise BadActivity("The activity log is full. Export it, then clear it.")
+        _save(merged, path)
+    return len(activities)
 
 
 def clear(path: Path | None = None) -> int:

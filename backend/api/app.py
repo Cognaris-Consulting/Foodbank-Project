@@ -10,7 +10,9 @@ Start it from the backend folder:   .venv/Scripts/python run.py serve
 
 from __future__ import annotations
 
+import hashlib
 import json
+import threading
 from pathlib import Path
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
@@ -20,7 +22,8 @@ from fastapi.responses import Response
 from data import activity_log, claude_codes, exports, resync
 from data.next_week import make_next_week
 from data.files import DonorData, read_files, read_folder
-from logic.engine import ENGINE_VERSION, analyze
+from logic.engine import ENGINE_VERSION, analyze, train
+from logic.formula import DEFAULT_SETTINGS
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_FILES = 12
@@ -31,27 +34,50 @@ app = FastAPI(title="MCFB donor engine", version=ENGINE_VERSION, docs_url=None, 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
 
 # The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
 # One person uses this at a time, on one laptop. Nothing here is written to disk.
-_loaded: dict = {"data": None, "lists": None}
+_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None, "changes": None}
+# One piece of work at a time. A page can ask twice at once (a double click, a reload); the second waits its turn.
+_work = threading.Lock()
 
 
-def _remember(data: DonorData, result: dict) -> dict:
-    _loaded["data"], _loaded["lists"] = data, result["lists"]
+def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fingerprint: str) -> dict:
+    """Trains the models once per set of files and as-of date, then keeps them for fast re-ranks."""
+    as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
+    with _work:
+        same = _loaded["fingerprint"] == fingerprint and _loaded["trainedAsOf"] == as_of and _loaded["trained"] is not None
+        trained = _loaded["trained"] if same else train(data, as_of) if with_model else None
+        result = analyze(data, settings, with_model=False, trained=trained)
+        _loaded.update({"data": data, "lists": result["lists"], "trained": trained,
+                        "trainedAsOf": as_of if trained is not None else None, "fingerprint": fingerprint})
     return result
 
 
-def _load(data: DonorData, settings: dict, model: bool) -> dict:
+def _steps(settings: dict) -> list[str] | None:
+    steps = settings.get("steps")
+    return steps if isinstance(steps, list) and len(steps) >= 2 and all(isinstance(x, str) for x in steps) else None
+
+
+def _digest(files: list[tuple[str, bytes]]) -> str:
+    """Which files these are, for reusing the trained models. (Re-sync has its own fingerprint, from the content.)"""
+    digest = hashlib.sha256()
+    for name, content in sorted(files):
+        digest.update(name.encode("utf-8") + b"\0" + hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+def _load(data: DonorData, settings: dict, model: bool, fingerprint: str) -> dict:
     """Score the export, then re-sync the board with it. Gifts after the default as-of date move the lists too."""
     settings = resync.effective_settings(settings, data)
-    result = analyze(data, settings, with_model=model)
-    resync.sync(data, result, steps=settings.get("steps"))
-    return _remember(data, result)
+    result = _analyze_and_remember(data, settings, model, fingerprint)
+    resync.sync(data, result, steps=_steps(settings))
+    _loaded["changes"] = result["changes"]
+    return result
 
 
 def _sample_files() -> list[tuple[str, bytes]]:
@@ -94,8 +120,7 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
             raise HTTPException(status_code=413, detail="A file is larger than 20 MB.")
         loaded.append((f.filename or "file", content))
     try:
-        data = read_files(loaded)
-        return _load(data, _settings(settings), model)
+        return _load(read_files(loaded), _settings(settings), model, _digest(loaded))
     except HTTPException:
         raise
     except Exception:
@@ -108,8 +133,7 @@ def sample(model: bool = True) -> dict:
     """The same answer for the invented sample files that ship with the tool."""
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
-    data = read_folder(SAMPLE_DIR)
-    return _load(data, {}, model)
+    return _load(read_folder(SAMPLE_DIR), {}, model, "sample")
 
 
 @app.get("/sample/next-week")
@@ -119,7 +143,29 @@ def sample_next_week(model: bool = True) -> dict:
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
     files, _plan = make_next_week(_sample_files(), activity_log.load())
-    return _load(read_files(files), {}, model)
+    return _load(read_files(files), {}, model, _digest(files))
+
+
+@app.post("/rank")
+def rank(settings: dict = Body(default={})) -> dict:
+    """Re-ranks the files loaded last with new settings (for the sliders). Fast: the models are not retrained
+    unless the as-of date changed. Carries the board (stage, offList) and the last load's `changes`; it never re-syncs."""
+    data, _ = _need_loaded()
+    if not isinstance(settings, dict):
+        raise HTTPException(status_code=400, detail="Settings could not be read.")
+    try:
+        settings = resync.effective_settings(settings, data)
+        as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
+        with _work:
+            if _loaded["trained"] is not None and _loaded["trainedAsOf"] != as_of:
+                _loaded.update({"trained": train(data, as_of), "trainedAsOf": as_of})
+            result = analyze(data, settings, with_model=False, trained=_loaded["trained"])
+            _loaded["lists"] = result["lists"]
+        resync.attach_board(result, data, activity_log.load(), _steps(settings))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Those settings could not be used.") from None
+    result["changes"] = _loaded.get("changes")
+    return result
 
 
 @app.get("/export/{kind}")
@@ -165,6 +211,16 @@ def add_activity(activity: dict = Body(...)) -> dict:
     """Send { constituent_id, date, step, channel?, result?, notes? }. Returns it with its id."""
     try:
         return activity_log.add(activity)
+    except activity_log.BadActivity as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
+
+
+@app.put("/activities")
+def replace_activities(activities: list = Body(...)) -> dict:
+    """Send the screen's whole log. The back end keeps the same copy of staff's records, so exports and Undo stay in
+    step. Records re-sync wrote (source export, crm or undo) are kept even though the screen does not send them."""
+    try:
+        return {"saved": activity_log.replace_all(activities)}
     except activity_log.BadActivity as problem:
         raise HTTPException(status_code=400, detail=str(problem)) from None
 

@@ -287,3 +287,35 @@ def test_next_week_sample_loaded_twice_is_the_same_export(client):
     assert make_next_week(sample_files(), activity_log.load())[0] == files_before
     twice = client.get("/sample/next-week?model=false").json()
     assert twice["changes"]["sameAsLast"] and staff_count() == count
+
+
+# ------------------------------------------------------------------ the wired board (main) and re-sync together
+
+
+def test_the_screens_whole_log_never_erases_a_resync_move(client, week):
+    """The wired board saves its whole log with PUT /activities after every change. That must replace staff's records
+    only: a move to Donated seen in an export stays, Undo still works, and /rank (the sliders) shows the stage."""
+    result = upload(client, week["files"])
+    moved = result["changes"]["movedToDonated"][0]
+    cid, activity_id = moved["constituent_id"], moved["activity_id"]
+    staff = [a for a in activity_log.load() if activity_log.source_of(a) == "staff"]
+    # The screen's copy: staff's records only, the first one undone on screen (dropped), plus a new one.
+    screen = [{k: a[k] for k in ("id", "constituent_id", "date", "step", "channel", "result", "notes")} for a in staff[1:]]
+    screen.append({"id": "anewscreen1", "constituent_id": week["caller"], "date": "2026-12-15", "step": "Contacted",
+                   "channel": "emailed", "result": None, "notes": ""})
+    assert client.put("/activities", json=screen).json() == {"saved": len(screen)}
+    log_now = activity_log.load()
+    assert staff[0]["id"] not in {a["id"] for a in log_now}
+    assert {a["id"] for a in log_now if activity_log.source_of(a) == "staff"} == {a["id"] for a in screen}
+    assert any(a["id"] == activity_id and a["source"] == "export" for a in log_now)
+    assert stages()[cid] == "Donated"
+    # A tool record sent back by the screen is kept as the back end wrote it, not turned into a staff record.
+    echoed = screen + [{**next(a for a in log_now if a["id"] == activity_id), "source": "staff", "amount": 1}]
+    client.put("/activities", json=echoed)
+    assert next(a for a in activity_log.load() if a["id"] == activity_id)["amount"] == moved["amount"]
+    ranked = client.post("/rank", json=FULL_SETTINGS).json()
+    rows = {r["constituent_id"]: r["stage"] for key in ("thisWeek", "forDirector", "all") for r in ranked["lists"][key]}
+    rows.update({c["constituent_id"]: c["stage"] for c in ranked["offList"]})
+    assert rows[cid] == "Donated" and ranked["changes"]["movedToDonated"]
+    assert client.post(f"/activities/{activity_id}/undo").status_code == 200
+    assert stages()[cid] != "Donated"

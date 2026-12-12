@@ -20,6 +20,11 @@ from collections import defaultdict
 from datetime import date
 
 import numpy as np
+import pandas as pd  # noqa: F401  (loaded here, once, so two requests can never load it at the same time)
+import sklearn.calibration  # noqa: F401
+import sklearn.ensemble  # noqa: F401
+import sklearn.inspection  # noqa: F401
+import sklearn.metrics  # noqa: F401
 
 from data.files import DonorData
 

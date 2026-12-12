@@ -177,6 +177,10 @@ def test_service_runs_locally_and_does_not_leak():
     body = response.json()
     assert len(body["lists"]["thisWeek"]) == 10
     assert all("likelihood" in r and "size" in r for r in body["lists"]["thisWeek"])
+    # "everyone" leaves nobody out for a recent contact, so the board can show cards in Contacted and Responded.
+    listed = {r["constituent_id"] for r in body["lists"]["all"]}
+    everyone = {r["constituent_id"] for r in body["everyone"]}
+    assert listed < everyone and len(everyone) - len(listed) == body["lists"]["leftOut"]["contactedRecently"]
     assert body["modelReport"]["available"] is False
     # A bad request gets a plain message, never file contents or a stack trace.
     bad = client.post("/analyze", files=files[:1], data={"settings": "{not json"})
@@ -323,7 +327,8 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     monkeypatch.setattr(activity_log.load, "__defaults__", (tmp_path / "log.json",))
     monkeypatch.setattr(activity_log.add, "__defaults__", (tmp_path / "log.json",))
     monkeypatch.setattr(activity_log.clear, "__defaults__", (tmp_path / "log.json",))
-    app_module._loaded.update({"data": None, "lists": None})
+    monkeypatch.setattr(activity_log.replace_all, "__defaults__", (tmp_path / "log.json",))
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None})
     client = TestClient(app)
 
     assert client.get("/export/this-week").status_code == 409  # nothing loaded yet
@@ -348,4 +353,49 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     listed = client.get("/activities").json()["activities"]
     assert len(listed) == 1 and listed[0]["givenSinceContact"] > 0  # C106405 gave on Nov 30
     assert client.post("/activities", json={"constituent_id": "C1", "date": "bad", "step": "x"}).status_code == 400
+    whole = [{"id": "a1", "constituent_id": "C106405", "date": "2026-11-02", "step": "Responded", "channel": None, "result": None, "notes": ""}]
+    assert client.put("/activities", json=whole).json() == {"saved": 1}
+    assert [x["id"] for x in client.get("/activities").json()["activities"]] == ["a1"]
+    assert client.put("/activities", json=[{"constituent_id": "../x", "date": "2026-11-02", "step": "x"}]).status_code == 400
+    assert len(client.get("/activities").json()["activities"]) == 1  # a bad log replaces nothing
     assert client.delete("/activities").json() == {"cleared": 1}
+
+
+def test_rerank_is_fast_and_keeps_the_model():
+    import time
+
+    from api import app as app_module
+
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None})
+    client = TestClient(app)
+    assert client.post("/rank", json={}).status_code == 409  # nothing loaded yet
+    first = client.get("/sample").json()
+    assert first["modelReport"]["available"] is True
+    started = time.perf_counter()
+    again = client.post("/rank", json={"weights": {"timing": 100, "givingHabit": 0, "connection": 0}, "listSize": 12}).json()
+    assert time.perf_counter() - started < 2.0  # a slider move must not retrain the models
+    assert len(again["lists"]["thisWeek"]) == 12
+    assert again["modelReport"] == first["modelReport"]
+    assert [r["model"] for r in again["lists"]["all"]][:5] != [None] * 5
+    assert [r["constituent_id"] for r in again["lists"]["all"]] != [r["constituent_id"] for r in first["lists"]["all"]]
+    # The exports follow the latest ranking.
+    assert again["lists"]["thisWeek"][0]["constituent_id"] in client.get("/export/this-week").text
+    assert client.post("/rank", json={"weights": "nonsense"}).status_code == 400
+
+
+def test_two_requests_at_once_both_answer():
+    """A page can ask twice at the same moment. Both must answer, and the models are trained once."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from api import app as app_module
+
+    app_module._loaded.update({"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None})
+    client = TestClient(app)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        answers = list(pool.map(lambda _: client.get("/sample"), range(3)))
+    assert [a.status_code for a in answers] == [200, 200, 200]
+    assert all(a.json()["modelReport"]["available"] for a in answers)
+    started = time.perf_counter()
+    assert client.get("/sample").status_code == 200  # the same files again: nothing is retrained
+    assert time.perf_counter() - started < 3.0

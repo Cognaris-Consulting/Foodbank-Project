@@ -24,35 +24,42 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `GET /health` | nothing | `{ ok: true, engine, version }`. Use it to check the back end is running. |
 | `GET /sample` | optional `?model=false` to skip the models | `EngineResult` for the invented sample files |
 | `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
-
+| `POST /rank` | JSON of any `Settings` fields, for example `{"weights": {"timing": 60}}` | `EngineResult` for the files loaded last. **Use this when a slider moves:** it answers in under a second, because the models are kept and not retrained |
 | `GET /export/this-week?format=csv` or `xlsx` | nothing; uses the files loaded last | This week's list, with names, as a download |
 | `GET /export/activities?format=csv` or `xlsx` | nothing | Every logged activity, with names, for staff to upload to Raiser's Edge |
 | `GET /export/for-claude` | optional `?detail=deidentified` | The file for Claude: CSV, never names. By default it has the donor ID and the real values. With `detail=deidentified` it has a random code and bands. The header `X-Has-Names` says `no` |
 | `GET /activities` | nothing | `{ activities: [...] }`. With files loaded, each has `givenSinceContact`, which fills the Donated column |
 | `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes? }` | The saved activity, with its `id` |
+| `PUT /activities` | JSON list: the screen's whole log | `{ saved: n }`. The screen sends this after every change, so an Undo on screen is an undo here too. It replaces staff's records only: records re-sync wrote (`source` `export`, `crm`, `undo`) are kept |
 | `DELETE /activities` | nothing | `{ cleared: n }`, for a "Clear saved activity" button |
 | `POST /activities/{id}/undo` | nothing | The undo record. The card goes back to the column it had without that activity. `404` if the id is unknown, `400` if already undone |
 | `GET /sample/next-week` | optional `?model=false` | `EngineResult` for an invented "next week's export" (see Re-sync below) |
 | `POST /review/dismiss` | JSON `{ key }` from `changes.needsReview` | `{ dismissed: key }`, or `404` |
 | `POST /reset-sync` | nothing | `{ reset: true }`. Forgets the previous export; the next load is a fresh baseline. The activity log is kept |
 
-The exports answer `409` until files or the sample have been loaded.
+`/rank` and the exports answer `409` until files or the sample have been loaded. Loading takes about ten seconds
+with the models (show a loading state); send `model=false` to skip them and answer at once.
 
 `EngineResult` (see `src/types/index.ts`):
 
 - `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
 - Send `settings` with `weights` to move the sliders, for example `{"weights": {"timing": 60, "capacity": 0}}`. Any weight left out keeps its default.
+- `everyone`: every donor with a reason to contact, with nobody left out for a recent contact. The board uses it for cards that have moved past the first column.
 - `tracking`: `TrackingCount[]`, for example "5 of 23 meetings were followed by a gift within 60 days".
 - `modelReport`: how the prediction models did when tested against the same date last year. Show it on screen.
 - `files`, `warnings`, `latestGiftDate`: what was read, and plain sentences to show if something was wrong with a file.
 
 - `changes`, `steps`, `offList`: re-sync on each new export (below). Every `RankedDonor` also has `stage` and `givenSinceContact`.
+  `POST /rank` carries `stage`, `steps` and `offList` too, and repeats the last load's `changes`; it never re-syncs.
+
+Requests are handled one at a time, and loading the same files again reuses the trained models, so a page that asks twice is safe.
 
 Errors come back as `{ "detail": "plain sentence" }` with status 400, 413 or 500. File contents are never echoed.
 
 From the screen, use the helpers already in `src/lib/data/engine.ts`: `engineIsRunning()`, `engineSample()`,
-`engineAnalyze(files, settings)`, `engineExportUrl(kind, format)`, `engineActivities()`, `engineLogActivity(activity)`,
-`engineClearActivities()`, `engineUndoActivity(id)`, `engineDismissReview(key)`, `engineSampleNextWeek()` and `engineResetSync()`. Each returns `null` if the back end is not running.
+`engineAnalyze(files, settings)`, `engineRerank(settings)`, `engineExportUrl(kind, format, detail)`, `engineActivities()`,
+`engineLogActivity(activity)`, `engineSaveActivities(activities)`, `engineClearActivities()`, `engineUndoActivity(id)`,
+`engineDismissReview(key)`, `engineSampleNextWeek()` and `engineResetSync()`. Each returns `null` (or `false`) if the back end is not running.
 
 ### What the file for Claude holds
 
