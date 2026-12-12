@@ -374,8 +374,9 @@ export function buildModel(source: BoardSource): BoardModel {
       const keeps = lastGift !== null && lastTool.date >= lastGift.date && (lastTool.channel === null || lastTool.step === STEP_THANKED);
       step = steps.includes(lastTool.step) ? lastTool.step : steps[0];
       if (lastGift !== null && !keeps) step = STEP_DONATED;
-      // Without a gift in this round nobody can be in Donated or Thanked.
-      if (lastGift === null && isDonatedStep(step)) step = steps[0];
+      // Without a gift in this round a logged contact cannot put anyone in Donated or Thanked. A card staff
+      // dragged there stays: they know of a gift the file does not hold yet.
+      if (lastGift === null && isDonatedStep(step) && lastTool.channel !== null) step = steps[0];
     } else if (lastGift !== null) {
       step = STEP_DONATED;
     } else if (quietExport.length > 0) {
@@ -432,7 +433,11 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   const ranked = model.rankedById.get(id) ?? null;
   const donated = isDonatedStep(p.step);
   let overdue: Overdue | null = null;
-  if (p.step === STEP_DONATED && p.lastGift) overdue = overdueOf(daysBetween(p.lastGift.date, asOf), 3, 21, "for a thank-you");
+  // Days since the gift, or since staff last did something with the card here (a move by hand counts), whichever
+  // is later. A card the tool put in Donated by itself, because of a gift in the file, counts from the gift.
+  const lastHere = p.history.find((e) => e.source === "tool")?.date ?? null;
+  const thankFrom = p.lastGift && lastHere && lastHere > p.lastGift.date ? lastHere : p.lastGift?.date;
+  if (p.step === STEP_DONATED && thankFrom) overdue = overdueOf(daysBetween(thankFrom, asOf), 3, 21, "for a thank-you");
   else if (!donated && p.lastActivityDate) overdue = overdueOf(daysBetween(p.lastActivityDate, asOf), 7, 30, "for a follow-up");
   // The newest entry that says something about the donor, not a thank-you card from the export.
   const latest = p.history.find((e) => e.source === "tool" || e.kind !== null) ?? null;
