@@ -38,7 +38,7 @@ What opens from the screen:
 
 ## Where personal information goes
 
-The tool is a plain program that runs in the browser on a staff laptop. **Claude built it. Claude is not a step in it.** Nothing is uploaded to any server.
+The tool is a plain program that runs on a staff laptop: a Python back end and a web page, both on that one machine. **Claude built it. Claude is not a step in it.** Nothing leaves the laptop.
 
 The CEO on names inside a local tool: "if it's local, all day, every day."
 
@@ -179,17 +179,24 @@ For each contact type, show how many contacts were followed by a gift within 60 
 
 ## Who builds what
 
-No API routes. Everything runs in the browser.
+**The back end is built in Python** (Tyler, noon). The screen stays Next.js. Both run on the same laptop.
+
+- **Python lives in `backend/`.** It reads the dropped files, runs the formula, keeps the activity log and writes the export files.
+- **The screen talks to Python over a local address** (`http://127.0.0.1:8000`). The Python program must listen on `127.0.0.1` only, never `0.0.0.0`, so no other machine can reach it. That is what keeps "nothing leaves the laptop" true.
+- **Back end 1 writes the list of calls** the screen can make in `backend/README.md` and lands it first, the way the shared types landed first. Keep the same field names as `src/types/index.ts` so the front end's work so far still fits.
+- **The TypeScript code in `src/lib/data/` and `src/lib/logic/` is the working reference.** It is tested and it runs. Port it to Python piece by piece; do not redesign it on the way. Leave it in place until the Python version passes the same checks, so `main` always has a formula that works.
+- **Tests:** `pytest` in `backend/`. `npm run build` and `npm test` still have to pass for the screen.
+- **To run:** two commands, one for Python and one for the screen. Put both in the README.
 
 | Role | Builds |
 |---|---|
 | Orchestrator | This plan, merging, questions to the food bank |
-| Front end | The one-screen pipeline board, card pop-up, Settings, Export menu, drop area |
-| Back end 1 (data) | Reading the files, the column allow-list, shared types in `src/types/`, sample loader, the invented capacity file, the three export files |
-| Back end 2 (logic) | The formula, chance of giving, flags, reasons, next step, the three lists, tracking counts, with tests |
+| Front end | The one-screen pipeline board, card pop-up, Settings, Export menu, drop area. Builds on placeholder data shaped like `src/types/` until the Python calls land |
+| Back end 1 (data) | In Python, `backend/data/` and `backend/api/`: reading the files (CSV and Excel), the column allow-list, the calls the screen makes, the invented capacity file, the three export files |
+| Back end 2 (logic) | In Python, `backend/logic/`: the two-value formula, chance of giving, reasons, next step, the three lists, tracking counts, with tests |
 | Flex + video | Testing on the sample files, the README from the event's template, the 90-second demo video |
 
-Sample data is in `data/` (the four `p2_` files). The browser cannot read that folder directly, so Back end 1 copies those four files to `public/sample/` for the "load sample" button. Leave the `ANSWER_KEY` files alone.
+Sample data is in `data/` (the four `p2_` files); Python reads them from there for the "load sample" button. Leave the `ANSWER_KEY` files alone.
 
 ## Today
 
@@ -203,11 +210,13 @@ Sample data is in `data/` (the four `p2_` files). The browser cannot read that f
 | 3:00 | README finished: what it does, who it is for, what is real and what is faked |
 | 3:15 | Repo public, submit. Deadline 3:30 |
 
+**The switch to Python at noon puts checkpoint 1 at risk.** If the Python back end cannot serve a ranked list by 1:30, demo on the TypeScript formula already on `main` and say so in the README.
+
 If we fall behind, cut in this order:
 
 1. The file for Claude
 2. Drag and drop (use buttons)
-3. Excel input (ask for CSV instead; reading Excel needs one added package)
+3. Excel input (ask for CSV instead)
 4. "+ Add step"
 5. Capacity file upload (keep the built-in invented one)
 6. Tracking counts

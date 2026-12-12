@@ -6,10 +6,12 @@ One-day team build (Sat Dec 12) for the Montgomery County Food Bank. Five people
 If `CLAUDE.local.md` does not exist at the repo root, read `docs/SETUP.md` and follow it before doing anything else. If it exists, setup is done: do not open `docs/SETUP.md`.
 
 ## Stack
-- Next.js (App Router) + TypeScript, Tailwind, shadcn/ui. One project, one language.
-- No API routes and no server: everything runs in the browser (see `docs/plan.md`). Back end 1 owns the data library in `src/lib/data/` and the shared types in `src/types/`.
+- Two parts on one laptop: the screen is Next.js (App Router) + TypeScript, Tailwind, shadcn/ui; the back end is Python in `backend/`.
+- The screen calls the Python back end at `http://127.0.0.1:8000`. Python listens on `127.0.0.1` only, never `0.0.0.0`: donor data must not leave the laptop. No Next.js API routes. See `docs/plan.md`.
+- The TypeScript in `src/lib/data/` and `src/lib/logic/` is the tested reference. Port it to Python; leave it in place until the Python version passes the same checks.
 - The app does not call the Claude API unless Tyler says so.
-- `npm run dev` to run. Before every PR: `npm run build` and `npm test` must pass.
+- `npm run dev` runs the screen. Before every PR: `npm run build` and `npm test` must pass, and `pytest` in `backend/` once it exists.
+- Never commit `.venv/` or `__pycache__/`.
 - Unsure of a Next.js API? Check `node_modules/next/dist/docs/` first; this version may differ from what you remember.
 
 ## Ownership
@@ -19,8 +21,8 @@ Your person's role is in `CLAUDE.local.md`. Edit only that role's folders.
 |---|---|
 | Orchestrator (Tyler) | `CLAUDE.md`, `docs/`, `.claude/` |
 | Front end | `src/app/` (not `api/`), `src/components/`, `public/` |
-| Back end 1: data + API | `src/app/api/`, `src/lib/data/`, `src/types/` |
-| Back end 2: logic | `src/lib/logic/` |
+| Back end 1: data + API | `backend/data/`, `backend/api/`, `backend/README.md`, `src/types/`, `src/lib/data/` (reference) |
+| Back end 2: logic | `backend/logic/`, `src/lib/logic/` (reference) |
 | Flex + video | works in another role's folders at that owner's request |
 
 Need a change outside your folders? Don't make it. Tell your person who owns it.

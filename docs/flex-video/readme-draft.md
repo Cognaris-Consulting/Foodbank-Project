@@ -62,7 +62,7 @@ To run it on your own computer, install Node.js 20 or newer, then:
 
 ## How it works
 
-It is one web page that runs in the browser on a staff laptop. Donor files are read there and are not sent to a server.
+It is one web page and a small Python program, both running on a staff laptop. Donor files are read there and never leave it.
 
 **Claude built it. Claude is not a step in it.** We used Claude Code to plan, write and test the tool. The ranking is plain arithmetic, so staff can see why any donor is on the list and change the weights with sliders.
 

@@ -48,6 +48,6 @@ Decide now who presents and who drives the laptop. Questions to expect:
 - **"How do you know the ranking is right?"** We don't yet. The weights are placeholders that staff set, and every score shows its reason.
 - **"Is this predicting who will give?"** It shows what share of similar donors gave last year, and how many that is based on.
 - **"Where does capacity come from?"** Today it's invented. We tested the method on the county's public property file with one public building. Using it on donors would need the food bank's approval.
-- **"What about donor privacy?"** Files are read in the browser and not uploaded. The file for Claude has no names.
+- **"What about donor privacy?"** Files are read by a program on the staff laptop and never leave it. The file for Claude has no names.
 - **"What if the list is full of people who were about to give anyway?"** Good question, and the reason the tool shows the chance of giving beside the rank. See [the check](chance-of-giving-check.md).
 - **"Who runs it on Monday?"** [The owner, once the food bank names one]
