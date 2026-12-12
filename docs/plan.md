@@ -19,11 +19,12 @@ The Montgomery County Food Bank's development team needs to know which donors to
 
 The pipeline is the whole tool. One page, laid out like a sales pipeline board.
 
-- **Columns, left to right:** To call, Called, Responded, Donated, and "+ Add step" so staff can add their own steps.
+- **Columns, left to right:** To contact, Contacted, Responded, Donated, and "+ Add step" so staff can add their own steps.
+- **Contacted covers every channel.** A tag on the card says how: Called, Emailed or Mailed (card or letter). Columns are stages, not channels, so a donor who was emailed and then called still sits in one place, with both shown in their history.
 - **Each column header:** the step name and a count.
 - **Each card:** donor name and ID, yearly value, chance of giving, a status line ("Called 2 days ago, no answer"), and a next-step tag ("Next: call").
 - **Foot of each column:** two totals, yearly value and expected value (yearly value × chance of giving); under Donated, the amount given since contact.
-- **To call is ranked** by the formula below. A line marks the top 10.
+- **To contact is ranked** by the formula below. A line marks the top 10.
 - **Moving a card:** drag it to the next column, or use a button. Every move is logged as an activity with the date.
 - **Donated** fills in by itself when the next export shows a gift after the contact.
 - **A filter** switches between three lists: This week, Thank first, For the Director.
@@ -31,7 +32,7 @@ The pipeline is the whole tool. One page, laid out like a sales pipeline board.
 
 What opens from the screen:
 
-- **Click a card:** log what happened. Buttons: No answer, Left voicemail, Spoke, Sent email, Sent card. A notes box. A suggested next step ("emailed, so call next").
+- **Click a card:** log what happened. Buttons: Called (no answer, left voicemail, spoke), Emailed, Mailed a card or letter. A notes box. A suggested next step ("emailed, so call next").
 - **Settings:** the formula sliders, and the list of steps.
 - **Export:** the three files below.
 
@@ -168,7 +169,7 @@ Sample data is in `data/` (the four `p2_` files). The browser cannot read that f
 | Time | What |
 |---|---|
 | 11:15 | Start. Back end 1 lands the shared types first so everyone builds against the same shapes |
-| 1:00 | Checkpoint 1: sample files in, ranked To call column with reasons, cards move between columns, one export works |
+| 1:00 | Checkpoint 1: sample files in, ranked To contact column with reasons, cards move between columns, one export works |
 | 2:15 | Checkpoint 2: sliders, the three lists, activity log, all exports |
 | 2:30 | Feature freeze. Bug fixes only |
 | 2:40 | Record the demo video |
