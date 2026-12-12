@@ -56,41 +56,68 @@ Rules for builders:
 - **We build on invented data only.** No real export goes in this repo or on a laptop running Claude Code.
 - The food bank's rule for anything that goes to Claude: "Donor names, addresses and contact details" stay out; "Work on donor IDs and giving patterns."
 
-## The formula
+## The formula: two values
 
-**Priority = size among similar donors × risk × (1 + capacity boost + connection boost)**
+The food bank wants to know two things about each donor: will they give, and how much. So the formula produces two values, **Likelihood** and **Size**. Each is built from categories, and every item in a category is scored 0 to 100.
 
-- **Size among similar donors:** where the donor's yearly value ranks among donors of the same kind (people, or organizations), from 0 to 100. Yearly value is the average given per fiscal year in the years they gave (fiscal year runs July to June). Monthly donors: monthly amount × 12 if higher.
-- **Why not raw dollars:** in testing, raw dollars put the same giant donors in 13 of 20 slots whatever the sliders said. Ranking among similar donors left 1 to 3 fixed slots.
-- **Risk (sliders, default values):**
+- **A blank means unknown.** It is left out of the average. It never counts as zero.
+- **Every weight and every score band is a setting** staff can change. The numbers below are starting guesses until the food bank says which signals they trust.
+- **"Similar donors"** means people are compared with people, and organizations with organizations.
+- This replaces the earlier "size × risk × boosts" formula. The risk situations are now the Timing category.
 
-| Situation | Default |
-|---|---|
-| Monthly card failed | 0.9 |
-| Gave the last two fiscal years, not yet this year | 0.7 |
-| Gave last fiscal year only, not yet this year | 0.5 |
-| First gift this season (since October 1) | 0.4 |
+### Value 1: Likelihood (will they give?)
 
-- **Every weight is a slider.** Boosts are capped. Missing information means unknown and adds nothing; it never counts against a donor.
-- **Default numbers are placeholders** until the food bank says which signals they trust.
-
-### The factors
-
-Seven factors feed the boosts. Three need nothing but the export, so they are real in today's demo.
-
-| # | Factor | Boost | Where it comes from | Today |
+| Category | Item | From | 100 when | Low end |
 |---|---|---|---|---|
-| 1 | Gifts made from stock, a donor-advised fund (DAF) or workplace giving | Capacity | Gift ledger, `payment_method` | Real |
-| 2 | Momentum: years given in a row, giving up or down on the two years before, usual giving month | Risk and timing | Gift ledger | Real |
-| 3 | Engagement: warehouse tour, volunteer hours, events, a good contact in the last 12 months | Connection | Export and contact log | Real |
-| 4 | Home value | Capacity | County appraisal file, matched to the donor's address on the laptop | Invented |
-| 5 | Years in the home | Capacity | Same file (deed date) | Invented |
-| 6 | Other properties and large land | Capacity | Same file | Invented |
-| 7 | Foundation assets and grants paid (foundations only) | Capacity | Public tax filings (Form 990-PF) | Invented |
+| **Giving habit** (weight 40%) | How recently they gave | Gift ledger | Gave in the last 12 months | 0: last gift over 3 years ago |
+| | How often | Gift ledger | Monthly donor, or 4+ gifts a year | 20: one gift ever |
+| | Years in a row | Gift ledger (not the `gave_fy` columns) | 3+ fiscal years running | 0: no two years in a row |
+| | Giving up or down | Gift ledger | Last year above the two before | 0: last year well below |
+| **Timing** (weight 35%) | Usual giving month is this month or next | Gift ledger | Yes | 0: their month just passed |
+| | Gave last year, nothing yet this year | Gift ledger | Yes, and their month is near | 0: already gave this year |
+| | Monthly card failed | `monthly_status`, checked against the ledger | Failed in the last 90 days | Blank: no monthly gift |
+| | First gift this season | Gift ledger | Yes, in the last 90 days | Blank: not a new donor |
+| **Connection** (weight 25%) | Warehouse tour | Contact log | Toured in the last 12 months | 0: never |
+| | Volunteering | `volunteer_hours_last_12_mo` | 12+ hours | 0: none |
+| | Events attended | `events_attended` | 2+ events | 0: none |
+| | A good recent conversation | Contact log outcome | "Will give at year end", "Asked for a tour" | 0: no contact or no answer |
+| | Sponsored, or ran a food drive | Gift ledger | Yes, in the last 2 years | 0: no |
 
-Count years in a row from the gift ledger, not from the three `gave_fy` columns.
+### Value 2: Size (how much?)
 
-A staff rating is **not** a factor: staff would have to remember to fill it in. If a real export already carries a rating column, the tool may read it; it never asks for one.
+| Category | Item | From | 100 when | Low end |
+|---|---|---|---|---|
+| **Past giving** (weight 60%) | Typical gift (median one-time gift) | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
+| | Largest gift | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
+| | Yearly total | Gift ledger | Top 5% of similar donors | 0: bottom 5% |
+| **Capacity** (weight 40%) | Gave by stock, donor-advised fund or workplace giving | `payment_method` | Has done so | 0: never |
+| | Home value | Capacity file | `2m_plus` | 0: `under_200k` |
+| | Other properties owned | Capacity file | 3 or more | 0: just the home |
+| | Large land | Capacity file | `yes` | 0: `no` |
+| | Years in the home | Capacity file | `20_plus` | 0: `under_3` |
+| | Foundation assets and grants paid (foundations only) | Capacity file | Top band | 0: bottom band |
+| | ZIP median household income. **Off by default (weight 0).** Can only raise a score, never lower it, and is used only when there is no home value | Public Census table by ZIP | Top band | Blank |
+
+Between the two ends, score by bands in even steps.
+
+Today, only "gave by stock, donor-advised fund or workplace giving" is real in Capacity. The rest comes from the invented capacity file.
+
+### How they combine
+
+| Step | Rule |
+|---|---|
+| Category score | Average of its items that have data |
+| Likelihood, Size | Weighted average of their categories. The weights are sliders |
+| Priority (the rank) | Likelihood × Size ÷ 100 |
+| Chance on the card | The share of donors in the same Likelihood band who gave by June 30 last year. Always show the count behind it |
+| Likely gift on the card | Median of their past one-time gifts. Suggested ask: that, up to 1.5 times it |
+| Expected value | Chance × likely gift |
+
+Average inside a value so missing data does not punish a donor. Multiply the two values so that a donor needs both: a wealthy donor who never gives should not rank beside a loyal one.
+
+A staff rating is **not** an item: staff would have to remember to fill it in. If a real export already carries a rating column, the tool may read it; it never asks for one.
+
+Other properties: find the donor's home in the appraisal file by address, read that parcel's owner ID, and count the parcels with the same ID. No name matching. Renters are fine: home value is the value of the address.
 
 ### The capacity file (optional)
 
@@ -113,7 +140,7 @@ Factors 4 to 7 arrive in a separate CSV, one row per donor, keyed by `constituen
 - Income or job status. No lawful public source exists for one person's income or employment.
 - Political donation records and the voter file. The law limits using them to ask for money.
 - Age, disability, race, ethnicity or religion, or anything that stands in for them (including the over-65 and disability flags in the appraisal file).
-- Neighbourhood or ZIP income. The files in `docs/county-data/` are background for the video only; the app does not read them.
+- ZIP income is the one exception above: off by default, and only the food bank turns it on. It can stand in for race in this area, and it says little about one donor. Nothing else from `docs/county-data/` is read by the app.
 - LinkedIn, people-search sites, or any online lookup that sends a donor's name or address off the laptop.
 
 ### Chance of giving
@@ -121,9 +148,9 @@ Factors 4 to 7 arrive in a separate CSV, one row per donor, keyed by `constituen
 The food bank wants more than a rank: they want the chance a donor will give. The tool works it out from the food bank's own history, with no model and no outside data.
 
 - **How:** look one year back. Find donors who were in the same position on the same date last year, and count how many went on to give by the end of the fiscal year (June 30). That share is the chance.
-- **Position means:** gave last fiscal year, nothing yet this year, split by (a) whether their usual giving month is still ahead, (b) one gift or several last year, (c) whether they also gave the year before.
+- **Position means:** the same Likelihood score band (for example 70 to 80), worked out as of that date last year. If history is too short to score last year fairly, fall back to: gave last fiscal year, nothing yet this year, split by whether their usual giving month is still ahead.
 - **On the card:** "Chance of giving by June: 69% (45 similar donors last year)". Always show the count. If fewer than 20 similar donors, widen the group; never show a percentage from a handful.
-- **It works on the sample:** a year ago, donors who also gave the year before went on to give 69% of the time; first-year donors 36%. In the three weeks after December 11, donors who gave in late December the year before gave 55% of the time; the rest 27%.
+- **It works on the sample:** in the three weeks after December 11 last year, donors who had given in late December the year before gave 55% of the time (48 of 87); the rest 27% (73 of 271). The sample starts in January 2024, so "also gave the year before" rests on half a year of data; see `docs/flex-video/chance-of-giving-check.md`.
 - **Column foot:** show two totals, like a sales pipeline: yearly value, and expected value (yearly value × chance).
 - **It is not the same as priority.** A donor certain to give anyway does not need the call most. Show the chance beside the rank; do not replace the rank with it.
 - **Say it plainly in the README:** it is what similar donors did last year, not a prediction about one person.
