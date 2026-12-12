@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { parseCsv, readFiles, thisWeekFile } from "@/lib/data";
 import { buildCallLists, SORT_OPTIONS, sortDonors } from "@/lib/logic";
@@ -35,29 +35,4 @@ test("the staff list ends with blank columns for the person's decision", () => {
   const table = parseCsv(thisWeekFile(lists).content);
   expect(table.header.slice(-5)).toEqual(["decision", "decided_by", "contacted_on", "outcome", "notes"]);
   for (const row of table.rows) expect(row.slice(-5)).toEqual(["", "", "", "", ""]);
-});
-
-// The browser's logic and the Python engine must give the same lists. This file is what the
-// Python tests compare against (backend/test_backend.py). If the logic changes on purpose,
-// refresh it with:  UPDATE_PARITY=1 npm test   and run the Python tests.
-test("the lists match the file the Python engine is checked against", () => {
-  const pick = (r: (typeof lists.all)[number]) => ({
-    id: r.constituent_id, rank: r.rank, priority: r.priority, yearlyValue: r.yearlyValue, size: r.sizeAmongSimilar,
-    situation: r.situation, capacityBoost: Number(r.capacityBoost.toFixed(4)), connectionBoost: Number(r.connectionBoost.toFixed(4)),
-    chance: r.chance ? [r.chance.percent, r.chance.similarCount, r.chance.basis] : null, expectedValue: r.expectedValue,
-    reason: r.reason, nextStep: r.nextStep, checkStatus: r.checkStatus,
-    ask: r.suggestedAsk ? [r.suggestedAsk.low, r.suggestedAsk.high, r.suggestedAsk.basis] : null, yearsInARow: r.yearsInARow,
-  });
-  const snapshot = {
-    asOf: lists.asOf,
-    leftOut: lists.leftOut,
-    thankFirst: lists.thankFirst.map((t) => [t.constituent_id, t.gift_id, t.daysWaiting, t.reason, t.nextStep]),
-    thisWeek: lists.thisWeek.map((r) => r.constituent_id),
-    forDirector: lists.forDirector.map((r) => r.constituent_id),
-    all: lists.all.map(pick),
-  };
-  const path = "backend/logic/lists_from_typescript.json";
-  const text = JSON.stringify(snapshot, null, 1) + "\n";
-  if (process.env.UPDATE_PARITY === "1" || !existsSync(path)) writeFileSync(path, text);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(snapshot);
 });

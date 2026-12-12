@@ -27,7 +27,8 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 
 `EngineResult` (see `src/types/index.ts`):
 
-- `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor in the last three is a `RankedDonor`, with `model` added (see below).
+- `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `all` and `leftOut`. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
+- Send `settings` with `weights` to move the sliders, for example `{"weights": {"timing": 60, "capacity": 0}}`. Any weight left out keeps its default.
 - `tracking`: `TrackingCount[]`, for example "5 of 23 meetings were followed by a gift within 60 days".
 - `modelReport`: how the prediction models did when tested against the same date last year. Show it on screen.
 - `files`, `warnings`, `latestGiftDate`: what was read, and plain sentences to show if something was wrong with a file.
@@ -45,7 +46,8 @@ the three export files, and the activity log.
 | Folder | What |
 |---|---|
 | `data/files.py` | Reads CSV and Excel. Files are recognised by their columns. Only allow-listed columns are kept; ZIP codes are dropped. Macros are never run. Files named `ANSWER_KEY` are never opened. |
-| `logic/formula.py` | The lists, reasons, chance of giving by June, suggested ask, tracking counts. **Today this is a port of the earlier formula (size x risk x boosts)** and matches the TypeScript reference donor for donor. The two-value formula in `docs/plan.md` (Likelihood and Size) is the next piece of work. |
+| `logic/two_value.py` | **The two-value formula in `docs/plan.md`.** Likelihood (Giving habit, Timing, Connection) and Size (Past giving, Capacity), every item scored 0 to 100, blanks left out of the average. Priority = Likelihood x Size / 100. |
+| `logic/formula.py` | The three lists, who is left out, reasons, next step, chance of giving by Likelihood band, likely gift, suggested ask, tracking counts. |
 | `logic/models.py` | The prediction models (below). |
 | `logic/engine.py` | One function, `analyze`, that does all of it. |
 | `api/app.py` | The three calls above. |
@@ -87,5 +89,14 @@ donor names), serve it over HTTPS, and change `allow_origins` in `api/app.py` to
     .venv/Scripts/python -m pip install pytest httpx
     .venv/Scripts/python -m pytest -q
 
-Ten tests on the sample files: reading, the match with the TypeScript reference for every scored donor,
-do-not-solicit, the models' sanity and repeatability, Excel, the answer keys, and the service's limits.
+Tests run on the sample files: reading, the two-value formula (ranges, blanks, weights, priority),
+do-not-solicit, chance of giving, the models' sanity and repeatability, Excel, the answer keys, and the service's limits.
+
+## What differs from the TypeScript in `src/lib/logic`
+
+The TypeScript is the earlier formula (size x risk x boosts). It still runs in the browser when this back end
+is not running, so the tool always shows a list. The two-value formula exists only here.
+
+One choice to check with Tyler: donors with no reason to contact now (they already gave this year, and are
+not new and have no failed card) are scored but not listed, as before. Without that, people who gave last
+week would top a call list.
