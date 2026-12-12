@@ -159,6 +159,11 @@ def test_typed_text_in_a_reason_or_connection_is_dropped_not_sent():
     ("connections", "Lives in 77301", "a ZIP code"),
     ("connections", "Lives at 45 Example Rd", "a street address"),
     ("reason", "Gave $100 last year, ask Lark.", "text the tool did not write"),
+    # Words with no a-z letters used to pass the word check: a name in another script, or look-alike letters.
+    ("connections", "\u041b\u0430\u0440\u043a \u0422\u0440\u0430\u0439\u043b\u0441\u0442\u043e\u0443\u043d", "a character the tool does not write"),
+    ("reason", "\u738b\u82b3", "a character the tool does not write"),
+    ("last_contact_type", "\u0441all", "a character the tool does not write"),
+    ("constituent_id", "T\u0660019", "a character the tool does not write"),
 ])
 def test_the_last_check_refuses_and_names_the_column_not_the_value(column, value, what):
     header = exports.CLAUDE_COLUMNS
@@ -206,3 +211,11 @@ def test_activity_notes_and_labels_never_reach_the_file_for_claude(tmp_path, mon
             assert response.status_code == 200, (fmt, detail)
             assert _leaks(response.text) == [] and "lark" not in response.text.lower(), (fmt, detail)
     assert "zznote" in client.get("/export/activities").text.lower()  # the staff file still has the notes
+
+
+def test_a_trailing_line_break_does_not_pass_as_an_id_or_date():
+    # Python's "$" also matches before a final line break; the browser's does not. The gate must agree with it.
+    assert exports.claude_cell("id", "T0019\n") == ""
+    assert exports.claude_cell("code", "Donor 001\n") == ""
+    assert exports.claude_cell("date", "2026-01-05\n") == ""
+    assert exports.claude_cell("id", "T0019") == "T0019"

@@ -177,6 +177,9 @@ export function claudeCell(kind: CellKind, value: unknown): string | number {
   return FIXED[kind]?.has(value) ? value : "";
 }
 
+// The tool writes only plain ASCII. Anything else (another script, look-alike letters, other digits) slips past the
+// a-z word check below, so it is refused outright.
+const NOT_ASCII = /[^\x20-\x7e]/;
 const EMAIL = /@/;
 const PHONE = new RegExp("(?<!\\d)(?:\\(?\\d{3}\\)?[\\s.\\-]?)?\\d{3}[\\s.\\-]\\d{4}(?!\\d)|(?<!\\d)\\d{10}(?!\\d)");
 const ZIP = new RegExp("(?<![\\d,.$])\\d{5}(?:-\\d{4})?(?![\\d,])");
@@ -214,6 +217,7 @@ export function checkClaudeRows(header: readonly string[], rows: (string | numbe
     if (!kind) refuse(column, "a column the tool does not allow");
     const cells = rows.map((r) => String(r[i] ?? ""));
     for (const cell of cells) {
+      if (NOT_ASCII.test(cell)) refuse(column, "a character the tool does not write");
       if (EMAIL.test(cell)) refuse(column, "an email address");
       if (PHONE.test(cell)) refuse(column, "a phone number");
       if (kind === "number" || kind === "code") continue;

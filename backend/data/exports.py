@@ -236,11 +236,11 @@ def claude_cell(kind: str, value, strip_dates: bool = False) -> str | int | floa
     if not isinstance(value, str):
         return ""
     if kind == "date":
-        return value if _SHAPE["isoDate"].match(value) else ""
+        return value if _SHAPE["isoDate"].fullmatch(value) else ""
     if kind == "id":
-        return value if _SHAPE["donorId"].match(value) or _SHAPE["donorCode"].match(value) else ""
+        return value if _SHAPE["donorId"].fullmatch(value) or _SHAPE["donorCode"].fullmatch(value) else ""
     if kind == "code":
-        return value if _SHAPE["donorCode"].match(value) else ""
+        return value if _SHAPE["donorCode"].fullmatch(value) else ""
     if kind in _FIXED:
         return value if value in _FIXED[kind] else ""
     if kind == "reason":
@@ -248,6 +248,9 @@ def claude_cell(kind: str, value, strip_dates: bool = False) -> str | int | floa
     return ""
 
 
+# The tool writes only plain ASCII. Anything else (another script, look-alike letters, other digits) slips past the
+# a-z word check below, so it is refused outright.
+_NOT_ASCII = re.compile(r"[^\x20-\x7e]")
 _EMAIL = re.compile(r"@")
 _PHONE = re.compile(r"(?<!\d)(?:\(?\d{3}\)?[\s.\-]?)?\d{3}[\s.\-]\d{4}(?!\d)|(?<!\d)\d{10}(?!\d)")
 _ZIP = re.compile(r"(?<![\d,.$])\d{5}(?:-\d{4})?(?![\d,])")
@@ -298,6 +301,8 @@ def check_claude_rows(header: list[str], rows: list[list], donors: list[dict], f
             refuse(column, "a column the tool does not allow")
         cells = ["" if r[i] is None else str(r[i]) for r in rows]
         for cell in cells:
+            if _NOT_ASCII.search(cell):
+                refuse(column, "a character the tool does not write")
             if _EMAIL.search(cell):
                 refuse(column, "an email address")
             if _PHONE.search(cell):
@@ -338,7 +343,7 @@ def file_for_claude(lists: dict, donors: list[dict], detail: str = "full", codes
 
     def an_id(cid: str) -> str:
         # Full mode sends the donor ID, but only if it is shaped like one. An email or a name used as an ID never goes out.
-        return cid if isinstance(cid, str) and _SHAPE["donorId"].match(cid) else codes.get(cid, "")
+        return cid if isinstance(cid, str) and _SHAPE["donorId"].fullmatch(cid) else codes.get(cid, "")
 
     raw = []
     if full:

@@ -96,6 +96,10 @@ describe("the last check refuses, naming the column and never the value", () => 
     ["connections", "Lives in 77301", "a ZIP code"],
     ["connections", "Lives at 45 Example Rd", "a street address"],
     ["situation", "Gave last year, ask Lark", "text the tool did not write"],
+    // Words with no a-z letters used to pass the word check: a name in another script, or look-alike letters.
+    ["connections", "\u041b\u0430\u0440\u043a \u0422\u0440\u0430\u0439\u043b\u0441\u0442\u043e\u0443\u043d", "a character the tool does not write"],
+    ["situation", "\u738b\u82b3", "a character the tool does not write"],
+    ["donor_code", "Donor \u0660\u0660\u0661", "a character the tool does not write"],
   ])("%s: %s", (column, value, what) => {
     const row: (string | number)[] = CLAUDE_COLUMNS.map(() => "");
     row[CLAUDE_COLUMNS.indexOf(column as (typeof CLAUDE_COLUMNS)[number])] = value;
