@@ -8,6 +8,7 @@ export { loadSample, readDroppedFiles, downloadText, downloadAsExcel, SAMPLE_FIL
 export { thisWeekFile, activitiesFile, fileForClaude, claudeCodes, amountBand, CLAUDE_COLUMNS } from "./exports";
 export {
   engineAnalyze,
+  filesForEngine,
   engineSample,
   engineRerank,
   engineIsRunning,
@@ -24,4 +25,4 @@ export {
   type DonorLabels,
   type EngineState,
 } from "./engine";
-export { checkFiles, type FileCheck, type FileCheckItem } from "./check";
+export { checkFiles, notLoadedMessage, type FileCheck, type FileCheckItem } from "./check";

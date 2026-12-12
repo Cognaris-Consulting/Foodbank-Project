@@ -627,3 +627,49 @@ def test_one_capacity_sign_does_not_show_a_full_bar(data):
         if cap["coverage"] <= 0.2:
             assert cap["score"] in (40, 60)
     assert seen > 0
+
+
+# The old Excel format (.xls) is what Raiser's Edge exports. The back end cannot open it (openpyxl reads only
+# .xlsx and .xlsm), so the screen reads it in the browser and sends one CSV per sheet, named
+# "<file> (<sheet>)" (src/lib/data/engine.ts, filesForEngine). The payload below is exactly what the screen
+# sends for docs/flex-video/test-files/drag-in/Donor system export (old Excel format).xls; a browser test
+# (src/lib/data/old-excel.test.ts) checks it still matches.
+DRAG_IN = ROOT / "docs" / "flex-video" / "test-files" / "drag-in"
+OLD_EXCEL_PAYLOAD = Path(__file__).resolve().parent / "fixtures" / "old-excel-payload.json"
+
+
+def _ranked(result: dict) -> list[tuple]:
+    return [(r["constituent_id"], r["priority"], r["likelihood"], r["size"]) for r in result["lists"]["all"]]
+
+
+def test_old_excel_sent_as_sheets_ranks_like_the_xlsx():
+    client = TestClient(app)
+    payload = json.loads(OLD_EXCEL_PAYLOAD.read_text(encoding="utf-8"))
+    sheets = [("files", (f["name"], f["text"].encode("utf-8"), "text/csv")) for f in payload]
+    old = client.post("/analyze", files=sheets, data={"model": "false"})
+    assert old.status_code == 200
+    old = old.json()
+    name = "Donor system export (old Excel format).xls"
+    assert [f["fileName"] for f in old["files"]] == [f"{name} ({s})" for s in ("Constituents", "Gifts", "Actions")]
+    assert [f["kind"] for f in old["files"]] == ["donors", "gifts", "contacts"]
+    assert old["fileCheck"]["ok"] and old["fileCheck"]["missingRequired"] == []
+
+    xlsx = (DRAG_IN / "Donor system export.xlsx").read_bytes()
+    new = client.post("/analyze", files=[("files", ("Donor system export.xlsx", xlsx, "application/octet-stream"))], data={"model": "false"}).json()
+    assert old["fileCheck"]["summary"] == new["fileCheck"]["summary"]
+    assert old["latestGiftDate"] == new["latestGiftDate"]
+    assert len(_ranked(old)) > 0
+    assert _ranked(old) == _ranked(new)
+    assert [r["constituent_id"] for r in old["lists"]["thisWeek"]] == [r["constituent_id"] for r in new["lists"]["thisWeek"]]
+
+
+def test_a_file_that_is_not_a_spreadsheet_gets_a_plain_message():
+    client = TestClient(app)
+    for name, content in (("notes.pdf", b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n"), ("photo.jpg", bytes([0xFF, 0xD8, 0xFF, 0xE0, 0, 16]) + b"JFIF\0")):
+        response = client.post("/analyze", files=[("files", (name, content, "application/octet-stream"))], data={"model": "false"})
+        assert response.status_code == 200
+        body = response.json()
+        assert f'"{name}" was not recognised, so it was not used.' in body["warnings"]
+        assert body["fileCheck"]["ok"] is False and body["lists"]["all"] == []
+    broken = client.post("/analyze", files=[("files", ("broken.xlsx", b"not a workbook", "application/octet-stream"))], data={"model": "false"})
+    assert '"broken.xlsx" could not be opened. Save it as CSV or .xlsx and try again.' in broken.json()["warnings"]

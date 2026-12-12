@@ -24,12 +24,28 @@ export async function loadSample(): Promise<DonorData> {
   return readFiles(files);
 }
 
-/** What the drop area and file picker accept. */
-export const ACCEPTED_FILE_TYPES = ".csv,.xlsx,.xlsm,.xls";
+/**
+ * What the file picker offers: CSV, and Excel in the current format (.xlsx, .xlsm) and the old one (.xls),
+ * which is what Raiser's Edge exports. By extension and by type, since some computers label files only one way.
+ */
+export const ACCEPTED_FILE_TYPES = [
+  ".csv",
+  ".xlsx",
+  ".xlsm",
+  ".xls",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel.sheet.macroEnabled.12",
+  "application/vnd.ms-excel",
+].join(",");
 /** A larger file is not read: it would freeze the page. A year of gifts is a few megabytes. */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
-/** For the drop area. Pass the File objects from the drop or the file picker. CSV and Excel (.xlsx, .xlsm, .xls) both work. */
+/**
+ * For the drop area. Pass the File objects from the drop or the file picker. CSV and Excel (.xlsx, .xlsm and
+ * the old .xls) all work, and one workbook can hold every export as its own sheet. This is also what runs
+ * when the back end is off, so an .xls is read here directly.
+ */
 export async function readDroppedFiles(files: File[]): Promise<DonorData> {
   const texts: TextFile[] = [];
   const notRead: string[] = [];

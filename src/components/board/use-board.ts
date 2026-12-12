@@ -7,7 +7,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Activity, CallResult, Channel, DonorData, EngineResult, Settings } from "@/types";
-import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
+import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, notLoadedMessage, readDroppedFiles, type DonorLabels } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
@@ -337,9 +337,7 @@ export function useBoard() {
         // A missing donor or gift file stops the load: nobody works from half the picture.
         if (!check.ok) {
           remember(); // so the missing file can be added by itself
-          const what = check.missingRequired.map((label) => `the ${label.toLowerCase()} file`).join(" and ");
-          const many = check.missingRequired.length > 1;
-          return { ok: false, message: `Not loaded yet: ${what} ${many ? "are" : "is"} missing. Drop ${many ? "them" : "it"} and the board will load.`, warnings: [check.summary, ...next.warnings] };
+          return { ok: false, message: notLoadedMessage(check), warnings: [check.summary, ...next.warnings] };
         }
         keptFiles.current = new Map();
         remember();
