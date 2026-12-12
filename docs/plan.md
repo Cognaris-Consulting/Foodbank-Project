@@ -26,7 +26,7 @@ The pipeline is the whole tool. One page, laid out like a sales pipeline board.
 - **Foot of each column:** two totals, yearly value and expected value (yearly value × chance of giving); under Donated, the amount given since contact.
 - **To contact is ranked** by the formula below. A line marks the top 10.
 - **Moving a card:** drag it to the next column, or use a button. Every move is logged as an activity with the date.
-- **Donated** fills in by itself when the next export shows a gift after the contact.
+- **Donated** fills in by itself when the next export shows a gift after the contact. See "Re-sync" below.
 - **A filter** switches between three lists: This week, Thank first, For the Director.
 - **Bottom bar:** "Drop Excel or CSV here" on the left; **Settings** and **Export** buttons on the right.
 
@@ -176,6 +176,56 @@ The food bank wants more than a rank: they want the chance a donor will give. Th
 ### Tracking
 
 For each contact type, show how many contacts were followed by a gift within 60 days, as a count ("5 of 23 meetings"), beside the same donors a year earlier. It is a tracked count, not proof the contact caused the gift.
+
+## Re-sync: what happens each time a new export is loaded
+
+### What it is for
+
+Each Raiser's Edge export is a full snapshot, so the board has to catch up with it. If a donor was left on Responded and then gave $250, the next export shows the gift and the card moves to Donated by itself, with the dollars on the card.
+
+### The rules
+
+| What the new export shows | What the tool does | What is recorded |
+|---|---|---|
+| A new one-time gift, grant or sponsorship, dated after the contact that started this round of asking, for a donor in Contacted, Responded or a custom middle step | Moves the card to Donated | Activity with `source: "export"`, gift ID and amount. Can be undone |
+| A gift dated the same day as that contact, or an event or other kind of gift | Nothing moves | Review item |
+| A recurring charge, an in-kind gift, a $0 gift or a gift with no ID | Nothing | Nothing |
+| A phone call, meeting or warehouse tour in Raiser's Edge, newer than the last export, for a donor still in To contact, with no staff entry within 3 days | Moves the card to Contacted | Activity with `source: "crm"` |
+| A donor gone from the export, or newly do not solicit | Holds the card off the board, history kept | Review item and summary count. A blank do-not-solicit cell is reviewed only |
+| A gift that moved someone is gone or $0 | Never reversed by itself | Review item |
+| New donors, new names on the call list, gave on their own, failed card working again, thank-first gift thanked | Counts them | Summary only. A fixed card for a donor in progress goes to review |
+
+The very first load only saves a baseline: nobody is moved.
+
+### What is kept on the laptop
+
+The activity log, and `backend/last-load.json`: donor IDs, gift IDs, dates, counts and open review items. Never names, contact details, scores or the files. Both are git-ignored. The board's column is never stored; it is worked out from the log each time.
+
+### What the screen gets
+
+`/analyze`, `/sample` and `/sample/next-week` return `changes` (`sentences`, `movedToDonated`, `donatedTotal`, `droppedOff`, `needsReview` and counts), `steps` and `offList` (cards on no list, each with a `hold`). Every ranked row has `stage` and `givenSinceContact`. Other routes: `POST /activities/{id}/undo`, `POST /review/dismiss` with `{ key }`, and `POST /reset-sync`, which forgets the last export and keeps the log. Types are in `src/types/index.ts`.
+
+### Safety
+
+- Same file twice (even renamed): "Nothing changed." Nothing written.
+- Older file: a warning; nobody moved, nothing saved.
+- A load missing the donor, gift or contact file: read-only.
+- Undo puts the card back, and that gift never moves the donor again.
+- The Raiser's Edge activities export holds only staff entries, without undone moves.
+
+### How to try it
+
+From `backend/`: `python run.py serve`. Load the sample (`GET /sample`), move a few cards to Contacted or Responded, then call `GET http://127.0.0.1:8000/sample/next-week`. The first three donors moved give and go to Donated. Or run `python run.py next-week` and load the files from `out/next-week`. The data is invented.
+
+### Not built yet
+
+- The screen does not show the sentences, the review count, Undo or held cards yet.
+- Refunds are not reversed automatically.
+- Pledges are not matched, and donors merged in Raiser's Edge are not followed.
+- One user and one last load.
+- A Raiser's Edge contact for a donor already past To contact is not recorded.
+
+Status: built and tested on branch `backend-data-api/resync`, pull request #30. Not on `main` yet: it is being brought up to date with the board wiring that landed after it. The screen does not show it yet.
 
 ## Who builds what
 
