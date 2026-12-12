@@ -52,6 +52,7 @@ CLAUDE.local.md
 backend/out/
 backend/activity-log.json
 backend/claude-codes.json
+backend/labels.json
 __pycache__/
 *.pyc
 .pytest_cache/

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { NextTag } from "./donor-card";
-import { dayMonth, isDonatedStep, nextReason, suggestNext, type BoardCard, type HistoryEntry, type NextAction } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, nextReason, suggestNext, type BoardCard, type HistoryEntry, type NextAction } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -73,6 +73,8 @@ function CardDialogBody({
   card,
   steps,
   asOf,
+  allLabels,
+  onToggleLabel,
   onLog,
   onMove,
   onClose,
@@ -80,12 +82,15 @@ function CardDialogBody({
   card: BoardCard;
   steps: string[];
   asOf: string;
+  allLabels: string[];
+  onToggleLabel: (constituentId: string, label: string) => void;
   onLog: (card: BoardCard, choice: LogChoice) => void;
   onMove: (card: BoardCard, step: string) => void;
   onClose: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [newLabel, setNewLabel] = useState("");
   const outcome = OUTCOMES.find((o) => o.key === picked) ?? null;
   const donated = isDonatedStep(card.step);
   const ranked = card.ranked;
@@ -160,11 +165,20 @@ function CardDialogBody({
         {donated && (
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-leaf/10 px-3 py-2.5">
             <p className="min-w-0 flex-1 text-[13px] leading-5 text-leaf-ink">
-              They gave after you reached out. Thank them. The card leaves this column by itself 60 days after the gift, and they become a possible donor again.
+              {card.step === STEP_THANKED
+                ? "They gave and have been thanked. The card leaves this column by itself 60 days after the gift, and they become a possible donor again."
+                : "They gave after you reached out. Thank them: log a call, email or card below, or mark them as thanked."}
             </p>
-            <Button variant="outline" size="lg" className="shrink-0 bg-card" onClick={() => onMove(card, steps[0])}>
-              Put back on the list now
-            </Button>
+            <div className="flex shrink-0 gap-2">
+              {card.step === STEP_DONATED && steps.includes(STEP_THANKED) && (
+                <Button size="lg" onClick={() => onMove(card, STEP_THANKED)}>
+                  Mark as thanked
+                </Button>
+              )}
+              <Button variant="outline" size="lg" className="bg-card" onClick={() => onMove(card, steps[0])}>
+                Put back on the list now
+              </Button>
+            </div>
           </section>
         )}
 
@@ -266,6 +280,51 @@ function CardDialogBody({
         </section>
 
         <section>
+          <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Labels</h3>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {allLabels.map((label) => {
+              const on = card.labels.includes(label);
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onToggleLabel(card.constituentId, label)}
+                  className={cn(
+                    "h-7 rounded-md border px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
+                    on ? "border-sky-300 bg-sky-100 text-sky-900" : "border-border bg-card text-foreground/70 hover:border-foreground/40",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!newLabel.trim()) return;
+                onToggleLabel(card.constituentId, newLabel);
+                setNewLabel("");
+              }}
+            >
+              <input
+                value={newLabel}
+                maxLength={30}
+                aria-label="New label"
+                placeholder="New label, such as Board contact"
+                onChange={(event) => setNewLabel(event.target.value)}
+                className="h-7 w-56 rounded-md border border-border bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-foreground/60"
+              />
+              <Button type="submit" variant="outline" size="sm" disabled={!newLabel.trim()}>
+                Add
+              </Button>
+            </form>
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">Your own labels, for anything you want to remember or filter by. They are saved on this laptop and never change the ranking.</p>
+        </section>
+
+        <section>
           <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Move to</h3>
           <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Move to another step">
             {steps.map((step, i) => (
@@ -330,6 +389,8 @@ export function CardDialog({
   card,
   steps,
   asOf,
+  allLabels,
+  onToggleLabel,
   onLog,
   onMove,
   onClose,
@@ -337,6 +398,8 @@ export function CardDialog({
   card: BoardCard | null;
   steps: string[];
   asOf: string;
+  allLabels: string[];
+  onToggleLabel: (constituentId: string, label: string) => void;
   onLog: (card: BoardCard, choice: LogChoice) => void;
   onMove: (card: BoardCard, step: string) => void;
   onClose: () => void;
@@ -349,7 +412,7 @@ export function CardDialog({
   return (
     <Dialog open={card !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[620px]">
-        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} onLog={onLog} onMove={onMove} onClose={onClose} />}
+        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} onLog={onLog} onMove={onMove} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );

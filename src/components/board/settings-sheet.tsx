@@ -1,14 +1,13 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
-import { Lock, Plus, RotateCcw, X } from "lucide-react";
+import { useId, useState } from "react";
+import { RotateCcw, X } from "lucide-react";
 import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
-import { CORE_STEPS } from "./pipeline";
 
 const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
   { key: "card_failed", label: "Monthly card failed" },
@@ -75,8 +74,8 @@ export function SettingsSheet({
   activityCount,
   onChange,
   onResetFormula,
-  onAddStep,
-  onRemoveStep,
+  labels,
+  onRemoveLabel,
   onClearActivities,
 }: {
   open: boolean;
@@ -88,20 +87,12 @@ export function SettingsSheet({
   activityCount: number;
   onChange: (patch: Partial<Settings>) => void;
   onResetFormula: () => void;
-  onAddStep: (name: string) => boolean;
-  onRemoveStep: (name: string) => void;
+  /** The labels staff have made. */
+  labels: string[];
+  onRemoveLabel: (label: string) => void;
   onClearActivities: () => void;
 }) {
-  const [stepName, setStepName] = useState("");
-  const [stepTaken, setStepTaken] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-
-  const addStep = (event: FormEvent) => {
-    event.preventDefault();
-    if (!stepName.trim()) return;
-    if (onAddStep(stepName)) setStepName("");
-    else setStepTaken(true);
-  };
 
   const weights = { ...DEFAULT_WEIGHTS, ...(settings.weights ?? {}) };
   const formulaChanged =
@@ -117,7 +108,7 @@ export function SettingsSheet({
       <SheetContent side="right" className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[440px]">
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="text-lg font-semibold">Settings</SheetTitle>
-          <SheetDescription>How many donors to list, how long to leave people alone, and the steps on the board.</SheetDescription>
+          <SheetDescription>How many donors to list, how long to leave people alone, and your labels.</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-5 py-5">
@@ -199,47 +190,28 @@ export function SettingsSheet({
           </details>
 
           <section className="grid gap-3">
-            <SectionTitle>Steps</SectionTitle>
-            <ol className="grid gap-1.5">
-              {settings.steps.map((step, index) => {
-                const core = CORE_STEPS.includes(step);
-                return (
-                  <li key={step} className="flex h-9 items-center gap-2.5 rounded-lg border border-border bg-card pr-1 pl-3 text-[13px]">
-                    <span className="w-3 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-                    <span className="flex-1 truncate font-medium">{step}</span>
-                    {core ? (
-                      <span className="flex items-center gap-1 pr-2 text-xs text-muted-foreground" title="The tool fills this step by itself, so it cannot be removed">
-                        <Lock className="size-3" />
-                        Built in
-                      </span>
-                    ) : (
-                      <Button variant="ghost" size="icon-sm" aria-label={`Remove the step ${step}`} onClick={() => onRemoveStep(step)}>
-                        <X />
-                      </Button>
-                    )}
+            <SectionTitle>Your labels</SectionTitle>
+            {labels.length === 0 ? (
+              <p className="text-[13px] leading-5 text-muted-foreground">No labels yet. Open a donor and add one, such as &quot;Board contact&quot; or &quot;Call after 5pm&quot;.</p>
+            ) : (
+              <ul className="flex flex-wrap gap-1.5">
+                {labels.map((label) => (
+                  <li key={label} className="inline-flex h-7 items-center gap-1 rounded-md bg-sky-100 pr-1 pl-2.5 text-xs font-medium text-sky-900">
+                    {label}
+                    <button type="button" aria-label={`Delete the label ${label}`} onClick={() => onRemoveLabel(label)} className="flex size-5 items-center justify-center rounded outline-none hover:bg-sky-200 focus-visible:ring-2 focus-visible:ring-sky-900/50">
+                      <X className="size-3" />
+                    </button>
                   </li>
-                );
-              })}
-            </ol>
-            <form onSubmit={addStep} className="flex gap-2">
-              <Input
-                value={stepName}
-                maxLength={28}
-                placeholder="Add a step, such as Meeting booked"
-                aria-label="New step name"
-                aria-invalid={stepTaken}
-                className="h-9"
-                onChange={(event) => {
-                  setStepName(event.target.value);
-                  setStepTaken(false);
-                }}
-              />
-              <Button type="submit" variant="outline" size="lg" disabled={!stepName.trim()}>
-                <Plus />
-                Add
-              </Button>
-            </form>
-            <p className="text-xs leading-4 text-muted-foreground">{stepTaken ? "That step is already on the board." : "New steps go just before Donated. Removing one moves its cards back a step."}</p>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs leading-4 text-muted-foreground">Labels are yours to make up. Deleting one here takes it off every donor. They never change the ranking.</p>
+          </section>
+
+          <section className="grid gap-3">
+            <SectionTitle>Steps on the board</SectionTitle>
+            <p className="text-[13px] leading-5">{settings.steps.join(" → ")}</p>
+            <p className="text-xs leading-4 text-muted-foreground">The tool moves cards along these steps as you log what happened. Donated fills in from a newer export; Thanked when you thank them.</p>
           </section>
 
           <section className="grid gap-3">

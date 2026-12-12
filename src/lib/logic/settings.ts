@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   topCount: 10,
   organizationSlots: 3,
   newDonorSlots: 2,
-  steps: ["To contact", "Contacted", "Responded", "Donated"],
+  steps: ["To contact", "Contacted", "Responded", "Donated", "Thanked"],
 };
 
 /** What each factor adds to its boost. Boosts are capped by the settings above. */
