@@ -1,17 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { AnimatePresence, motion } from "motion/react";
-import { CircleCheck, Plus, Search } from "lucide-react";
+import { CircleCheck, Search } from "lucide-react";
 import type { ListName } from "@/types";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AnimatedNumber } from "./animated-number";
 import { DonorCard } from "./donor-card";
-import { isDonatedStep, type BoardColumn as Column } from "./pipeline";
+import { STEP_THANKED, isDonatedStep, stepColor, stepLabel, type BoardColumn as Column } from "./pipeline";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -24,10 +22,9 @@ const STEP_CAPTION: Record<string, string> = {
   Thanked: "Gave, and has been thanked",
 };
 
-/** A dot that darkens step by step, and turns green at Donated, so progress reads at a glance. */
-function StepDot({ index, donated }: { index: number; donated: boolean }) {
-  const shade = ["bg-foreground/20", "bg-foreground/40", "bg-foreground/60", "bg-foreground/80"][Math.min(index, 3)];
-  return <span aria-hidden className={cn("size-2 rounded-full", donated ? "bg-leaf" : shade)} />;
+/** The column's own colour, with a soft halo. */
+function StepDot({ color }: { color: string }) {
+  return <span aria-hidden className="size-2.5 rounded-full" style={{ background: color, boxShadow: `0 0 0 3px color-mix(in oklab, ${color} 18%, transparent)` }} />;
 }
 
 function TotalRow({ label, value, title, good = false }: { label: string; value: number; title?: string; good?: boolean }) {
@@ -39,7 +36,7 @@ function TotalRow({ label, value, title, good = false }: { label: string; value:
   );
 }
 
-function EmptyColumn({ first, donated, filtered, onClearFilters }: { first: boolean; donated: boolean; filtered: boolean; onClearFilters: () => void }) {
+function EmptyColumn({ first, donated, thanked, filtered, onClearFilters }: { first: boolean; donated: boolean; thanked: boolean; filtered: boolean; onClearFilters: () => void }) {
   if (filtered) {
     return (
       <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
@@ -66,7 +63,7 @@ function EmptyColumn({ first, donated, filtered, onClearFilters }: { first: bool
     <div className="m-1 rounded-lg border border-dashed border-foreground/15 px-4 py-8 text-center">
       <p className="text-sm font-medium text-foreground/70">Nothing here yet</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {donated ? "Fills in by itself when a newer export shows a gift after you reached out." : "Open a donor and say what happened. The card moves here by itself."}
+        {thanked ? "Drag a donor here once they have been thanked." : donated ? "Fills in by itself when a later export shows a gift after a contact." : "Drag a card here, or open one and log what happened."}
       </p>
     </div>
   );
@@ -97,6 +94,8 @@ export function BoardColumn({
   const donated = isDonatedStep(column.step);
   const canDrop = dragging !== null && dragging !== column.step;
   const { cards, totals } = column;
+  const color = stepColor(column.step);
+  const topScore = cards.reduce((best, c) => Math.max(best, c.rank !== null && c.ranked ? Math.round(c.ranked.priority) : 0), 0);
 
   // The line sits under the last top-ranked card, and only when it separates something.
   const above = cards.filter((c) => c.rank !== null && c.rank <= topCount).length;
@@ -106,47 +105,46 @@ export function BoardColumn({
     <section
       ref={setNodeRef}
       aria-label={`${column.step}: ${cards.length} ${cards.length === 1 ? "donor" : "donors"}`}
-      className={cn(
-        "flex min-h-0 flex-col rounded-xl bg-muted/70 ring-1 ring-transparent transition-[background-color,box-shadow] duration-150",
-        // The list to work from gets the most room; the others only track progress.
-        first ? "min-w-[400px] flex-[1.7]" : "min-w-[264px] flex-1",
-        canDrop && "ring-foreground/10",
-        canDrop && isOver && "bg-leaf/[0.07] ring-leaf/50",
-      )}
+      // While a card is in the air, every column it can land in shows its colour; the one under the pointer glows.
+      style={{
+        background: canDrop ? `color-mix(in oklab, ${color} ${isOver ? 13 : 4}%, var(--muted))` : undefined,
+        boxShadow: canDrop ? `inset 0 0 0 ${isOver ? 2 : 1}px color-mix(in oklab, ${color} ${isOver ? 75 : 28}%, transparent)${isOver ? `, 0 12px 30px -14px ${color}` : ""}` : undefined,
+      }}
+      className={cn("flex min-h-0 min-w-0 flex-1 basis-0 flex-col rounded-2xl bg-muted/60 transition-[background-color,box-shadow,transform] duration-200 ease-out", canDrop && isOver && "scale-[1.008]")}
     >
       <header className="flex items-center gap-2 px-3.5 pt-3 pb-2.5">
-        <StepDot index={index} donated={donated} />
-        <h2 className="text-xs font-semibold tracking-[0.07em] text-foreground/75 uppercase">{column.step}</h2>
-        <AnimatedNumber value={cards.length} className="ml-auto rounded-md bg-card px-1.5 py-0.5 text-xs font-semibold text-foreground/80 tabular-nums ring-1 ring-border" />
+        <StepDot color={color} />
+        <h2 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-foreground/85">{stepLabel(column.step)}</h2>
+        <AnimatedNumber value={cards.length} className="ml-auto rounded-full bg-card px-2 py-0.5 text-xs font-semibold text-foreground/80 tabular-nums shadow-[0_1px_2px_rgb(0_0_0/0.06)]" />
       </header>
-      {STEP_CAPTION[column.step] && <p className="-mt-1.5 px-3.5 pb-2 text-xs text-muted-foreground">{STEP_CAPTION[column.step]}</p>}
+      {STEP_CAPTION[column.step] && <p className="-mt-1.5 truncate px-3.5 pb-2 text-xs text-muted-foreground" title={STEP_CAPTION[column.step]}>{STEP_CAPTION[column.step]}</p>}
 
       {/* Switching list swaps the first column in one go; within a list, cards glide to their new place. */}
       <motion.div key={first ? list : "steady"} layoutScroll className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
         {cards.length === 0 ? (
-          <EmptyColumn first={first} donated={donated} filtered={filtered} onClearFilters={onClearFilters} />
+          <EmptyColumn first={first} donated={donated} thanked={column.step === STEP_THANKED} filtered={filtered} onClearFilters={onClearFilters} />
         ) : (
-          <ul className="flex flex-col gap-1.5">
-            <AnimatePresence initial={false} mode="popLayout">
+          <ul className="flex flex-col gap-2">
+            <AnimatePresence mode="popLayout">
               {cards.flatMap((card, i) => {
                 const item = (
                   <motion.li
                     key={card.key}
                     layout="position"
-                    initial={{ opacity: 0, y: -8, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }}
-                    transition={{ duration: 0.32, ease: EASE }}
+                    initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.42, ease: EASE, delay: Math.min(i, 9) * 0.035 } }}
+                    exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.14 } }}
+                    transition={{ type: "spring", stiffness: 420, damping: 36 }}
                   >
-                    <DonorCard card={card} topCount={topCount} onOpen={onOpen} />
+                    <DonorCard card={card} topCount={topCount} topScore={topScore} onOpen={onOpen} />
                   </motion.li>
                 );
                 if (!showLine || i !== above - 1) return [item];
                 return [
                   item,
-                  <motion.li key="top-line" layout="position" transition={{ duration: 0.32, ease: EASE }} className="flex items-center gap-2 px-1 py-0.5" aria-label={`The top ${topCount} are above this line`}>
-                    <span className="text-[10.5px] font-semibold tracking-[0.08em] text-brand-ink uppercase">Do these {topCount} first</span>
-                    <span className="h-px flex-1 bg-brand" />
+                  <motion.li key="top-line" layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2 px-1 py-0.5" aria-label={`The top ${topCount} are above this line`}>
+                    <span className="text-[10.5px] font-semibold tracking-[0.08em] text-foreground/60 uppercase">Top {topCount} above</span>
+                    <span className="h-px flex-1 bg-foreground/25" />
                   </motion.li>,
                 ];
               })}
@@ -167,69 +165,5 @@ export function BoardColumn({
         )}
       </footer>
     </section>
-  );
-}
-
-/** The slim column at the end: staff add their own step, such as "Meeting booked". */
-export function AddStepColumn({ onAdd }: { onAdd: (name: string) => boolean }) {
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState("");
-  const [taken, setTaken] = useState(false);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!name.trim()) return;
-    if (onAdd(name)) {
-      setName("");
-      setEditing(false);
-      setTaken(false);
-    } else setTaken(true);
-  };
-
-  if (!editing) {
-    return (
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        aria-label="Add step"
-        title="Add a step, such as Meeting booked"
-        // A slim plus on smaller laptops, so the four built-in steps fit side by side without scrolling.
-        className="flex h-24 w-9 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-foreground/20 text-muted-foreground transition-colors outline-none hover:border-foreground/40 hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground/60 min-[1408px]:w-40"
-      >
-        <Plus className="size-4" />
-        <span className="hidden text-xs font-semibold tracking-[0.07em] uppercase min-[1408px]:block">Add step</span>
-      </button>
-    );
-  }
-  return (
-    <form onSubmit={submit} className="flex h-fit w-56 shrink-0 flex-col gap-2 rounded-xl border border-dashed border-foreground/25 bg-muted/50 p-3">
-      <label htmlFor="new-step" className="text-xs font-semibold tracking-[0.07em] text-foreground/75 uppercase">
-        New step
-      </label>
-      <Input
-        id="new-step"
-        autoFocus
-        value={name}
-        maxLength={28}
-        placeholder="Meeting booked"
-        aria-invalid={taken}
-        className="bg-card"
-        onChange={(event) => {
-          setName(event.target.value);
-          setTaken(false);
-        }}
-        onKeyDown={(event) => event.key === "Escape" && setEditing(false)}
-      />
-      {taken && <p className="text-xs text-destructive">That step is already on the board.</p>}
-      <p className="text-xs text-muted-foreground">It goes just before Donated.</p>
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={!name.trim()}>
-          Add
-        </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
-          Cancel
-        </Button>
-      </div>
-    </form>
   );
 }

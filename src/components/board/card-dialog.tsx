@@ -2,14 +2,15 @@
 
 import { useState, type ComponentType } from "react";
 import { ArrowRight, Lightbulb, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
-import type { CallResult, Channel, NextStep } from "@/types";
+import { motion } from "motion/react";
+import type { CallResult, Channel, NextStep, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { NextTag } from "./donor-card";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, nextReason, suggestNext, type BoardCard, type HistoryEntry, type NextAction } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, nextReason, scoreBreakdown, suggestNext, type BoardCard, type HistoryEntry, type NextAction } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -33,6 +34,39 @@ export interface LogChoice {
   result: CallResult | null;
   notes: string;
   label: string;
+}
+
+/** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another. */
+function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null }) {
+  const { score, formula, parts } = scoreBreakdown(ranked);
+  return (
+    <section className="rounded-xl border border-border bg-muted/40 p-3.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{rank !== null ? `Why they rank #${rank}` : "How they score"}</h3>
+        <p className="text-xs text-muted-foreground">
+          Score <span className="text-base font-semibold text-foreground tabular-nums">{score}</span>
+        </p>
+      </div>
+      <p className="mt-0.5 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
+      <ul className="mt-3 grid gap-2.5">
+        {parts.map((part, i) => (
+          <li key={part.label} className="grid grid-cols-[6.5rem_1fr_4.75rem] items-center gap-x-3">
+            <span className="text-[13px] font-medium">{part.label}</span>
+            <span className="h-2 overflow-hidden rounded-full bg-foreground/[0.08]">
+              <motion.span
+                className="block h-full rounded-full bg-foreground/80"
+                initial={{ width: 0 }}
+                animate={{ width: `${part.value}%` }}
+                transition={{ duration: 0.6, delay: 0.08 * i, ease: [0.22, 1, 0.36, 1] }}
+              />
+            </span>
+            <span className="text-right text-[13px] font-semibold whitespace-nowrap tabular-nums">{part.text}</span>
+            {part.note && <span className="col-span-3 mt-0.5 text-xs text-muted-foreground">{part.note}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -181,6 +215,8 @@ function CardDialogBody({
             </div>
           </section>
         )}
+
+        {ranked && !card.thank && !donated && <RankWhy ranked={ranked} rank={card.rank} />}
 
         {(ranked || card.thank) && (
           <section>

@@ -36,11 +36,38 @@ export const STEP_CONTACTED = "Contacted";
 export const STEP_RESPONDED = "Responded";
 export const STEP_DONATED = "Donated";
 export const STEP_THANKED = "Thanked";
-/** The four steps the tool fills by itself. Staff can add more, but not remove these. */
+/** What the column is called on screen. */
+export const stepLabel = (step: string) => (step === STEP_THANKED ? "Donated, thanked" : step);
+/** The five columns of the board, left to right. */
 export const CORE_STEPS = ["To contact", STEP_CONTACTED, STEP_RESPONDED, STEP_DONATED, STEP_THANKED];
 
-/** The two steps a donor is in once they have given: Donated (thank them) and Thanked (done). */
+/** Donated or Donated, thanked: the donor has given. */
 export const isDonatedStep = (step: string) => step === STEP_DONATED || step === STEP_THANKED;
+
+/** One colour per column: the dot beside its name, and its glow while a card is dragged over it. */
+export const STEP_COLOR: Record<string, string> = {
+  "To contact": "#3b6fe0",
+  [STEP_CONTACTED]: "#e08a00",
+  [STEP_RESPONDED]: "#8257e5",
+  [STEP_DONATED]: "#009927",
+  [STEP_THANKED]: "#0b8f8a",
+};
+export const stepColor = (step: string) => STEP_COLOR[step] ?? "#6b6b6b";
+
+/** How long a card has been waiting for someone, and how red that should make it. */
+export interface Overdue {
+  days: number;
+  /** 0 = fine, 1 = as red as it gets. */
+  heat: number;
+  /** "Waiting 12 days for a thank-you" */
+  label: string;
+}
+
+function overdueOf(days: number, fineUntil: number, worstAt: number, what: string): Overdue | null {
+  if (days <= fineUntil) return null;
+  const heat = Math.min(1, (days - fineUntil) / (worstAt - fineUntil));
+  return { days, heat, label: `Waiting ${days} days ${what}` };
+}
 
 // ----------------------------------------------------------------------- types
 
@@ -96,6 +123,8 @@ export interface BoardCard {
   labels: string[];
   hasPhone: boolean | null;
   hasEmail: boolean | null;
+  /** Set when the card has sat too long: no follow-up, or no thank-you. */
+  overdue: Overdue | null;
 }
 
 export interface ColumnTotals {
@@ -448,6 +477,9 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   const asOf = model.source.settings.asOf;
   const ranked = model.rankedById.get(id) ?? null;
   const donated = isDonatedStep(p.step);
+  let overdue: Overdue | null = null;
+  if (p.step === STEP_DONATED && p.lastGift) overdue = overdueOf(daysBetween(p.lastGift.date, asOf), 3, 21, "for a thank-you");
+  else if (!donated && p.lastActivityDate) overdue = overdueOf(daysBetween(p.lastActivityDate, asOf), 7, 30, "for a follow-up");
   // The newest entry that says something about the donor, not a thank-you card from the export.
   const latest = p.history.find((e) => e.source === "tool" || e.kind !== null) ?? null;
   const latestContact = p.history.find((e) => e.kind !== null) ?? null;
@@ -485,6 +517,7 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     labels: model.source.labels?.[id] ?? [],
     hasPhone: donor.has_phone,
     hasEmail: donor.has_email,
+    overdue,
   };
 }
 
@@ -514,6 +547,7 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
     labels: model.source.labels?.[r.constituent_id] ?? [],
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
+    overdue: null,
   };
 }
 
@@ -542,6 +576,7 @@ function cardFromThank(model: BoardModel, t: ThankItem, step: string): BoardCard
     labels: model.source.labels?.[t.constituent_id] ?? [],
     hasPhone: donor?.has_phone ?? null,
     hasEmail: donor?.has_email ?? null,
+    overdue: overdueOf(t.daysWaiting, 3, 21, "for a thank-you"),
   };
 }
 
@@ -661,3 +696,60 @@ export const TYPE_LABEL: Record<ConstituentType, string> = {
   Foundation: "Foundation",
   Other: "Other",
 };
+
+// ------------------------------------------------------------- why this rank
+
+export interface ScorePart {
+  label: string;
+  /** 0 to 100, for the bar. */
+  value: number;
+  /** "92 of 100", "70%", "+15%". */
+  text: string;
+  /** One plain sentence on what it means for this donor. */
+  note: string;
+}
+
+export interface ScoreBreakdown {
+  score: number;
+  /** "Size x Urgency x Extras", in the formula's own words. */
+  formula: string;
+  parts: ScorePart[];
+}
+
+const SITUATION: Record<string, string> = {
+  card_failed: "Their monthly card failed, so a quick call can save the gift.",
+  lapsed_two_years: "Gave the last two years and nothing yet this year.",
+  lapsed_one_year: "Gave last year only and nothing yet this year.",
+  first_gift_this_season: "First gift this season. A warm welcome keeps new donors.",
+};
+
+const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+
+/** The pieces behind a donor's rank, in the order the formula uses them. */
+export function scoreBreakdown(r: RankedDonor): ScoreBreakdown {
+  // The Python back end sends two values; the built-in formula sends size, urgency and boosts.
+  if (r.likelihood !== undefined && r.size !== undefined) {
+    const parts: ScorePart[] = [
+      { label: "Likelihood", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Will they give? Giving habit, timing and connection." },
+      { label: "Size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much? Past giving and capacity." },
+    ];
+    for (const c of Object.values(r.categories ?? {})) {
+      if (c.score !== null) parts.push({ label: c.label, value: clamp(c.score), text: `${clamp(c.score)} of 100`, note: c.items.filter((i) => i.score !== null).map((i) => i.label).slice(0, 3).join(", ") });
+    }
+    return { score: Math.round(r.priority), formula: "Likelihood \u00d7 Size", parts };
+  }
+  const size = clamp(r.sizeAmongSimilar);
+  const urgency = clamp(r.riskWeight * 100);
+  const cap = Math.round(r.capacityBoost * 100);
+  const con = Math.round(r.connectionBoost * 100);
+  return {
+    score: Math.round(r.priority),
+    formula: "Giving size \u00d7 Urgency, plus extras",
+    parts: [
+      { label: "Giving size", value: size, text: `${size} of 100`, note: `Gives more than ${size}% of similar donors.` },
+      { label: "Urgency", value: urgency, text: `${urgency}%`, note: SITUATION[r.situation] ?? "" },
+      { label: "Capacity", value: clamp(cap * 2), text: cap > 0 ? `+${cap}%` : "none", note: cap > 0 ? "Signs they could give more." : "No sign of extra capacity on file." },
+      { label: "Connection", value: clamp(con * 2), text: con > 0 ? `+${con}%` : "none", note: con > 0 ? "Tours, volunteering, events or a good conversation." : "No recent connection on file." },
+    ],
+  };
+}
