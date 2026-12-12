@@ -1,0 +1,10 @@
+amount,gift_type,batch_number,constituent_id,gift_date,gift_id,acknowledged,payment_method,entered_by
+200.00,One-time,B7,T001,2024-12-10,TG01,yes,Check,staff
+250.00,One-time,B7,T001,2025-12-12,TG02,yes,Check,staff
+100.00,One-time,B7,T002,2025-12-20,TG03,yes,Check,staff
+50.00,Recurring,B7,T003,2026-07-15,TG04,yes,Recurring card,staff
+50.00,Recurring,B7,T003,2026-08-15,TG05,yes,Recurring card,staff
+500.00,One-time,B7,T004,2025-12-05,TG06,yes,Check,staff
+1000.00,Sponsorship,B7,T005,2025-03-01,TG07,yes,Check,staff
+1250.00,Sponsorship,B7,T005,2026-03-01,TG08,yes,Check,staff
+150.00,One-time,B7,T006,2026-12-01,TG09,no,Online card,staff
