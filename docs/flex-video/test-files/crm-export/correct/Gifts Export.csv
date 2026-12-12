@@ -1,0 +1,108 @@
+﻿Gift ID,Constituent ID,Name,Gift Date,Gift Type,Gift Amount,Payment Method,Fund ID,Appeal ID,Acknowledge Status,Acknowledge Date
+TG0001,T0001,Maren Testwood & Sable Testwood,12/23/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/23/2024
+TG0002,T0001,Maren Testwood & Sable Testwood,12/18/2025,Cash,$150.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/18/2025
+TG0003,T0002,Tobin Testwood,12/14/2024,Cash,$75.00,Personal Check,General operating,UNSOL,Acknowledged,12/14/2024
+TG0004,T0002,Tobin Testwood,12/2/2025,Cash,$100.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/2/2025
+TG0005,T0003,Lark Testwood,12/22/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/22/2024
+TG0006,T0004,Ellis Testwood,12/21/2024,Cash,$400.00,Personal Check,General operating,UNSOL,Acknowledged,12/21/2024
+TG0007,T0004,Ellis Testwood,12/9/2025,Cash,$450.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/9/2025
+TG0008,T0004,Ellis Testwood,12/1/2026,Cash,$450.00,Credit Card,General operating,26HOL-DM,Not Acknowledged,
+TG0009,T0005,Wynn Samplefield,12/6/2024,Cash,$250.00,Personal Check,General operating,UNSOL,Acknowledged,12/6/2024
+TG0010,T0005,Wynn Samplefield,12/16/2025,Cash,$275.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/16/2025
+TG0011,T0006,Corin Samplefield & Keaton Samplefield,12/8/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/8/2024
+TG0012,T0006,Corin Samplefield & Keaton Samplefield,12/3/2025,Cash,$150.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/3/2025
+TG0013,T0007,Dale Samplefield,7/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,7/5/2025
+TG0014,T0007,Dale Samplefield,8/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,8/5/2025
+TG0015,T0007,Dale Samplefield,9/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,9/5/2025
+TG0016,T0007,Dale Samplefield,10/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,10/5/2025
+TG0017,T0007,Dale Samplefield,11/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,11/5/2025
+TG0018,T0007,Dale Samplefield,12/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,12/5/2025
+TG0019,T0007,Dale Samplefield,1/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,1/5/2026
+TG0020,T0007,Dale Samplefield,2/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,2/5/2026
+TG0021,T0007,Dale Samplefield,3/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,3/5/2026
+TG0022,T0007,Dale Samplefield,4/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,4/5/2026
+TG0023,T0007,Dale Samplefield,5/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,5/5/2026
+TG0024,T0007,Dale Samplefield,6/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,6/5/2026
+TG0025,T0007,Dale Samplefield,7/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,7/5/2026
+TG0026,T0007,Dale Samplefield,8/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,8/5/2026
+TG0027,T0007,Dale Samplefield,9/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,9/5/2026
+TG0028,T0007,Dale Samplefield,10/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,10/5/2026
+TG0029,T0007,Dale Samplefield,11/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,26HOL-DM,Acknowledged,11/5/2026
+TG0030,T0007,Dale Samplefield,12/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,26HOL-DM,Acknowledged,12/5/2026
+TG0031,T0008,Sable Samplefield,12/28/2024,Cash,$400.00,Personal Check,General operating,UNSOL,Acknowledged,12/28/2024
+TG0032,T0008,Sable Samplefield,12/12/2025,Cash,$450.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/12/2025
+TG0033,T0009,Perrin Mockridge,12/2/2024,Cash,$50.00,Personal Check,General operating,UNSOL,Acknowledged,12/2/2024
+TG0034,T0009,Perrin Mockridge,12/3/2025,Cash,$100.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/3/2025
+TG0035,T0010,Adair Mockridge,12/4/2024,Cash,$75.00,Personal Check,General operating,UNSOL,Acknowledged,12/4/2024
+TG0036,T0010,Adair Mockridge,12/15/2025,Cash,$100.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/15/2025
+TG0037,T0011,Hollin Mockridge & Teagan Mockridge,12/15/2024,Cash,$400.00,Personal Check,General operating,UNSOL,Acknowledged,12/15/2024
+TG0038,T0012,Merle Mockridge,12/12/2024,Cash,$250.00,Personal Check,General operating,UNSOL,Acknowledged,12/12/2024
+TG0039,T0012,Merle Mockridge,12/21/2025,Cash,$300.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/21/2025
+TG0040,T0013,Keaton Demoford,12/3/2024,Cash,$400.00,Personal Check,General operating,UNSOL,Acknowledged,12/3/2024
+TG0041,T0013,Keaton Demoford,12/19/2025,Cash,$400.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/19/2025
+TG0042,T0013,Keaton Demoford,12/5/2026,Cash,$450.00,Credit Card,General operating,26HOL-DM,Not Acknowledged,
+TG0043,T0014,Briar Demoford,12/21/2024,Cash,$150.00,Personal Check,General operating,UNSOL,Acknowledged,12/21/2024
+TG0044,T0014,Briar Demoford,12/15/2025,Cash,$200.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/15/2025
+TG0045,T0015,Linden Demoford,12/17/2024,Cash,$150.00,Personal Check,General operating,UNSOL,Acknowledged,12/17/2024
+TG0046,T0016,Oakley Demoford & Lark Demoford,12/19/2024,Cash,$150.00,Personal Check,General operating,UNSOL,Acknowledged,12/19/2024
+TG0047,T0016,Oakley Demoford & Lark Demoford,12/2/2025,Cash,$200.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/2/2025
+TG0048,T0017,Rory Trialstone,12/8/2024,Cash,$50.00,Personal Check,General operating,UNSOL,Acknowledged,12/8/2024
+TG0049,T0017,Rory Trialstone,12/27/2025,Cash,$100.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/27/2025
+TG0050,T0018,Teagan Trialstone,7/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,7/5/2025
+TG0051,T0018,Teagan Trialstone,8/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,8/5/2025
+TG0052,T0018,Teagan Trialstone,9/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,9/5/2025
+TG0053,T0018,Teagan Trialstone,10/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,UNSOL,Acknowledged,10/5/2025
+TG0054,T0018,Teagan Trialstone,11/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,11/5/2025
+TG0055,T0018,Teagan Trialstone,12/5/2025,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,12/5/2025
+TG0056,T0018,Teagan Trialstone,1/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,1/5/2026
+TG0057,T0018,Teagan Trialstone,2/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,2/5/2026
+TG0058,T0018,Teagan Trialstone,3/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,3/5/2026
+TG0059,T0018,Teagan Trialstone,4/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,4/5/2026
+TG0060,T0018,Teagan Trialstone,5/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,5/5/2026
+TG0061,T0018,Teagan Trialstone,6/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,6/5/2026
+TG0062,T0018,Teagan Trialstone,7/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,7/5/2026
+TG0063,T0018,Teagan Trialstone,8/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,8/5/2026
+TG0064,T0018,Teagan Trialstone,9/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,9/5/2026
+TG0065,T0018,Teagan Trialstone,10/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,25HOL-DM,Acknowledged,10/5/2026
+TG0066,T0018,Teagan Trialstone,11/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,26HOL-DM,Acknowledged,11/5/2026
+TG0067,T0018,Teagan Trialstone,12/5/2026,Recurring Gift Pay-Cash,$25.00,Credit Card,General operating,26HOL-DM,Acknowledged,12/5/2026
+TG0068,T0019,Vale Trialstone,12/14/2024,Cash,$400.00,Personal Check,General operating,UNSOL,Acknowledged,12/14/2024
+TG0069,T0020,Winslow Trialstone,12/5/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/5/2024
+TG0070,T0020,Winslow Trialstone,12/10/2025,Cash,$100.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/10/2025
+TG0071,T0021,Maren Testwood & Sable Testwood,12/13/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/13/2024
+TG0072,T0021,Maren Testwood & Sable Testwood,12/18/2025,Cash,$150.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/18/2025
+TG0073,T0021,Maren Testwood & Sable Testwood,12/5/2026,Cash,$150.00,Credit Card,General operating,26HOL-DM,Not Acknowledged,
+TG0074,T0022,Tobin Testwood,12/14/2024,Cash,$50.00,Personal Check,General operating,UNSOL,Acknowledged,12/14/2024
+TG0075,T0022,Tobin Testwood,12/28/2025,Cash,$75.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/28/2025
+TG0076,T0023,Lark Testwood,12/2/2024,Cash,$250.00,Personal Check,General operating,UNSOL,Acknowledged,12/2/2024
+TG0077,T0024,Ellis Testwood,12/15/2024,Cash,$400.00,Personal Check,General operating,UNSOL,Acknowledged,12/15/2024
+TG0078,T0024,Ellis Testwood,12/3/2025,Cash,$425.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/3/2025
+TG0079,T0025,Wynn Samplefield,12/5/2024,Cash,$250.00,Personal Check,General operating,UNSOL,Acknowledged,12/5/2024
+TG0080,T0025,Wynn Samplefield,12/26/2025,Cash,$300.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/26/2025
+TG0081,T0026,Corin Samplefield & Keaton Samplefield,12/4/2024,Cash,$75.00,Personal Check,General operating,UNSOL,Acknowledged,12/4/2024
+TG0082,T0026,Corin Samplefield & Keaton Samplefield,12/24/2025,Cash,$100.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/24/2025
+TG0083,T0027,Dale Samplefield,12/10/2024,Cash,$150.00,Personal Check,General operating,UNSOL,Acknowledged,12/10/2024
+TG0084,T0028,Sable Samplefield,12/21/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/21/2024
+TG0085,T0028,Sable Samplefield,12/22/2025,Cash,$150.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/22/2025
+TG0086,T0029,Perrin Mockridge,12/16/2024,Cash,$250.00,Personal Check,General operating,UNSOL,Acknowledged,12/16/2024
+TG0087,T0029,Perrin Mockridge,12/13/2025,Cash,$250.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/13/2025
+TG0088,T0030,Adair Mockridge,12/16/2024,Cash,$100.00,Personal Check,General operating,UNSOL,Acknowledged,12/16/2024
+TG0089,T0030,Adair Mockridge,12/17/2025,Cash,$150.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/17/2025
+TG0090,T0031,Hollin Mockridge & Teagan Mockridge,12/7/2024,Cash,$75.00,Personal Check,General operating,UNSOL,Acknowledged,12/7/2024
+TG0091,T0032,Merle Mockridge,12/13/2024,Cash,$250.00,Personal Check,General operating,UNSOL,Acknowledged,12/13/2024
+TG0092,T0032,Merle Mockridge,12/7/2025,Cash,$250.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/7/2025
+TG0093,T0033,Test Business 1,12/21/2024,Cash,$500.00,Personal Check,General operating,UNSOL,Acknowledged,12/21/2024
+TG0094,T0033,Test Business 1,12/2/2025,Cash,$525.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/2/2025
+TG0095,T0034,Test Business 2,12/9/2024,Cash,$500.00,Personal Check,General operating,UNSOL,Acknowledged,12/9/2024
+TG0096,T0034,Test Business 2,12/27/2025,Cash,$500.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/27/2025
+TG0097,T0034,Test Business 2,11/20/2026,Gift-in-Kind,$0.00,Other,Food drive (pounds),,Acknowledged,11/22/2026
+TG0098,T0035,Test Business 3,12/9/2024,Cash,$500.00,Personal Check,General operating,UNSOL,Acknowledged,12/9/2024
+TG0099,T0036,Test Business 4,12/13/2024,Cash,$500.00,Personal Check,General operating,UNSOL,Acknowledged,12/13/2024
+TG0100,T0036,Test Business 4,12/19/2025,Cash,$550.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/19/2025
+TG0101,T0037,Test Faith Group 1,12/12/2024,Cash,$500.00,Personal Check,General operating,UNSOL,Acknowledged,12/12/2024
+TG0102,T0037,Test Faith Group 1,12/27/2025,Cash,$550.00,Personal Check,General operating,25HOL-DM,Acknowledged,12/27/2025
+TG0103,T0038,Test Faith Group 2,12/5/2024,Cash,"$2,500.00",Personal Check,General operating,UNSOL,Acknowledged,12/5/2024
+TG0104,T0038,Test Faith Group 2,12/9/2025,Cash,"$2,550.00",Personal Check,General operating,25HOL-DM,Acknowledged,12/9/2025
+TG0105,T0039,Test Foundation 1,12/17/2024,Cash,"$1,000.00",Personal Check,General operating,UNSOL,Acknowledged,12/17/2024
+TG0106,T0040,Test Foundation 2,12/10/2024,Cash,"$1,000.00",Personal Check,General operating,UNSOL,Acknowledged,12/10/2024
+TG0107,T0040,Test Foundation 2,12/23/2025,Cash,"$1,025.00",Personal Check,General operating,25HOL-DM,Acknowledged,12/23/2025

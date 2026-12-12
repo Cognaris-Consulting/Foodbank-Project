@@ -1,9 +1,10 @@
 # Test files
 
-**Every donor here is invented.** There are two kinds of test:
+**Every donor here is invented.** There are three kinds of test:
 
 1. **`correct/` and `incorrect/`**: the same 40 donors twice, once clean and once with 29 mistakes. Start here.
-2. **The single files below**: one problem each.
+2. **[`crm-export/`](crm-export/README.md)**: the same donors, laid out like an export from a donor system. **The tool cannot read these yet.**
+3. **The single files below**: one problem each.
 
 ## Correct and incorrect sets
 
