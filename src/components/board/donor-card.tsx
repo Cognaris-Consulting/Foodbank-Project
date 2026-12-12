@@ -3,7 +3,7 @@
 import { memo, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { motion } from "motion/react";
-import { Clock, Mail, Phone, Send, TriangleAlert, Users } from "lucide-react";
+import { Clock, Mail, Phone, Send, TriangleAlert, UserRound, Users } from "lucide-react";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { TOUCH_LABEL, isDonatedStep, scoreBreakdown, stepColor, type BoardCard, type TouchKind } from "./pipeline";
@@ -22,9 +22,9 @@ const TAG_TONE = {
   late: "bg-brand/10 text-brand-ink",
 } as const;
 
-export function Tag({ tone, icon: Icon, title, children }: { tone: keyof typeof TAG_TONE; icon?: IconType; title?: string; children: ReactNode }) {
+export function Tag({ tone, icon: Icon, title, className, children }: { tone: keyof typeof TAG_TONE; icon?: IconType; title?: string; className?: string; children: ReactNode }) {
   return (
-    <span title={title} className={cn("inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] leading-none font-medium whitespace-nowrap", TAG_TONE[tone])}>
+    <span title={title} className={cn("inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] leading-none font-medium whitespace-nowrap", TAG_TONE[tone], className)}>
       {Icon && <Icon className="size-3" strokeWidth={2.25} />}
       {children}
     </span>
@@ -149,6 +149,15 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
             {label}
           </Tag>
         ))}
+        {card.owner && (
+          // Takes only the room left on the line (up to 8.5rem) and shortens the name to fit, so it never adds a line to
+          // the card. With almost no room left it shows just the icon; the name stays in the tooltip and the aria-label.
+          <span className="@container flex max-w-[8.5rem] min-w-0 grow basis-0">
+            <Tag tone="done" icon={UserRound} title={`Assigned to ${card.owner}${card.ownerSetHere ? " (set here, not yet in the CRM)" : ""}`} className="max-w-full min-w-0 shrink px-1.5 @[3.5rem]:px-2">
+              <span className="hidden truncate leading-[14px] @[3.5rem]:block">{card.owner}</span>
+            </Tag>
+          </span>
+        )}
         {card.chance && (
           <span
             className="ml-auto text-xs whitespace-nowrap text-muted-foreground"
@@ -182,7 +191,7 @@ export const DonorCard = memo(function DonorCard({
       {...attributes}
       role="button"
       tabIndex={0}
-      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} ${card.overdue ? card.overdue.label + ". " : ""}Open to log what happened.`}
+      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} ${card.overdue ? card.overdue.label + ". " : ""}${card.owner ? `Assigned to ${card.owner}. ` : ""}Open to log what happened.`}
       onClick={() => onOpen(card.key)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
