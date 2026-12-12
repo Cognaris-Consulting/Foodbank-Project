@@ -287,6 +287,14 @@ def contact_facts_by_donor(contacts: list[dict], as_of: str) -> dict[str, dict]:
     return facts
 
 
+def _top_tenth(values: dict[str, float]) -> tuple[float | None, float | None]:
+    """(the amount where the top tenth of the group starts, the largest amount in the group)."""
+    positive = sorted(v for v in values.values() if v > 0)
+    if len(positive) < 10:
+        return None, None
+    return positive[min(len(positive) - 1, int(len(positive) * 0.9))], positive[-1]
+
+
 def percentiles(values: dict[str, float]) -> dict[str, int]:
     positive = sorted(v for v in values.values() if v > 0)
     n = len(positive)
@@ -530,6 +538,13 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
             raw["yearly"][d["kind"]][d["constituent_id"]] = yearly_value(s, when, d["monthly_amount"], d["monthly_status"])
         # "Similar donors": people are compared with people, organizations with organizations.
         pct = {key: {kind: percentiles(values) for kind, values in by_kind.items()} for key, by_kind in raw.items()}
+        # For telling the top tenth apart by dollars: where the top tenth starts, and the largest figure in the group.
+        tail = {key: {kind: _top_tenth(values) for kind, values in by_kind.items()} for key, by_kind in raw.items()}
+
+        def place(key: str, kind: str, cid: str):
+            if cid not in pct[key][kind]:
+                return None
+            return (pct[key][kind][cid], raw[key][kind][cid], *tail[key][kind])
         scored = {}
         for d in data.donors:
             cid = d["constituent_id"]
@@ -539,7 +554,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None) -> dict:
                 # Looking a year back: the monthly status in the export is today's, not that day's, so leave it out.
                 d = {**d, "monthly_status": None}
             likelihood_cats = tv.likelihood_categories(d, s, c, when)
-            size_cats = tv.size_categories(d, s, capacity.get(cid), {key: pct[key][d["kind"]].get(cid) for key in raw})
+            size_cats = tv.size_categories(d, s, capacity.get(cid), {key: place(key, d["kind"], cid) for key in raw})
             likelihood, size, priority = tv.combine(likelihood_cats, size_cats, weights)
             scored[cid] = {"stats": s, "contacts": c, "categories": {**likelihood_cats, **size_cats}, "likelihood": likelihood,
                            "size": size, "priority": priority, "situation": tv.situation_of(d, s, when),

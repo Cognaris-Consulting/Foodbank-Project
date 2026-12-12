@@ -49,7 +49,8 @@ def test_two_value_formula(data):
             known = [i["score"] for i in cat["items"] if i["score"] is not None]
             assert all(0 <= v <= 100 for v in known)
             # A category's score is the average of the items that have data; a blank is never a zero.
-            assert cat["score"] == (None if not known else pytest.approx(sum(known) / len(known), abs=0.51))
+            # (Capacity shows a bar pulled toward the middle when few signs are known; the plain average is kept beside it.)
+            assert cat.get("knownSignsScore", cat["score"]) == (None if not known else pytest.approx(sum(known) / len(known), abs=0.51))
     priorities = [r["priority"] for r in lists["all"]]
     assert priorities == sorted(priorities, reverse=True)
 
@@ -590,3 +591,39 @@ def test_fixes_from_the_algorithm_audit():
     for r in rows.values():
         capacity = r["categories"]["capacity"]
         assert capacity["coverage"] <= 0.2 and abs(r["size"] - r["categories"]["pastGiving"]["score"]) <= 12
+
+
+def test_size_tells_very_large_givers_apart(data):
+    """Being "ahead of everyone" is not the end of the scale: inside the top tenth, dollars decide."""
+    from logic.two_value import amount_score
+
+    assert amount_score(5) == 0 and amount_score(50) == 42 and amount_score(90) == 80
+    assert amount_score(100) == 80  # no dollar figures given: place alone stops at the top-tenth score
+    low, mid, top = (amount_score(100, v, 600, 36_000) for v in (1_200, 6_000, 36_000))
+    assert 80 < low < mid < top == 100
+    assert amount_score(95, 600, 600, 36_000) == 80  # at the mark itself
+
+    ranked = build_call_lists(data)["all"]
+    people = [r for r in ranked if r["constituent_type"] == "Individual"]
+    biggest = max(people, key=lambda r: r["yearlyValue"])
+    yearly = lambda r: next(i["score"] for i in r["categories"]["pastGiving"]["items"] if i["label"] == "Yearly total")  # noqa: E731
+    assert yearly(biggest) >= 95  # the group's largest may be a donor who is not on the list
+    # Nobody giving a tenth as much per year shares the top score.
+    assert all(yearly(r) < yearly(biggest) for r in people if r["yearlyValue"] < biggest["yearlyValue"] / 10)
+    for r in ranked:
+        assert 0 <= r["size"] <= 100 and all(0 <= i["score"] <= 100 for i in r["categories"]["pastGiving"]["items"])
+
+
+def test_one_capacity_sign_does_not_show_a_full_bar(data):
+    """One yes-or-no sign out of five reads 60 or 40, never 100 or 0, and the label says how much is known."""
+    seen = 0
+    for r in build_call_lists(data)["all"]:
+        cap = r["categories"]["capacity"]
+        if cap["score"] is None or cap["coverage"] >= 1:
+            continue
+        seen += 1
+        assert "signs known" in cap["label"]
+        assert abs(cap["score"] - 50) <= 50 * cap["coverage"] + 0.5
+        if cap["coverage"] <= 0.2:
+            assert cap["score"] in (40, 60)
+    assert seen > 0

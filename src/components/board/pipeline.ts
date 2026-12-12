@@ -713,7 +713,7 @@ export function scoreBreakdown(r: RankedDonor): ScoreBreakdown {
   if (r.likelihood !== undefined && r.size !== undefined) {
     const parts: ScorePart[] = [
       { label: "Likelihood", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Will they give? Giving habit, timing and connection." },
-      { label: "Size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much? Past giving and capacity." },
+      { label: "Size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much, against similar donors? Past giving and capacity. Not a dollar figure: 100 is the largest giver in the group." },
     ];
     for (const c of Object.values(r.categories ?? {})) {
       if (c.score !== null) parts.push({ label: c.label, value: clamp(c.score), text: `${clamp(c.score)} of 100`, note: c.items.filter((i) => i.score !== null).map((i) => i.label).slice(0, 3).join(", ") });
