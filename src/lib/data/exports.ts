@@ -47,17 +47,19 @@ export function thisWeekFile(lists: CallLists): ExportFile {
     "list", "rank", "constituent_id", "display_name", "donor_type", "next_step", "reason", "priority", "yearly_value",
     "chance_of_giving_by_june_pct", "similar_donors_last_year", "expected_value", "suggested_ask_low", "suggested_ask_high",
     "suggested_ask_basis", "check_status", "last_gift_date", "last_gift_amount", "last_contact_date", "last_contact_type", "code_in_file_for_claude",
+    // Left blank for the person working the list: nothing goes out until someone decides.
+    "decision", "decided_by", "contacted_on", "outcome", "notes",
   ];
   const rows = [
     ...lists.thankFirst.map((t, i) => [
       "Thank first", i + 1, t.constituent_id, t.display_name, t.constituent_type, t.nextStep, t.reason, "", "", "", "", "", "", "", "",
-      "", t.gift_date, t.amount, "", "", codes.get(t.constituent_id) ?? "",
+      "", t.gift_date, t.amount, "", "", codes.get(t.constituent_id) ?? "", "", "", "", "", "",
     ]),
     ...listRows(lists).map(({ list, item: r }) => [
       list, r.rank, r.constituent_id, r.display_name, r.constituent_type, r.nextStep, r.reason, r.priority, r.yearlyValue,
       r.chance?.percent ?? "", r.chance?.similarCount ?? "", r.expectedValue || "", r.suggestedAsk?.low ?? "", r.suggestedAsk?.high ?? "",
       r.suggestedAsk?.basis ?? "", r.checkStatus ? "check status" : "", r.lastGiftDate ?? "", r.lastGiftAmount ?? "", r.lastContactDate ?? "",
-      r.lastContactType ?? "", codes.get(r.constituent_id) ?? "",
+      r.lastContactType ?? "", codes.get(r.constituent_id) ?? "", "", "", "", "", "",
     ]),
   ];
   return { fileName: `donors-to-contact-${lists.asOf}-CONTAINS-NAMES.csv`, mimeType: CSV, content: toCsv(header, rows), hasNames: true };

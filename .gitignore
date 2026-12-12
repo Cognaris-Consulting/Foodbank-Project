@@ -49,6 +49,8 @@ CLAUDE.local.md
 
 # python
 .venv/
+backend/out/
+backend/activity-log.json
 __pycache__/
 *.pyc
 .pytest_cache/
