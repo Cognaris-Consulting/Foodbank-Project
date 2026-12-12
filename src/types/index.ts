@@ -145,6 +145,8 @@ export interface Settings {
   restDaysAfterGift?: number;
   /** The two-value formula's category weights (Python back end). Each is a slider. */
   weights?: CategoryWeights;
+  /** Gifts since contact of this many dollars or more go to the top of Donated, for a thank-you call from the CEO. */
+  bigGiftAmount?: number;
 }
 
 export type CategoryKey = "givingHabit" | "timing" | "connection" | "pastGiving" | "capacity";

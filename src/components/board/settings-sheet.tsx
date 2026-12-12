@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 import type { CategoryKey, LeftOut, RiskSituation, Settings } from "@/types";
-import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
+import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS, dollars } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -108,13 +108,12 @@ export function SettingsSheet({
       <SheetContent side="right" className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[440px]">
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="text-lg font-semibold">Settings</SheetTitle>
-          <SheetDescription>How many donors to list, how long to leave people alone, and your labels.</SheetDescription>
+          <SheetDescription>How long to leave people alone, which gifts get a thank-you call, and your labels.</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-5 py-5">
           <section className="grid gap-4">
             <SectionTitle>This week</SectionTitle>
-            <SliderRow label="How many donors can you contact this week?" value={settings.listSize} min={5} max={40} step={1} format={(value) => String(value)} onChange={(value) => onChange({ listSize: value })} />
             <SliderRow
               label="Leave donors alone after a call, meeting or tour"
               hint="Anyone reached within this many days is left off the list. Thank-you cards do not count."
@@ -130,6 +129,20 @@ export function SettingsSheet({
                 Left off every list right now: {leftOut.doNotSolicit} marked do not solicit, {leftOut.contactedRecently} reached within the quiet period.
               </p>
             )}
+          </section>
+
+          <section className="grid gap-4">
+            <SectionTitle>Donated</SectionTitle>
+            <SliderRow
+              label="Gifts this size or more go to the top of Donated for a thank-you call"
+              hint="Those cards are tagged CEO: call to thank, largest gift first. The amount is what they gave since you first reached out."
+              value={settings.bigGiftAmount ?? DEFAULT_SETTINGS.bigGiftAmount!}
+              min={100}
+              max={10000}
+              step={100}
+              format={(value) => dollars(value)}
+              onChange={(value) => onChange({ bigGiftAmount: value })}
+            />
           </section>
 
           <details className="group">

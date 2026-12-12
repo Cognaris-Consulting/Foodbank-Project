@@ -2,19 +2,16 @@
 
 import { memo, type ComponentType, type ReactNode } from "react";
 import { useDraggable } from "@dnd-kit/core";
-import { Check, Heart, Mail, Phone, Send, TriangleAlert, Users } from "lucide-react";
+import { Heart, Mail, Phone, Send, TriangleAlert, Users } from "lucide-react";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
-import { NEXT_LABEL, TOUCH_LABEL, isDonatedStep, type BoardCard, type NextAction, type TouchKind } from "./pipeline";
+import { TOUCH_LABEL, isDonatedStep, type BoardCard, type TouchKind } from "./pipeline";
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number }>;
 
-const NEXT_ICON: Record<NextAction, IconType> = { call: Phone, email: Mail, card: Send, thank: Heart, done: Check };
 const TOUCH_ICON: Record<TouchKind, IconType> = { called: Phone, emailed: Mail, mailed: Send, met: Users };
 
 const TAG_TONE = {
-  /** The one thing to do next: the strongest tag on the card. */
-  next: "border border-foreground/20 bg-card text-foreground",
   /** What has already been tried. */
   done: "bg-muted text-muted-foreground",
   good: "bg-leaf/10 text-leaf-ink",
@@ -29,14 +26,6 @@ export function Tag({ tone, icon: Icon, children }: { tone: keyof typeof TAG_TON
       {Icon && <Icon className="size-3" strokeWidth={2.25} />}
       {children}
     </span>
-  );
-}
-
-export function NextTag({ action }: { action: NextAction }) {
-  return (
-    <Tag tone={action === "done" ? "good" : "next"} icon={NEXT_ICON[action]}>
-      {NEXT_LABEL[action]}
-    </Tag>
   );
 }
 
@@ -108,7 +97,13 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
                 Check status
               </Tag>
             )}
+            {card.bigGift && (
+              <Tag tone="good" icon={Phone}>
+                CEO: call to thank
+              </Tag>
+            )}
             {card.thank && <Tag tone="warn" icon={Heart}>Thank first</Tag>}
+            {card.giftsWaiting > 1 && <Tag tone="warn">{card.giftsWaiting} gifts waiting</Tag>}
             {card.directors && <Tag tone="done">Director&apos;s donor</Tag>}
             {card.thank?.thankOnly && <Tag tone="warn">Thank only</Tag>}
             {card.labels.map((label) => (
@@ -116,7 +111,6 @@ export function CardFace({ card, topCount, lifted = false }: { card: BoardCard; 
                 {label}
               </Tag>
             ))}
-            <NextTag action={card.nextAction} />
             {card.chance && (
               <span
                 className="ml-auto text-xs whitespace-nowrap text-muted-foreground"
@@ -150,7 +144,7 @@ export const DonorCard = memo(function DonorCard({
       {...attributes}
       role="button"
       tabIndex={0}
-      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine} ${NEXT_LABEL[card.nextAction]}. Open to log what happened.`}
+      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} Open to log what happened.`}
       onClick={() => onOpen(card.key)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {

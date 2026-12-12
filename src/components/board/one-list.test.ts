@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { fileForClaude, readFiles } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS } from "@/lib/logic";
-import { buildColumns, buildModel, isDirectors, NO_FILTERS, oneList } from "./pipeline";
+import { buildColumns, buildModel, isDirectors, NO_FILTERS, oneList, STEP_DONATED, STEP_THANKED } from "./pipeline";
 
 const names = ["p2_constituents.csv", "p2_gifts.csv", "p2_contact_log.csv", "p2_appeals.csv", "capacity_invented.csv"];
 const data = readFiles(names.map((name) => ({ name, text: readFileSync(`public/sample/${name}`, "utf8") })));
@@ -78,4 +78,66 @@ test("the browser's file for Claude holds no phone or email", () => {
   const text = fileForClaude(lists, data).content;
   expect(text).not.toContain("@");
   expect(text).not.toContain("555-01");
+});
+
+describe("Donated: big gifts at the top for a thank-you call", () => {
+  const donatedOf = (bigGiftAmount?: number) => {
+    const settings = { ...DEFAULT_SETTINGS, bigGiftAmount };
+    const model = buildModel({ data, lists, everyone, settings, activities: [] });
+    return buildColumns(model, NO_FILTERS).find((c) => c.step === STEP_DONATED)!;
+  };
+
+  test("the sample has donors in Donated", () => {
+    expect(donatedOf().cards.length).toBeGreaterThan(0);
+  });
+
+  test("gifts at or above the threshold come first, largest first, tagged; the rest keep their order", () => {
+    const all = donatedOf(Number.POSITIVE_INFINITY).cards;
+    expect(all.every((c) => !c.bigGift)).toBe(true);
+    const amounts = [...new Set(all.map((c) => c.givenSinceContact))].sort((a, b) => a - b);
+    // A threshold that tags some cards and not others, whatever the sample holds.
+    const min = amounts[Math.floor(amounts.length / 2)];
+    const cards = donatedOf(min).cards;
+    const big = cards.filter((c) => c.bigGift);
+    expect(big.length).toBeGreaterThan(0);
+    expect(big.length).toBeLessThan(cards.length);
+    expect(cards.slice(0, big.length).every((c) => c.bigGift)).toBe(true);
+    for (const c of cards) expect(c.bigGift).toBe(c.givenSinceContact >= min);
+    for (let i = 1; i < big.length; i++) expect(big[i].givenSinceContact).toBeLessThanOrEqual(big[i - 1].givenSinceContact);
+    // Everyone else follows in the order they had without the threshold.
+    const rest = cards.slice(big.length).map((c) => c.key);
+    expect(rest).toEqual(all.map((c) => c.key).filter((key) => rest.includes(key)));
+  });
+
+  test("the default threshold is $1,000, and Thanked is never tagged", () => {
+    expect(DEFAULT_SETTINGS.bigGiftAmount).toBe(1000);
+    for (const c of donatedOf().cards) expect(c.bigGift).toBe(c.givenSinceContact >= 1000);
+    const model = buildModel({ data, lists, everyone, settings: { ...DEFAULT_SETTINGS, bigGiftAmount: 0 }, activities: [] });
+    for (const c of buildColumns(model, NO_FILTERS).find((col) => col.step === STEP_THANKED)!.cards) expect(c.bigGift).toBe(false);
+  });
+});
+
+describe("a donor with two gifts waiting for a thank-you", () => {
+  const one = buildColumns(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] }), NO_FILTERS)[0];
+  // A donor whose thank-you card is in the first column, given a second, smaller gift waiting.
+  const at = lists.thankFirst.findIndex((x) => one.cards.some((c) => c.constituentId === x.constituent_id));
+  const t = lists.thankFirst[at];
+  const second = { ...t, gift_id: `${t.gift_id}-2`, amount: 250, daysWaiting: t.daysWaiting - 1 };
+  const twoGifts = { ...lists, thankFirst: [...lists.thankFirst.slice(0, at + 1), second, ...lists.thankFirst.slice(at + 1)] };
+  const model = buildModel({ data, lists: twoGifts, everyone, settings: DEFAULT_SETTINGS, activities: [] });
+  const first = buildColumns(model, NO_FILTERS)[0];
+
+  test("is one card showing the longest-waiting gift, marked 2 gifts waiting", () => {
+    const cards = first.cards.filter((c) => c.constituentId === t.constituent_id);
+    expect(cards.length).toBe(1);
+    expect(cards[0].thank?.gift_id).toBe(t.gift_id);
+    expect(cards[0].giftsWaiting).toBe(2);
+    expect(cards[0].waitingTotal).toBe(t.amount + 250);
+  });
+
+  test("the footer counts both gifts", () => {
+    expect(first.totals.giftsToThank).toBe(one.totals.giftsToThank + 250);
+    const expected = twoGifts.thankFirst.filter((x) => first.cards.some((c) => c.constituentId === x.constituent_id)).reduce((sum, x) => sum + x.amount, 0);
+    expect(first.totals.giftsToThank).toBe(expected);
+  });
 });

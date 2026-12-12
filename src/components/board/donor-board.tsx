@@ -24,7 +24,7 @@ import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
 import { DropZone } from "./drop-zone";
 import { ExportMenu } from "./export-menu";
-import { NEXT_LABEL, NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter, type ReasonFilter } from "./pipeline";
+import { NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter, type ReasonFilter } from "./pipeline";
 import { SettingsSheet } from "./settings-sheet";
 import { useBoard } from "./use-board";
 
@@ -289,7 +289,7 @@ export function DonorBoard() {
                   />
                 ))}
               </div>
-              <DragOverlay dropAnimation={null}>{dragCard && <div className="cursor-grabbing" aria-label={NEXT_LABEL[dragCard.nextAction]}><CardFace card={dragCard} topCount={settings.topCount} lifted /></div>}</DragOverlay>
+              <DragOverlay dropAnimation={null}>{dragCard && <div className="cursor-grabbing"><CardFace card={dragCard} topCount={settings.topCount} lifted /></div>}</DragOverlay>
             </DndContext>
           )}
         </main>

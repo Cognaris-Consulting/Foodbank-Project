@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   organizationSlots: 3,
   newDonorSlots: 2,
   steps: ["To contact", "Contacted", "Responded", "Donated", "Thanked"],
+  bigGiftAmount: 1000,
 };
 
 /** What each factor adds to its boost. Boosts are capped by the settings above. */

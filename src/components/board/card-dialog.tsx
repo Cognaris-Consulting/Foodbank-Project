@@ -1,16 +1,15 @@
 "use client";
 
 import { useState, type ComponentType } from "react";
-import { ArrowRight, Copy, Lightbulb, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
-import type { CallResult, Channel, NextStep } from "@/types";
+import { ArrowRight, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
+import type { CallResult, Channel } from "@/types";
 import { dollars } from "@/lib/logic";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { NextTag } from "./donor-card";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, nextReason, suggestNext, type BoardCard, type HistoryEntry, type NextAction } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, type BoardCard, type HistoryEntry } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -120,16 +119,6 @@ function CardDialogBody({
   const outcome = OUTCOMES.find((o) => o.key === picked) ?? null;
   const donated = isDonatedStep(card.step);
   const ranked = card.ranked;
-
-  // The suggestion follows the button that is pressed: "emailed, so call next".
-  const reach = { hasPhone: card.hasPhone, hasEmail: card.hasEmail };
-  const fallback: NextStep = ranked?.nextStep ?? (card.hasPhone === true ? "call" : card.hasEmail === true ? "email" : "card");
-  const lastContact = card.history.find((e) => e.kind !== null) ?? null;
-  const basis = outcome
-    ? { kind: outcome.channel, detail: outcome.result === "spoke" ? "" : (outcome.result ?? ""), responded: outcome.result === "spoke" }
-    : lastContact;
-  const next: NextAction = outcome ? suggestNext(basis, reach, fallback) : card.nextAction;
-  const why = nextReason(donated ? null : basis, next);
 
   const factors = ranked?.factors ?? [];
   const history = card.history.slice(0, 8);
@@ -294,17 +283,6 @@ function CardDialogBody({
           <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] bg-card" />
         </section>
 
-        <section className="flex items-start gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
-          <Lightbulb className="mt-0.5 size-4 shrink-0 text-foreground/60" />
-          <div className="min-w-0 flex-1">
-            <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
-              Suggested next step
-              <NextTag action={next} />
-            </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{why}</p>
-          </div>
-        </section>
-
         <section>
           <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Labels</h3>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -410,7 +388,7 @@ function CardDialogBody({
   );
 }
 
-/** Opens when a card is clicked: the donor, why now, the five log buttons, notes and the suggested next step. */
+/** Opens when a card is clicked: the donor, why now, the five log buttons, and notes. */
 export function CardDialog({
   card,
   steps,
