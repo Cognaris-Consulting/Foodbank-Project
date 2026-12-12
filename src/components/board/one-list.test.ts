@@ -2,9 +2,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { fileForClaude, readFiles } from "@/lib/data";
-import { buildCallLists, DEFAULT_SETTINGS } from "@/lib/logic";
+import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS, sortDonors } from "@/lib/logic";
 import type { Activity, DonorData } from "@/types";
-import { buildColumns, buildModel, callList, isDirectors, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_RESPONDED, STEP_THANKED, waitingCount } from "./pipeline";
+import { buildColumns, buildModel, callList, isDirectors, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_RESPONDED, STEP_THANKED, waitingCount, highestReturnPatch, presetPatch } from "./pipeline";
 
 const names = ["p2_constituents.csv", "p2_gifts.csv", "p2_contact_log.csv", "p2_appeals.csv", "capacity_invented.csv"];
 const data = readFiles(names.map((name) => ({ name, text: readFileSync(`public/sample/${name}`, "utf8") })));
@@ -257,5 +257,59 @@ describe("Donated: no thank-you timer once the gift is thanked", () => {
     const model = buildModel({ data: unthanked, lists, everyone, settings: DEFAULT_SETTINGS, activities: [logged] });
     const card = buildColumns(model, NO_FILTERS).flatMap((c) => c.cards).find((c) => c.constituentId === "C106433");
     expect(card!.overdue).toBeNull();
+  });
+});
+
+describe("Highest return per call: To contact ordered by expected dollars", () => {
+  const firstColumn = (settings: typeof DEFAULT_SETTINGS) => buildColumns(buildModel({ data, lists, everyone, settings, activities: [] }), NO_FILTERS)[0];
+  const off = firstColumn(DEFAULT_SETTINGS);
+  const on = firstColumn({ ...DEFAULT_SETTINGS, ...highestReturnPatch() });
+
+  test("orders To contact by expected dollars, highest first, ties broken as sortDonors does, ranked 1..N", () => {
+    expect(on.order).toBe("expected_value");
+    const cards = on.cards;
+    expect(cards.length).toBeGreaterThan(50);
+    for (let i = 1; i < cards.length; i++) {
+      const [a, b] = [cards[i - 1].ranked!, cards[i].ranked!];
+      expect(b.expectedValue).toBeLessThanOrEqual(a.expectedValue);
+      if (b.expectedValue === a.expectedValue) expect(b.priority).toBeLessThanOrEqual(a.priority);
+    }
+    expect(cards.map((c) => c.rank)).toEqual(cards.map((_, i) => i + 1));
+    expect(cards.every((c) => c.orderedBy === "expected_value")).toBe(true);
+    const expected = sortDonors(callList(buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] }), lists), "expected_value");
+    expect(cards.map((c) => c.constituentId)).toEqual(expected.map((r) => r.constituent_id));
+  });
+
+  test("the order actually changes on the sample", () => {
+    expect(on.cards.map((c) => c.constituentId)).not.toEqual(off.cards.map((c) => c.constituentId));
+  });
+
+  test("has the same donors as the priority order: nobody added, nobody dropped, Director's donors and foundations still off", () => {
+    expect([...on.cards.map((c) => c.constituentId)].sort()).toEqual([...off.cards.map((c) => c.constituentId)].sort());
+    const ids = on.cards.map((c) => c.constituentId);
+    for (const id of directorIds) expect(ids).not.toContain(id);
+    expect(on.cards.some((c) => c.type === "Foundation")).toBe(false);
+    for (const id of thankOnly) expect(ids).not.toContain(id);
+  });
+
+  test("off, To contact is the priority order as today", () => {
+    expect(off.order).toBe("priority");
+    expect(off.cards.some((c) => c.orderedBy !== undefined)).toBe(false);
+    const model = buildModel({ data, lists, everyone, settings: DEFAULT_SETTINGS, activities: [] });
+    expect(off.cards.map((c) => c.constituentId)).toEqual(callList(model, lists).map((r) => r.constituent_id));
+    for (let i = 1; i < off.cards.length; i++) expect(off.cards[i].ranked!.priority).toBeLessThanOrEqual(off.cards[i - 1].ranked!.priority);
+  });
+
+  test("leaves the five weights alone, and picking any preset turns it off", () => {
+    const weights = { givingHabit: 65, timing: 15, connection: 20, pastGiving: 75, capacity: 25 };
+    const custom = { ...DEFAULT_SETTINGS, weights };
+    const turnedOn = { ...custom, ...highestReturnPatch() };
+    expect(turnedOn.weights).toEqual(weights);
+    expect("weights" in highestReturnPatch()).toBe(false);
+    const preset = { ...DEFAULT_WEIGHTS };
+    const turnedOff = { ...turnedOn, ...presetPatch(preset) };
+    expect(turnedOff.orderBy).toBe("priority");
+    expect(turnedOff.weights).toEqual(preset);
+    expect(firstColumn(turnedOff).cards.map((c) => c.constituentId)).toEqual(off.cards.map((c) => c.constituentId));
   });
 });

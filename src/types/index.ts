@@ -147,6 +147,8 @@ export interface Settings {
   weights?: CategoryWeights;
   /** Gifts since contact of this many dollars or more go to the top of Donated, for a thank-you call from the CEO. */
   bigGiftAmount?: number;
+  /** How To contact is ordered. "expected_value" = chance of giving x likely gift, highest first. Not a weight: the formula is unchanged. */
+  orderBy?: "priority" | "expected_value";
 }
 
 export type CategoryKey = "givingHabit" | "timing" | "connection" | "pastGiving" | "capacity";

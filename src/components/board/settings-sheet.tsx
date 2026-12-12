@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
+import { highestReturnPatch, presetPatch } from "./pipeline";
 
 const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
   { key: "lapsed_two_years", label: "Gave the last two years, not yet this year" },
@@ -37,36 +38,65 @@ const PRIORITIES: { id: string; label: string; description: string; weights: Cat
 
 const sameWeights = (a: CategoryWeights, b: CategoryWeights) => WEIGHT_SLIDERS.every(({ key }) => a[key] === b[key]);
 
-function PriorityChoice({ weights, onPick }: { weights: CategoryWeights; onPick: (weights: CategoryWeights) => void }) {
-  const current = PRIORITIES.find((choice) => sameWeights(choice.weights, weights));
+/**
+ * The fifth choice. It does not touch the weights: it orders To contact by expected dollars (chance of giving x likely
+ * gift) instead of by the formula's priority. Picking any of the four above turns it off.
+ */
+const HIGHEST_RETURN = { id: "highest_return", label: "Highest return per call", description: "Chance of giving times the likely gift. Biggest expected dollars first." };
+
+function PriorityChoice({
+  weights,
+  byExpected,
+  onPick,
+  onPickHighestReturn,
+}: {
+  weights: CategoryWeights;
+  byExpected: boolean;
+  onPick: (weights: CategoryWeights) => void;
+  onPickHighestReturn: () => void;
+}) {
+  const current = byExpected ? undefined : PRIORITIES.find((choice) => sameWeights(choice.weights, weights));
+  const cardClass = (selected: boolean) =>
+    `relative grid content-start gap-1 rounded-xl border p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-900/60 ${
+      selected ? "border-sky-600 bg-sky-50 ring-1 ring-sky-600" : "border-border bg-card hover:bg-muted"
+    }`;
+  const tick = (
+    <span aria-hidden className="absolute top-2.5 right-2.5 flex size-4 items-center justify-center rounded-full bg-sky-600 text-white">
+      <Check className="size-3" strokeWidth={3} />
+    </span>
+  );
   return (
     <div className="grid gap-2">
       <div role="radiogroup" aria-label="What matters most" className="grid grid-cols-2 gap-2">
         {PRIORITIES.map((choice) => {
           const selected = choice.id === current?.id;
           return (
-            <button
-              key={choice.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => onPick({ ...choice.weights })}
-              className={`relative grid content-start gap-1 rounded-xl border p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-900/60 ${
-                selected ? "border-sky-600 bg-sky-50 ring-1 ring-sky-600" : "border-border bg-card hover:bg-muted"
-              }`}
-            >
-              {selected && (
-                <span aria-hidden className="absolute top-2.5 right-2.5 flex size-4 items-center justify-center rounded-full bg-sky-600 text-white">
-                  <Check className="size-3" strokeWidth={3} />
-                </span>
-              )}
+            <button key={choice.id} type="button" role="radio" aria-checked={selected} onClick={() => onPick({ ...choice.weights })} className={cardClass(selected)}>
+              {selected && tick}
               <span className="pr-5 text-[13px] leading-5 font-semibold">{choice.label}</span>
               <span className="text-xs leading-4 text-muted-foreground">{choice.description}</span>
             </button>
           );
         })}
+        {/* The "?" sits beside the card, not inside it: a button cannot hold another button. */}
+        <div className="relative col-span-2">
+          <button type="button" role="radio" aria-checked={byExpected} onClick={onPickHighestReturn} className={`w-full ${cardClass(byExpected)}`}>
+            {byExpected && tick}
+            <span className="pr-5 text-[13px] leading-5 font-semibold">{HIGHEST_RETURN.label}</span>
+            <span className="pr-5 text-xs leading-4 text-muted-foreground">{HIGHEST_RETURN.description}</span>
+          </button>
+          <span className="absolute right-2.5 bottom-2.5">
+            <HelpTip icon={Target} title={HIGHEST_RETURN.label}>
+              <p>
+                Orders To contact by <Key>expected dollars</Key>: the chance of giving times the likely gift, highest first. It does not change the
+                five weights. Pick any choice above to go back.
+              </p>
+              <p>The chance is what similar donors did last year, not a prediction about one person. Large donors will tend to stay at the top.</p>
+            </HelpTip>
+          </span>
+        </div>
       </div>
-      {!current && <p className="text-xs leading-4 text-muted-foreground">Custom: you changed the numbers under Advanced. Pick one above to start again.</p>}
+      {!current && !byExpected && <p className="text-xs leading-4 text-muted-foreground">Custom: you changed the numbers under Advanced. Pick one above to start again.</p>}
     </div>
   );
 }
@@ -251,24 +281,31 @@ export function SettingsSheet({
             />
           </section>
 
-          {engineOn && (
-            <section className="grid gap-3">
-              <SectionTitle
-                help={
-                  <HelpTip icon={Target} title="What matters most?">
-                    <p>Pick what this week&apos;s list should favour. The board re-orders straight away.</p>
-                    <p>
-                      Each choice sets the five weights under Advanced for you. <Key>Balanced</Key> is the recommended start. Change a number under
-                      Advanced and this shows Custom.
-                    </p>
-                  </HelpTip>
-                }
-              >
-                What matters most?
-              </SectionTitle>
-              <PriorityChoice weights={weights} onPick={(next) => onChange({ weights: next })} />
-            </section>
-          )}
+          <section className="grid gap-3">
+            <SectionTitle
+              help={
+                <HelpTip icon={Target} title="What matters most?">
+                  <p>Pick what this week&apos;s list should favour. The board re-orders straight away.</p>
+                  <p>
+                    Each of the first four choices sets the five weights under Advanced for you. <Key>Balanced</Key> is the recommended start.
+                    Change a number under Advanced and this shows Custom.
+                  </p>
+                  <p>
+                    <Key>Highest return per call</Key> leaves the weights alone and orders the list by expected dollars instead.
+                  </p>
+                  {!engineOn && <p>The Python back end is not running, so the first four only take effect once it is. Highest return per call works either way.</p>}
+                </HelpTip>
+              }
+            >
+              What matters most?
+            </SectionTitle>
+            <PriorityChoice
+              weights={weights}
+              byExpected={settings.orderBy === "expected_value"}
+              onPick={(next) => onChange(presetPatch(next))}
+              onPickHighestReturn={() => onChange(highestReturnPatch())}
+            />
+          </section>
 
           <details className="group">
             <summary className="cursor-pointer text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">Advanced: how donors are ranked</summary>
