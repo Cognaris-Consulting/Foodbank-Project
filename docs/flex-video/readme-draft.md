@@ -1,4 +1,4 @@
-> **Draft of the final project README.** It follows the event's template and `docs/plan.md`, and describes the tool as planned, not as built. At 3:00 it replaces the root `README.md`.
+> **Draft of the final project README.** It follows the event's template and `docs/plan.md`, and describes the tool as planned, not as built. It is only a draft and replaces nothing. Tyler decides if and when to use it as the main `README.md`.
 > Fix every `[bracket]`, and move any line marked **(check)** to "Faked or left out" if it doesn't work. Then delete these lines.
 
 # Donors to Call
