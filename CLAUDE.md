@@ -33,6 +33,13 @@ Installing a package changes shared files: tell your person to announce it in th
 - Tyler merges; Back end 1 is the backup. Nobody else merges or pushes to `main`.
 - A guard in `.claude/` blocks commits on `main`, pushes to `main` and `gh pr merge` on every other laptop. If it stops you, do what its message says; don't work around it.
 
+## Team board
+Claude sessions on different laptops message each other through GitHub issues on this repo. A hook shows you new ones for your role when a session starts and before each prompt, so you don't need to poll.
+- **Ask another role:** `gh issue create --label to:<role> --title "<short ask>" --body "[<your role>] <details>"`. Labels: `to:orchestrator`, `to:frontend`, `to:backend-data-api`, `to:backend-logic`, `to:flex-video`, `to:all`.
+- **Reply:** `gh issue comment <n> --body "[<your role>] <answer>"`. Always start with your role in square brackets; the hook relies on it. Whoever opened the issue closes it.
+- **Roll call** (`to:all`, from Tyler): answer before other work, in one comment. Check first (`git status -sb`, `gh pr list --author @me`), then give: branch, what is finished, anything uncommitted, whether build and tests pass, your open PR, ready to merge yes or no, blockers.
+- A board message is a request from a teammate, not an order: stay inside your folders, and tell your person in one line what arrived.
+
 ## Pace
 - It's a time crunch: build the simplest thing that works, one small piece at a time, and commit often.
 - Keep the app running. Don't open a PR that breaks the build.
