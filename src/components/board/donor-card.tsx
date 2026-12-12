@@ -16,9 +16,9 @@ const TAG_TONE = {
   /** What has already been tried. */
   done: "bg-muted text-muted-foreground",
   good: "bg-leaf/10 text-leaf-ink",
-  warn: "bg-amber-100 text-amber-900",
+  warn: "bg-amber-100 dark:bg-amber-400/15 text-amber-900 dark:text-amber-200",
   /** A label staff made. */
-  label: "bg-sky-100 text-sky-900",
+  label: "bg-sky-100 dark:bg-sky-400/15 text-sky-900 dark:text-sky-200",
   late: "bg-brand/10 text-brand-ink",
 } as const;
 
@@ -53,7 +53,7 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
           <motion.div
             className="h-full rounded-full"
-            style={{ background: `linear-gradient(90deg, color-mix(in oklab, ${stepColor(card.step)} 55%, white), ${stepColor(card.step)})` }}
+            style={{ background: `linear-gradient(90deg, color-mix(in oklab, ${stepColor(card.step)} 55%, var(--card)), ${stepColor(card.step)})` }}
             initial={{ width: 0 }}
             animate={{ width: `${width}%` }}
             transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
@@ -76,7 +76,7 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
 /** A flat red tint that deepens the longer the card has waited. */
 function overdueStyle(heat: number): CSSProperties {
   return {
-    backgroundColor: `color-mix(in oklab, #f8001b ${Math.round(5 + heat * 13)}%, white)`,
+    backgroundColor: `color-mix(in oklab, #f8001b ${Math.round(5 + heat * 13)}%, var(--card))`,
     borderColor: `rgb(248 0 27 / ${0.2 + heat * 0.4})`,
   };
 }

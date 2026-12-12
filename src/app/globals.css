@@ -96,24 +96,25 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  /* Deep blue-black, not flat grey: surfaces step up in lightness so cards float above the board. */
+  --background: oklch(0.155 0.008 265);
+  --foreground: oklch(0.955 0.004 265);
+  --card: oklch(0.215 0.01 265);
+  --card-foreground: oklch(0.955 0.004 265);
+  --popover: oklch(0.225 0.011 265);
+  --popover-foreground: oklch(0.955 0.004 265);
+  --primary: oklch(0.955 0.004 265);
+  --primary-foreground: oklch(0.18 0.008 265);
+  --secondary: oklch(0.26 0.011 265);
+  --secondary-foreground: oklch(0.955 0.004 265);
+  --muted: oklch(0.245 0.01 265);
+  --muted-foreground: oklch(0.7 0.012 265);
+  --accent: oklch(0.275 0.012 265);
+  --accent-foreground: oklch(0.955 0.004 265);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.6 0.02 265);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -127,6 +128,30 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  /* The same red and green, lifted so small text still reads on a dark surface. */
+  --brand: #ff3b4e;
+  --brand-ink: #ff7381;
+  --leaf: #22c55e;
+  --leaf-ink: #4ade80;
+  color-scheme: dark;
+}
+
+/* Switching light and dark: the new look opens out in a circle from the button. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: theme-reveal 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--reveal-x, 100%) var(--reveal-y, 0));
+  }
+  to {
+    clip-path: circle(150vmax at var(--reveal-x, 100%) var(--reveal-y, 0));
+  }
 }
 
 @layer base {
