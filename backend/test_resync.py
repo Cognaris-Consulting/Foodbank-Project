@@ -274,3 +274,16 @@ def test_activities_export_holds_only_what_staff_did(client, week):
     rows = list(csv.DictReader(io.StringIO(text)))
     staff = [a for a in activity_log.load() if a.get("source", "staff") == "staff"]
     assert len(rows) == len(staff) and not any(r["notes"] in ("Seen in export",) for r in rows)
+
+
+def test_next_week_sample_loaded_twice_is_the_same_export(client):
+    """The demo button pressed twice: re-sync's own records must not change the generated file, so nothing moves again."""
+    first = client.get("/sample?model=false").json()
+    log(client, first["lists"]["thisWeek"][0]["constituent_id"], "Contacted", "2026-12-11", channel="called", result="spoke")
+    files_before, _ = make_next_week(sample_files(), activity_log.load())
+    once = client.get("/sample/next-week?model=false").json()
+    assert len(once["changes"]["movedToDonated"]) == 1
+    count = staff_count()
+    assert make_next_week(sample_files(), activity_log.load())[0] == files_before
+    twice = client.get("/sample/next-week?model=false").json()
+    assert twice["changes"]["sameAsLast"] and staff_count() == count

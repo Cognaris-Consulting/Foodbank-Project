@@ -54,6 +54,10 @@ def make_next_week(files: list[tuple[str, bytes]], activities: list[dict], seed:
     c_head, contacts = _read(by_name[contacts_name])
     rng = random.Random(seed)
 
+    # Built from what staff did only. Re-sync's own records (a move to Donated seen in an export, a Raiser's Edge
+    # contact) must not change the file, or loading "next week" a second time would be a different export.
+    tool_written = {a["id"] for a in activities if activity_log.source_of(a) in ("export", "crm")}
+    activities = [a for a in activities if a["id"] not in tool_written and a.get("undoes") not in tool_written]
     board = activity_log.stage_by_donor(activities)
     in_progress = []
     for a in activities:  # the order staff moved them
