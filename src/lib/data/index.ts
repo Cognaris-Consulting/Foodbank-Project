@@ -24,3 +24,4 @@ export {
   type DonorLabels,
   type EngineState,
 } from "./engine";
+export { checkFiles, type FileCheck, type FileCheckItem } from "./check";

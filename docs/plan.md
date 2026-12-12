@@ -164,9 +164,11 @@ The food bank wants more than a rank: they want the chance a donor will give. Th
 | Thank first | A gift of $100 or more, or any food drive gift, not thanked after 5 days. Not scored; shown first |
 | This week | People, plus a few slots for businesses and faith groups, and 2 reserved slots for new donors |
 | For the Director | Donors assigned to the Director of Development, and all foundations |
-| Gave this year (added by Talal, 12:50) | Donors who have already given this fiscal year and have had 30 days' rest. Still possible donors: a second gift, or a monthly gift. Not mixed into This week |
+| Gave this year (added by Talal, 12:50) | Donors who gave earlier this fiscal year and have had six months' rest. The tab shows only when someone is on it, so it is empty from July to December |
 
-A card in Donated leaves that column by itself 60 days after the gift, and staff can put it back sooner with one button. From then on the donor is ranked like anyone else, and earlier contacts and gifts no longer pull the card back to Donated.
+**Six months' rest after a gift (Talal, 1:35).** A donor who has given is not asked again for six months, on any list. A failed monthly card (a fix) and a first gift (a welcome) still show, with no suggested ask. A card in Donated or Thanked leaves that column by itself six months after the gift, and staff can put it back sooner with one button.
+
+**Who can be listed.** Everyone who has ever given a dollar gift and is not do-not-solicit, not reached in the quiet period and not resting. Donors who last gave more than two fiscal years ago are listed too, low down, because Likelihood scores them low. From then on the donor is ranked like anyone else, and earlier contacts and gifts no longer pull the card back to Donated.
 
 ### Rules the formula follows
 

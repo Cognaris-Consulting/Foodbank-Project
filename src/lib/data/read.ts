@@ -22,6 +22,10 @@ export interface TextFile {
   text: string;
 }
 
+/** Optional contact columns, under the names a real export may use. Shown on screen only; never in the file for Claude. */
+export const PHONE_COLUMNS = ["phone", "phone_number", "phone number", "home_phone", "mobile"];
+export const EMAIL_COLUMNS = ["email", "email_address", "email address"];
+
 /** The columns each file must have, and the ones we keep. Anything else is dropped on read. */
 export const KEPT_COLUMNS: Record<FileKind, { required: string[]; kept: string[] }> = {
   donors: {
@@ -39,6 +43,8 @@ export const KEPT_COLUMNS: Record<FileKind, { required: string[]; kept: string[]
       "giving_society_fy26",
       "volunteer_hours_last_12_mo",
       "events_attended",
+      ...PHONE_COLUMNS,
+      ...EMAIL_COLUMNS,
     ],
   },
   gifts: {
@@ -226,6 +232,8 @@ export function readFiles(files: TextFile[]): DonorData {
             .split(/[;|]/)
             .map((e) => e.trim())
             .filter(Boolean),
+          phone: PHONE_COLUMNS.map(get).find(Boolean) ?? null,
+          email: EMAIL_COLUMNS.map(get).find(Boolean) ?? null,
         });
       } else if (kind === "gifts") {
         const date = toIsoDate(get("gift_date"));
@@ -247,7 +255,8 @@ export function readFiles(files: TextFile[]): DonorData {
           gift_type: giftType,
           kind: toGiftKind(giftType, method),
           in_kind_pounds: toPounds(giftType),
-          acknowledged: yesNo(get("acknowledged")) === true,
+          // Only a clear "no" means a thank-you is due. A blank is unknown, never "not thanked".
+          acknowledged: yesNo(get("acknowledged")) !== false,
           acknowledged_on: toIsoDate(get("acknowledged_on")),
         });
       } else if (kind === "contacts") {
@@ -297,6 +306,18 @@ export function readFiles(files: TextFile[]): DonorData {
   }
   if (duplicates > 0) warnings.push(`${duplicates} donor${duplicates > 1 ? "s were" : " was"} listed more than once. One row was kept for each.`);
   const uniqueDonors = [...byId.values()];
+
+  // The same gift loaded twice (the same file dropped again, or two overlapping exports) counts once.
+  const seenGifts = new Set<string>();
+  const uniqueGifts = gifts.filter((g) => {
+    const key = g.gift_id.startsWith("row-") ? `${g.constituent_id}|${g.gift_date}|${g.amount}|${g.gift_type}|${g.gift_id}` : g.gift_id;
+    if (seenGifts.has(key)) return false;
+    seenGifts.add(key);
+    return true;
+  });
+  if (uniqueGifts.length < gifts.length) warnings.push(`${(gifts.length - uniqueGifts.length).toLocaleString("en-US")} gift row(s) appeared more than once and were counted once.`);
+  gifts.length = 0;
+  gifts.push(...uniqueGifts);
 
   // Gifts and contacts for a donor who is not in the donor file cannot be shown, so they are left out.
   const haveDonors = uniqueDonors.length > 0;

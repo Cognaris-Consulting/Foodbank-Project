@@ -21,7 +21,13 @@ from fastapi.responses import Response
 from data import activity_log, claude_codes, exports, labels as label_store
 from data.files import DonorData, read_files, read_folder
 from logic.engine import ENGINE_VERSION, analyze, train
-from logic.formula import DEFAULT_SETTINGS
+from logic.formula import DEFAULT_SETTINGS, _clean_settings
+from logic.two_value import DEFAULT_WEIGHTS
+
+
+def _as_of(settings: dict) -> str:
+    """The as-of date the ranking will really use: a date that cannot be read falls back to the default."""
+    return _clean_settings(settings, DEFAULT_WEIGHTS)[0]["asOf"]
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_FILES = 12
@@ -47,7 +53,7 @@ _work = threading.Lock()
 
 def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fingerprint: str) -> dict:
     """Trains the models once per set of files and as-of date, then keeps them for fast re-ranks."""
-    as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
+    as_of = _as_of(settings)
     with _work:
         same = _loaded["fingerprint"] == fingerprint and _loaded["trainedAsOf"] == as_of and _loaded["trained"] is not None
         trained = _loaded["trained"] if same else train(data, as_of) if with_model else None
@@ -119,7 +125,7 @@ def rank(settings: dict = Body(default={})) -> dict:
     data, _ = _need_loaded()
     if not isinstance(settings, dict):
         raise HTTPException(status_code=400, detail="Settings could not be read.")
-    as_of = settings.get("asOf", DEFAULT_SETTINGS["asOf"])
+    as_of = _as_of(settings)
     try:
         with _work:
             if _loaded["trained"] is not None and _loaded["trainedAsOf"] != as_of:

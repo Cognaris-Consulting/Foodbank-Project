@@ -27,6 +27,7 @@ from .formula import (
     years_in_a_row,
 )
 
+NEW_DONOR_DAYS = 90
 DEFAULT_WEIGHTS = {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40}
 CATEGORY_LABELS = {"givingHabit": "Giving habit", "timing": "Timing", "connection": "Connection",
                    "pastGiving": "Past giving", "capacity": "Capacity"}
@@ -47,11 +48,13 @@ def _average(items: list[dict]) -> int | None:
 
 
 def _weighted(categories: dict[str, dict], weights: dict, keys: list[str]) -> int:
-    """Weighted average of the categories that have a score. A category with no data is left out, not counted as 0."""
+    """Weighted average of the categories that have a score. A category with no data is left out, not counted as 0.
+    A category that knows only part of what it could (see `coverage`) counts for that much less, so missing
+    data can neither lift a donor nor sink them."""
     total = weight_sum = 0.0
     for key in keys:
         score = categories[key]["score"]
-        weight = float(weights.get(key, DEFAULT_WEIGHTS[key]))
+        weight = float(weights.get(key, DEFAULT_WEIGHTS[key])) * categories[key].get("coverage", 1.0)
         if score is not None and weight > 0:
             total += score * weight
             weight_sum += weight
@@ -71,13 +74,16 @@ def top_and_bottom_five(percentile: int) -> int:
 def situation_of(d: dict, s: dict, as_of: str) -> str | None:
     """Why this donor is worth contacting now. None = no reason to contact, so they are not listed."""
     p = position(s, as_of)
-    season_start = f"{fiscal_year_of(as_of) - 1}-10-01"
     if d["monthly_status"] == "Card failed":
         return "card_failed"
     if p["gaveLast"] and not p["gaveThis"]:
         return "lapsed_two_years" if p["gaveBefore"] else "lapsed_one_year"
-    if s["firstCashDate"] is not None and s["firstCashDate"] >= season_start:
+    # A first gift in the last 90 days: the same test the Timing item uses.
+    if s["firstCashDate"] is not None and 0 <= days_between(s["firstCashDate"], as_of) <= NEW_DONOR_DAYS:
         return "first_gift_this_season"
+    # Gave once upon a time, and not in this fiscal year or the last: still a possible donor, so still on the list.
+    if s["lastCash"] is not None and not p["gaveThis"]:
+        return "lapsed_longer"
     return None
 
 
@@ -118,7 +124,7 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
     if p["gaveThis"]:
         timing.append(_item("Gave last year, nothing yet this year", 0, "Already gave this fiscal year"))
     elif p["gaveLast"]:
-        timing.append(_item("Gave last year, nothing yet this year", 100 if near is not False else 60, "Nothing yet this fiscal year"))
+        timing.append(_item("Gave last year, nothing yet this year", 100 if near else 60, "Nothing yet this fiscal year"))
     if d["monthly_status"] == "Card failed":
         since = days_between(s["lastRecurringDate"], as_of) if s["lastRecurringDate"] else None
         if since is not None and since <= MONTHLY_STILL_ARRIVING_DAYS:
@@ -127,7 +133,7 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
             timing.append(_item("Monthly card failed", 100, "Failed in about the last 90 days"))
         else:
             timing.append(_item("Monthly card failed", 50, "Failed some time ago"))
-    if s["firstCashDate"] is not None and s["cashGiftCount"] >= 1 and days_between(s["firstCashDate"], as_of) <= 90:
+    if s["firstCashDate"] is not None and s["cashGiftCount"] >= 1 and 0 <= days_between(s["firstCashDate"], as_of) <= NEW_DONOR_DAYS:
         timing.append(_item("First gift this season", 100, f"First gift {s['firstCashDate']}"))
 
     # ---- Connection
@@ -135,7 +141,7 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
     connection.append(_item("Warehouse tour", 100 if c and c["tourInLastYear"] else 0, "Toured in the last 12 months" if c and c["tourInLastYear"] else ""))
     hours = d["volunteer_hours_last_12_mo"]
     if hours is not None:
-        connection.append(_item("Volunteering", min(100.0, hours / 12 * 100), f"{hours:g} hours in the last 12 months"))
+        connection.append(_item("Volunteering", max(0.0, min(100.0, hours / 12 * 100)), f"{hours:g} hours in the last 12 months"))
     events = len(d["events_attended"])
     connection.append(_item("Events attended", 100 if events >= 2 else 50 if events == 1 else 0, f"{events} event{'s' if events != 1 else ''}"))
     talk = 0
@@ -184,9 +190,15 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
             if bands:
                 capacity.append(_item("Foundation assets and grants paid", sum(bands) / len(bands), "", True))
 
+    # Capacity for a person has five possible signs (how they gave, home value, other properties, land, years in
+    # the home). With only one of them known, one yes-or-no answer would otherwise swing 40% of Size to 0 or 100.
+    # So the category counts in proportion to how much of it is known.
+    known = sum(1 for i in capacity if i["score"] is not None)
+    possible = 5 if d["kind"] == "person" else max(known, 1)
     return {
         "pastGiving": {"label": CATEGORY_LABELS["pastGiving"], "score": _average(past), "items": past},
-        "capacity": {"label": CATEGORY_LABELS["capacity"], "score": _average(capacity), "items": capacity},
+        "capacity": {"label": CATEGORY_LABELS["capacity"], "score": _average(capacity), "items": capacity,
+                     "coverage": round(min(1.0, known / possible), 2)},
     }
 
 

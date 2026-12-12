@@ -6,8 +6,8 @@
 // browser's own storage so a refresh does not lose a morning of calls; donor files are not.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import type { Activity, CallResult, Channel, DonorData, EngineResult, ListName, Settings } from "@/types";
-import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
+import type { Activity, CallResult, Channel, DonorData, EngineResult, Settings } from "@/types";
+import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, readDroppedFiles, type DonorLabels } from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
@@ -19,7 +19,7 @@ import {
   STEP_THANKED,
   isDonatedStep,
   stepAfterContact,
-  waitingCounts,
+  waitingCount,
   type BoardFilters,
 } from "./pipeline";
 
@@ -60,9 +60,9 @@ export type EngineState = "checking" | "off" | "scoring" | "on";
 
 /** Saved settings laid over the defaults, so a setting added later still has a value. */
 function mergeSettings(saved: Partial<Settings> | null): Settings {
-  if (!saved) return DEFAULT_SETTINGS;
-  const steps = Array.isArray(saved.steps) && CORE_STEPS.every((s) => saved.steps!.includes(s)) ? saved.steps : DEFAULT_SETTINGS.steps;
-  return { ...DEFAULT_SETTINGS, ...saved, risk: { ...DEFAULT_SETTINGS.risk, ...(saved.risk ?? {}) }, steps };
+  if (!saved) return { ...DEFAULT_SETTINGS, steps: CORE_STEPS };
+  // The board always has the same five columns.
+  return { ...DEFAULT_SETTINGS, ...saved, risk: { ...DEFAULT_SETTINGS.risk, ...(saved.risk ?? {}) }, steps: CORE_STEPS };
 }
 
 let activityCounter = 0;
@@ -94,9 +94,11 @@ export function useBoard() {
     const saved = readStored<DonorLabels>(LABELS_KEY);
     return saved && Array.isArray(saved.all) && saved.byDonor ? saved : NO_LABELS;
   });
-  const [list, setList] = useState<ListName>("this_week");
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
   const loadCount = useRef(0);
+  // The files loaded last, by what they are (donors, gifts, contacts, capacity), so a missing file can be
+  // added on its own afterwards without dropping the others again.
+  const keptFiles = useRef(new Map<string, File>());
 
   // The Python back end on this laptop. When it answers, its lists (the two-value formula and the models)
   // replace the browser's own. When it does not, nothing changes: the browser formula carries on.
@@ -283,11 +285,36 @@ export function useBoard() {
     async (files: File[]): Promise<{ ok: boolean; message: string; warnings: string[] }> => {
       try {
         const mine = ++loadCount.current; // a sample still loading must not overwrite these files
-        const next = await readDroppedFiles(files);
-        if (mine !== loadCount.current) return { ok: false, message: "Another set of files was loaded while these were being read.", warnings: [] };
-        if (next.donors.length === 0) {
-          return { ok: false, message: "No donor file was found in what you dropped. The board is unchanged.", warnings: next.warnings };
+        let next = await readDroppedFiles(files);
+        let check = checkFiles(next);
+        // Fill gaps with files loaded earlier: dropping just the missing file completes the set.
+        const have = new Set(next.files.map((f) => f.kind));
+        const earlier = [...keptFiles.current.entries()].filter(([kind]) => !have.has(kind as never)).map(([, file]) => file);
+        let reused: string[] = [];
+        if (earlier.length > 0 && (!check.ok || !have.has("contacts"))) {
+          files = [...new Set([...files, ...earlier])];
+          reused = [...new Set(earlier.map((f) => f.name))];
+          next = await readDroppedFiles(files);
+          check = checkFiles(next);
         }
+        if (mine !== loadCount.current) return { ok: false, message: "Another set of files was loaded while these were being read.", warnings: [] };
+        const remember = () => {
+          for (const report of next.files) {
+            const file = files.find((f) => report.fileName.startsWith(f.name));
+            if (file && report.kind !== "unknown" && report.kind !== "appeals") keptFiles.current.set(report.kind, file);
+          }
+        };
+        // A missing donor or gift file stops the load: nobody works from half the picture.
+        if (!check.ok) {
+          remember(); // so the missing file can be added by itself
+          const what = check.missingRequired.map((label) => `the ${label.toLowerCase()} file`).join(" and ");
+          const many = check.missingRequired.length > 1;
+          return { ok: false, message: `Not loaded yet: ${what} ${many ? "are" : "is"} missing. Drop ${many ? "them" : "it"} and the board will load.`, warnings: [check.summary, ...next.warnings] };
+        }
+        keptFiles.current = new Map();
+        remember();
+        next.warnings = [...check.cautions, ...next.warnings.filter((w) => !/No contact log was found/.test(w))];
+        if (reused.length > 0) next.warnings.unshift(`Also used ${reused.join(" and ")}, loaded earlier.`);
         setData(next);
         setSource("files");
         setWarnings(next.warnings);
@@ -296,12 +323,7 @@ export function useBoard() {
         const asOf = next.latestGiftDate && next.latestGiftDate > settings.asOf ? next.latestGiftDate : settings.asOf;
         if (asOf !== settings.asOf) updateSettings({ asOf });
         askEngine(() => engineAnalyze(files, forEngine({ ...settingsRef.current, asOf })), true);
-        const count = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
-        return {
-          ok: true,
-          message: `Loaded ${count(next.donors.length, "donor")}, ${count(next.gifts.length, "gift")} and ${count(next.contacts.length, "contact")}.`,
-          warnings: next.warnings,
-        };
+        return { ok: true, message: `Loaded. ${check.summary}`, warnings: next.warnings };
       } catch {
         return { ok: false, message: "Those files could not be read. Try saving them as CSV and dropping them again.", warnings: [] };
       }
@@ -338,8 +360,8 @@ export function useBoard() {
     return buildModel({ data, lists, everyone, settings: liveSettings, activities, labels: labels.byDonor });
   }, [data, liveSettings, activities, engine, labels]);
 
-  const columns = useMemo(() => (model ? buildColumns(model, list, filters) : []), [model, list, filters]);
-  const counts = useMemo(() => (model ? waitingCounts(model) : { this_week: 0, thank_first: 0, for_director: 0, gave_this_year: 0 }), [model]);
+  const columns = useMemo(() => (model ? buildColumns(model, filters) : []), [model, filters]);
+  const counts = useMemo(() => (model ? waitingCount(model) : { waiting: 0, reached: 0 }), [model]);
   const owners = useMemo(() => (data ? ownersOf(data) : []), [data]);
 
   const stepOf = useCallback(
@@ -393,33 +415,6 @@ export function useBoard() {
 
   const clearActivities = useCallback(() => changeActivities(() => []), [changeActivities]);
 
-  /** Adds a step just before Donated, which always stays last. */
-  const addStep = useCallback(
-    (name: string): boolean => {
-      const clean = name.trim().replace(/\s+/g, " ");
-      if (!clean || settings.steps.some((s) => s.toLowerCase() === clean.toLowerCase())) return false;
-      const at = settings.steps.indexOf(STEP_DONATED);
-      const steps = [...settings.steps];
-      steps.splice(at === -1 ? steps.length : at, 0, clean);
-      updateSettings({ steps });
-      return true;
-    },
-    [settings.steps, updateSettings],
-  );
-
-  /** Removes a step staff added. Cards in it go back one step. */
-  const removeStep = useCallback(
-    (name: string) => {
-      if (CORE_STEPS.includes(name)) return;
-      const at = settings.steps.indexOf(name);
-      if (at === -1) return;
-      const previous = settings.steps[at - 1] ?? settings.steps[0];
-      updateSettings({ steps: settings.steps.filter((s) => s !== name) });
-      changeActivities((log) => log.map((a) => (a.step === name ? { ...a, step: previous } : a)));
-    },
-    [changeActivities, settings.steps, updateSettings],
-  );
-
   return {
     status,
     error,
@@ -432,18 +427,17 @@ export function useBoard() {
     toggleLabel,
     removeLabel,
     model,
-    /** Donors on This week's list who have left the first column: reached, answered or gave. */
-    reached: model ? (model.source.lists.thisWeek.length - counts.this_week) : 0,
+    /** Donors who have left the first column: reached, answered or gave. */
+    reached: counts.reached,
     /** "on" when the Python back end is scoring the lists; "off" when the browser formula is. */
     engineState,
     modelReport: engine?.modelReport ?? null,
     tracking: engine?.tracking ?? null,
     lists: model?.source.lists ?? null,
     columns,
-    counts,
+    /** Donors still in the first column, before any filter. */
+    waiting: counts.waiting,
     owners,
-    list,
-    setList,
     filters,
     setFilters,
     loadSampleData,
@@ -454,8 +448,6 @@ export function useBoard() {
     moveCard,
     undoActivity,
     clearActivities,
-    addStep,
-    removeStep,
   };
 }
 

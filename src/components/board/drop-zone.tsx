@@ -11,6 +11,39 @@ const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? [
  * "Drop Excel or CSV here". Files can be dropped anywhere on the page; this bar lights up to
  * show where they are going. Clicking it opens the file picker. Nothing is uploaded.
  */
+/** A plain button that opens the file picker, for the top of the page. */
+export function LoadFilesButton({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+        title="Choose the donor, gift and contact files you exported from Raiser's Edge. They are read on this laptop; nothing is uploaded."
+        className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border whitespace-nowrap border-border bg-card px-3 text-[13px] font-medium text-foreground transition-colors outline-none hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-foreground/60 disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <FileUp className="size-4" />}
+        {busy ? "Reading…" : "Load new files"}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={ACCEPTED_FILE_TYPES}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (files.length > 0) onFiles(files);
+        }}
+      />
+    </>
+  );
+}
+
 export function DropZone({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -67,8 +100,8 @@ export function DropZone({ busy, onFiles }: { busy: boolean; onFiles: (files: Fi
       >
         {busy ? <Loader2 className="size-[18px] shrink-0 animate-spin text-muted-foreground" /> : <FileUp className={cn("size-[18px] shrink-0", over ? "text-leaf-ink" : "text-foreground/70")} />}
         <span className="min-w-0 flex-1 truncate text-sm">
-          <span className="font-semibold">{busy ? "Reading the files" : over ? "Let go to load these files" : "Drop Excel or CSV here"}</span>
-          {!busy && !over && <span className="text-muted-foreground"> or click to choose. Donor, gift and contact files together.</span>}
+          <span className="font-semibold">{busy ? "Reading the files" : over ? "Let go to load these files" : "Drop this week's export files here"}</span>
+          {!busy && !over && <span className="text-muted-foreground"> or click to choose them. Donors, gifts and the contact log, as Excel or CSV, all at once.</span>}
         </span>
         <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground lg:flex">
           <LockKeyhole className="size-3.5" />

@@ -1,15 +1,16 @@
 "use client";
 
 import { useState, type ComponentType } from "react";
-import { ArrowRight, Lightbulb, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
-import type { CallResult, Channel, NextStep } from "@/types";
+import { ArrowRight, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, Voicemail } from "lucide-react";
+import { motion } from "motion/react";
+import type { CallResult, Channel, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { NextTag } from "./donor-card";
-import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, nextReason, suggestNext, type BoardCard, type HistoryEntry, type NextAction } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, type BoardCard, type HistoryEntry } from "./pipeline";
 
 interface Outcome {
   key: string;
@@ -35,6 +36,39 @@ export interface LogChoice {
   label: string;
 }
 
+/** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another. */
+function RankWhy({ ranked, rank }: { ranked: RankedDonor; rank: number | null }) {
+  const { score, formula, parts } = scoreBreakdown(ranked);
+  return (
+    <section className="rounded-xl border border-border bg-muted/40 p-3.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">{rank !== null ? `Why they rank #${rank}` : "How they score"}</h3>
+        <p className="text-xs text-muted-foreground">
+          Score <span className="text-base font-semibold text-foreground tabular-nums">{score}</span>
+        </p>
+      </div>
+      <p className="mt-0.5 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
+      <ul className="mt-3 grid gap-2.5">
+        {parts.map((part, i) => (
+          <li key={part.label} className="grid grid-cols-[6.5rem_1fr_4.75rem] items-center gap-x-3">
+            <span className="text-[13px] font-medium">{part.label}</span>
+            <span className="h-2 overflow-hidden rounded-full bg-foreground/[0.08]">
+              <motion.span
+                className="block h-full rounded-full bg-foreground/80"
+                initial={{ width: 0 }}
+                animate={{ width: `${part.value}%` }}
+                transition={{ duration: 0.6, delay: 0.08 * i, ease: [0.22, 1, 0.36, 1] }}
+              />
+            </span>
+            <span className="text-right text-[13px] font-semibold whitespace-nowrap tabular-nums">{part.text}</span>
+            {part.note && <span className="col-span-3 mt-0.5 text-xs text-muted-foreground">{part.note}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="min-w-0">
@@ -45,12 +79,37 @@ function Fact({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-function Reach({ icon: Icon, known, yes, no }: { icon: ComponentType<{ className?: string }>; known: boolean | null; yes: string; no: string }) {
+/** The phone number or email as a link, with a copy button. When the export has only the flag, says so. */
+function Reach({ icon: Icon, what, value, href, known }: { icon: ComponentType<{ className?: string }>; what: "Phone" | "Email"; value: string | null; href: string; known: boolean | null }) {
+  if (value) {
+    const copy = () =>
+      navigator.clipboard.writeText(value).then(
+        () => toast.success(`${what} copied`),
+        () => toast.error(`The ${what.toLowerCase()} could not be copied`),
+      );
+    return (
+      <span className="inline-flex items-center gap-1 text-[13px] text-foreground">
+        <Icon className="size-3.5 text-foreground/70" />
+        <a href={href} className="font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground/60">
+          {value}
+        </a>
+        <button
+          type="button"
+          aria-label={`Copy the ${what.toLowerCase()}`}
+          title="Copy"
+          onClick={copy}
+          className="flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground/60"
+        >
+          <Copy className="size-3.5" />
+        </button>
+      </span>
+    );
+  }
   if (known === null) return null;
   return (
     <span className={cn("inline-flex items-center gap-1", known ? "text-foreground/80" : "text-muted-foreground")}>
       <Icon className="size-3.5" />
-      {known ? yes : no}
+      {known ? `${what} on file, not in this export` : `No ${what.toLowerCase()} on file`}
     </span>
   );
 }
@@ -95,16 +154,6 @@ function CardDialogBody({
   const donated = isDonatedStep(card.step);
   const ranked = card.ranked;
 
-  // The suggestion follows the button that is pressed: "emailed, so call next".
-  const reach = { hasPhone: card.hasPhone, hasEmail: card.hasEmail };
-  const fallback: NextStep = ranked?.nextStep ?? (card.hasPhone === true ? "call" : card.hasEmail === true ? "email" : "card");
-  const lastContact = card.history.find((e) => e.kind !== null) ?? null;
-  const basis = outcome
-    ? { kind: outcome.channel, detail: outcome.result === "spoke" ? "" : (outcome.result ?? ""), responded: outcome.result === "spoke" }
-    : lastContact;
-  const next: NextAction = outcome ? suggestNext(basis, reach, fallback) : card.nextAction;
-  const why = nextReason(donated ? null : basis, next);
-
   const factors = ranked?.factors ?? [];
   const history = card.history.slice(0, 8);
 
@@ -128,45 +177,32 @@ function CardDialogBody({
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <Reach icon={Phone} known={card.hasPhone} yes="Phone on file" no="No phone on file" />
-          <Reach icon={Mail} known={card.hasEmail} yes="Email on file" no="No email on file" />
+          <Reach icon={Phone} what="Phone" value={card.phone} href={`tel:${(card.phone ?? "").replace(/[^\d+]/g, "")}`} known={card.hasPhone} />
+          <Reach icon={Mail} what="Email" value={card.email} href={`mailto:${card.email ?? ""}`} known={card.hasEmail} />
         </div>
       </header>
 
       <div className="flex max-h-[calc(100dvh-15rem)] flex-col gap-5 overflow-y-auto px-5 py-4">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-          {card.thank ? (
-            <>
-              <Fact
-                label="Gift to thank"
-                value={card.thank.in_kind_pounds !== null ? `${card.thank.in_kind_pounds.toLocaleString("en-US")} lb` : dollars(card.thank.amount)}
-                note={`Given ${dayMonth(card.thank.gift_date, asOf)}`}
-              />
-              <Fact label="Waiting" value={`${card.thank.daysWaiting} days`} note="No thank-you recorded" />
-            </>
+          <Fact label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
+          {donated ? (
+            <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
           ) : (
-            <>
-              <Fact label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
-              {donated ? (
-                <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
-              ) : (
-                <Fact
-                  label="Donors like this"
-                  value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
-                  note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
-                />
-              )}
-              {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
-              {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
-            </>
+            <Fact
+              label="Donors like this"
+              value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
+              note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
+            />
           )}
+          {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
+          {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
         </dl>
 
         {donated && (
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-leaf/10 px-3 py-2.5">
             <p className="min-w-0 flex-1 text-[13px] leading-5 text-leaf-ink">
               {card.step === STEP_THANKED
-                ? "They gave and have been thanked. The card leaves this column by itself 60 days after the gift, and they become a possible donor again."
+                ? "They gave and have been thanked. They are left alone for six months after the gift. Then the card leaves this column by itself and they go back on the list."
                 : "They gave after you reached out. Thank them: log a call, email or card below, or mark them as thanked."}
             </p>
             <div className="flex shrink-0 gap-2">
@@ -182,10 +218,12 @@ function CardDialogBody({
           </section>
         )}
 
-        {(ranked || card.thank) && (
+        {ranked && !donated && <RankWhy ranked={ranked} rank={card.rank} />}
+
+        {ranked && (
           <section>
             <h3 className="text-xs font-semibold tracking-[0.07em] text-foreground/70 uppercase">Why this donor</h3>
-            <p className="mt-1.5 text-sm leading-[22px]">{card.thank ? card.thank.reason : ranked!.reason}</p>
+            <p className="mt-1.5 text-sm leading-[22px]">{ranked.reason}</p>
             {card.checkStatus && (
               <p className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 px-2.5 py-2 text-[13px] leading-5 text-amber-900">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -266,17 +304,6 @@ function CardDialogBody({
             Notes
           </label>
           <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] bg-card" />
-        </section>
-
-        <section className="flex items-start gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
-          <Lightbulb className="mt-0.5 size-4 shrink-0 text-foreground/60" />
-          <div className="min-w-0 flex-1">
-            <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
-              Suggested next step
-              <NextTag action={next} />
-            </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{why}</p>
-          </div>
         </section>
 
         <section>
@@ -384,7 +411,7 @@ function CardDialogBody({
   );
 }
 
-/** Opens when a card is clicked: the donor, why now, the five log buttons, notes and the suggested next step. */
+/** Opens when a card is clicked: the donor, why now, the five log buttons, and notes. */
 export function CardDialog({
   card,
   steps,
