@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronDown, Clock, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, UserRound, Voicemail, X } from "lucide-react";
-import { motion } from "motion/react";
+import { animate, motion, useReducedMotion } from "motion/react";
 import type { CallResult, Channel, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
 import { toast } from "sonner";
@@ -51,11 +51,46 @@ function Rise({ order, className, children }: { order: number; className?: strin
   );
 }
 
+/** A figure that counts up from zero when the profile opens. */
+function CountUp({ value, format = String, delay = 0.2 }: { value: number; format?: (n: number) => string; delay?: number }) {
+  const reduce = useReducedMotion();
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (reduce) return;
+    const controls = animate(0, value, { duration: 0.8, delay, ease: EASE, onUpdate: setShown });
+    return () => controls.stop();
+  }, [value, delay, reduce]);
+  return <>{format(Math.round(reduce ? value : shown))}</>;
+}
+
+/** Where the donor is along the pipeline: one bar per step, in that step's colour, filled up to the step they are in. */
+function StepTrack({ steps, current }: { steps: string[]; current: string }) {
+  const at = steps.indexOf(current);
+  if (at < 0) return null;
+  return (
+    <ol aria-label={`Step ${at + 1} of ${steps.length}: ${stepLabel(current)}`} className="absolute inset-x-0 bottom-0 flex h-[3px] gap-px">
+      {steps.map((step, i) => (
+        <li key={step} title={stepLabel(step)} className="flex-1 bg-foreground/[0.08]">
+          {i <= at && (
+            <motion.span
+              className="block h-full origin-left"
+              style={{ background: stepColor(step) }}
+              initial={{ scaleX: 0 }}
+              animate={{ scaleX: 1 }}
+              transition={{ duration: 0.4, ease: EASE, delay: 0.18 + i * 0.1 }}
+            />
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Heading({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <h3 className="flex items-center gap-2 text-[13px] font-semibold tracking-[-0.005em]">
-        <span aria-hidden className="h-3.5 w-1 rounded-full" style={{ background: "var(--ac)" }} />
+        <span aria-hidden className="h-3.5 w-1 rounded-full" style={{ background: "linear-gradient(180deg, color-mix(in oklab, var(--ac) 65%, white), var(--ac))" }} />
         {children}
       </h3>
       {aside}
@@ -96,6 +131,24 @@ function PartBars({ parts }: { parts: ScorePart[] }) {
   );
 }
 
+/** The big figure in the corner of the ranking panel. It springs in, and the figure counts up. */
+function ScoreBadge({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <motion.div
+      initial={{ scale: 0.7, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 360, damping: 18, delay: 0.22 }}
+      className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ac)_22%,transparent)]"
+      style={{ background: `linear-gradient(150deg, ${tint(18)}, ${tint(8)})` }}
+    >
+      <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
+        {children}
+      </span>
+      <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
+    </motion.div>
+  );
+}
+
 /** The formula, taken apart: each piece as a bar, so it is plain why one donor sits above another.
  *  When To contact is ordered by expected dollars, that is what set the rank, so the panel says so first. */
 function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; rank: number | null; byExpected?: boolean }) {
@@ -106,18 +159,15 @@ function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; ra
     const gift = hasLikelyGift ? ranked.likelyGift! : ranked.yearlyValue;
     const giftLabel = hasLikelyGift ? "likely gift" : "yearly value";
     return (
-      <div className="rounded-2xl border border-border p-4" style={{ background: `linear-gradient(160deg, ${tint(7)}, transparent 60%)` }}>
+      <div className="rounded-2xl border border-[color-mix(in_oklab,var(--ac)_22%,var(--border))] p-4" style={{ background: `linear-gradient(160deg, ${tint(8)}, transparent 60%)` }}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <Heading>{`#${rank} by expected dollars`}</Heading>
             <p className="mt-1 text-xs text-muted-foreground">Ordered by expected dollars: chance of giving × {giftLabel}, highest first.</p>
           </div>
-          <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
-            <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
-              {dollars(ranked.expectedValue)}
-            </span>
-            <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">expected</span>
-          </div>
+          <ScoreBadge label="expected">
+            <CountUp value={ranked.expectedValue} format={dollars} delay={0.3} />
+          </ScoreBadge>
         </div>
         <p className="mt-3.5 text-[13px] tabular-nums">
           <span className="font-semibold">{ranked.chance ? `${ranked.chance.percent}%` : "No chance figure"}</span> chance × <span className="font-semibold">{dollars(gift)}</span> {giftLabel} ={" "}
@@ -131,31 +181,37 @@ function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; ra
     );
   }
   return (
-    <div className="rounded-2xl border border-border p-4" style={{ background: `linear-gradient(160deg, ${tint(7)}, transparent 60%)` }}>
+    <div className="rounded-2xl border border-[color-mix(in_oklab,var(--ac)_22%,var(--border))] p-4" style={{ background: `linear-gradient(160deg, ${tint(8)}, transparent 60%)` }}>
       <div className="flex items-start justify-between gap-4">
         <div>
           <Heading>{rank !== null ? `Why they rank #${rank}` : "How they score"}</Heading>
           <p className="mt-1 text-xs text-muted-foreground">{formula}. A longer bar pushes them up the list.</p>
         </div>
-        <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
-          <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
-            {score}
-          </span>
-          <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">score</span>
-        </div>
+        <ScoreBadge label="score">
+          <CountUp value={score} delay={0.3} />
+        </ScoreBadge>
       </div>
       <PartBars parts={parts} />
     </div>
   );
 }
 
-function Fact({ label, value, note, strong = false }: { label: string; value: string; note?: string; strong?: boolean }) {
+/** One figure at the top of the profile. `dollarsUp` is the amount to count up to, for a value that is one dollar figure. */
+function Fact({ label, value, note, strong = false, order, dollarsUp }: { label: string; value: string; note?: string; strong?: boolean; order: number; dollarsUp?: number | null }) {
   return (
-    <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ background: strong ? tint(10) : undefined }} data-plain={!strong || undefined}>
+    <motion.div
+      initial={{ opacity: 0, y: 12, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      whileHover={{ y: -2 }}
+      transition={{ duration: 0.4, ease: EASE, delay: order * 0.06 }}
+      className="min-w-0 rounded-xl px-3 py-2.5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ac)_12%,transparent)] transition-shadow duration-200 hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ac)_32%,transparent),0_10px_22px_-14px_var(--ac)]"
+      style={{ background: strong ? `linear-gradient(150deg, ${tint(17)}, ${tint(7)})` : undefined }}
+      data-plain={!strong || undefined}
+    >
       <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-base leading-5 font-semibold tracking-[-0.01em] tabular-nums">{value}</dd>
+      <dd className="mt-1 text-base leading-5 font-semibold tracking-[-0.01em] tabular-nums">{dollarsUp == null ? value : <CountUp value={dollarsUp} format={dollars} delay={0.1 + order * 0.06} />}</dd>
       {note && <dd className="mt-1 text-[11px] leading-[15px] text-muted-foreground">{note}</dd>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -275,11 +331,26 @@ function Assignee({ card, assignees, onAssign }: { card: BoardCard; assignees: s
   );
 }
 
-function HistoryRow({ entry, asOf, last }: { entry: HistoryEntry; asOf: string; last: boolean }) {
+function HistoryRow({ entry, asOf, last, order }: { entry: HistoryEntry; asOf: string; last: boolean; order: number }) {
+  const mine = entry.source === "tool";
   return (
-    <li className="relative grid grid-cols-[0.75rem_4rem_1fr] gap-x-3 pb-3 text-[13px] leading-5 last:pb-0">
+    <motion.li
+      initial={{ opacity: 0, x: -8 }}
+      whileInView={{ opacity: 1, x: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.35, ease: EASE, delay: order * 0.05 }}
+      className="relative grid grid-cols-[0.75rem_4rem_1fr] gap-x-3 pb-3 text-[13px] leading-5 last:pb-0"
+    >
       {!last && <span aria-hidden className="absolute top-3 bottom-0 left-[5px] w-px bg-border" />}
-      <span aria-hidden className="relative mt-[5px] size-[11px] rounded-full border-2 bg-card" style={{ borderColor: entry.source === "tool" ? "var(--ac)" : "var(--border)" }} />
+      <motion.span
+        aria-hidden
+        initial={{ scale: 0 }}
+        whileInView={{ scale: 1 }}
+        viewport={{ once: true }}
+        transition={{ type: "spring", stiffness: 420, damping: 16, delay: 0.08 + order * 0.05 }}
+        className="relative mt-[5px] size-[11px] rounded-full border-2 bg-card"
+        style={{ borderColor: mine ? "var(--ac)" : "var(--border)", boxShadow: mine ? `0 0 0 3px ${tint(16)}` : undefined }}
+      />
       <span className="text-muted-foreground tabular-nums">{dayMonth(entry.date, asOf)}</span>
       <span className="min-w-0">
         <span className="font-medium">{entry.verb}</span>
@@ -287,7 +358,7 @@ function HistoryRow({ entry, asOf, last }: { entry: HistoryEntry; asOf: string; 
         {entry.by && <span className="text-muted-foreground"> · {entry.by}</span>}
         {entry.notes && <span className="mt-1 block rounded-lg bg-muted/60 px-2.5 py-1.5 text-foreground/80">{entry.notes}</span>}
       </span>
-    </li>
+    </motion.li>
   );
 }
 
@@ -329,14 +400,17 @@ function CardDialogBody({
 
   return (
     <>
-      <header className="relative border-b border-border px-6 pt-6 pb-4" style={{ background: `linear-gradient(135deg, ${tint(16)}, ${tint(4)} 55%, transparent)` }}>
+      <header className="relative px-6 pt-6 pb-[19px]" style={{ background: `linear-gradient(135deg, ${tint(18)}, ${tint(5)} 55%, transparent)` }}>
+        {/* The column's colour along the top edge, as on the board. */}
+        <span aria-hidden className="absolute inset-x-0 top-0 h-[3px]" style={{ background: "var(--ac)" }} />
+        <StepTrack steps={steps} current={card.step} />
         <div className="flex items-center gap-4 pr-8">
           <motion.div
             aria-hidden
             initial={{ scale: 0.6, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: "spring", stiffness: 380, damping: 22 }}
-            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-base font-semibold text-white shadow-[0_8px_18px_-8px_var(--ac)]"
+            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-base font-semibold text-white shadow-[0_0_0_4px_color-mix(in_oklab,var(--ac)_18%,transparent),0_10px_20px_-8px_var(--ac)]"
             style={{ background: "linear-gradient(140deg, color-mix(in oklab, var(--ac) 75%, white), var(--ac))" }}
           >
             {initials(card.name)}
@@ -357,7 +431,14 @@ function CardDialogBody({
             <span aria-hidden className="size-1.5 rounded-full" style={{ background: "var(--ac)" }} />
             {stepLabel(card.step)}
           </span>
-          {card.rank !== null && <span className="inline-flex h-6 items-center rounded-full bg-foreground px-2.5 text-xs font-semibold text-background">Rank #{card.rank}</span>}
+          {card.rank !== null && (
+            <span
+              className="inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold text-white shadow-[0_4px_10px_-4px_var(--ac)]"
+              style={{ background: "linear-gradient(135deg, var(--ac), color-mix(in oklab, var(--ac) 70%, black))" }}
+            >
+              Rank #{card.rank}
+            </span>
+          )}
           {card.overdue && (
             <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-brand/10 px-2.5 text-xs font-medium text-brand-ink">
               <Clock className="size-3" />
@@ -369,21 +450,22 @@ function CardDialogBody({
         </div>
       </header>
 
-      <div ref={scroller} tabIndex={-1} className="flex max-h-[calc(100dvh-16.5rem)] flex-col gap-6 overflow-y-auto px-6 py-5 outline-none">
-        <motion.dl initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }} className="grid grid-cols-2 gap-2 sm:grid-cols-4 [&>[data-plain]]:bg-muted/50">
-          <Fact strong label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} note="Average per fiscal year" />
+      <div ref={scroller} tabIndex={-1} className="relative flex max-h-[calc(100dvh-16.5rem)] flex-col gap-6 overflow-y-auto px-6 py-5 outline-none">
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 [&>[data-plain]]:bg-muted/50">
+          <Fact order={0} strong label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} dollarsUp={card.yearlyValue} note="Average per fiscal year" />
           {donated ? (
-            <Fact label="Given since contact" value={dollars(card.givenSinceContact)} note="After the first contact" />
+            <Fact order={1} label="Given since contact" value={dollars(card.givenSinceContact)} dollarsUp={card.givenSinceContact} note="After the first contact" />
           ) : (
             <Fact
+              order={1}
               label="Donors like this"
               value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
               note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
             />
           )}
-          {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
-          {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact label="Last gift" value={dollars(ranked.lastGiftAmount)} note={dayMonth(ranked.lastGiftDate, asOf)} />}
-        </motion.dl>
+          {ranked?.suggestedAsk && <Fact order={2} label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
+          {ranked?.lastGiftDate && ranked.lastGiftAmount !== null && <Fact order={3} label="Last gift" value={dollars(ranked.lastGiftAmount)} dollarsUp={ranked.lastGiftAmount} note={dayMonth(ranked.lastGiftDate, asOf)} />}
+        </dl>
 
         {donated && (
           <Rise order={1} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-leaf/10 px-4 py-3">
@@ -422,7 +504,7 @@ function CardDialogBody({
               </p>
             )}
             {ranked?.categories && (
-              <details className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]">
+              <details className="mt-3 rounded-xl border border-border px-3 py-2 text-[13px] transition-colors hover:border-[color-mix(in_oklab,var(--ac)_35%,var(--border))]">
                 <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
                   How this donor was ranked
                   {ranked.likelihood !== undefined && ranked.size !== undefined && (
@@ -459,7 +541,7 @@ function CardDialogBody({
               </details>
             )}
             {ranked.facts && ranked.facts.length > 0 && (
-              <details className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]" open>
+              <details className="mt-3 rounded-xl border border-border px-3 py-2 text-[13px] transition-colors hover:border-[color-mix(in_oklab,var(--ac)_35%,var(--border))]" open>
                 <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
                   More about this donor
                   <span className="ml-2 font-normal text-muted-foreground">{ranked.facts.length} facts from the files you loaded</span>
@@ -476,11 +558,19 @@ function CardDialogBody({
             )}
             {factors.length > 0 && (
               <ul className="mt-2.5 flex flex-wrap gap-1.5">
-                {factors.map((factor) => (
-                  <li key={factor.label} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-foreground/85" style={{ background: tint(9) }}>
+                {factors.map((factor, i) => (
+                  <motion.li
+                    key={factor.label}
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    whileInView={{ opacity: 1, scale: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ type: "spring", stiffness: 420, damping: 22, delay: i * 0.04 }}
+                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-foreground/85 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ac)_16%,transparent)]"
+                    style={{ background: tint(10) }}
+                  >
                     {factor.label}
                     {factor.invented && <span className="rounded border border-dashed border-foreground/30 px-1 text-[10px] text-muted-foreground">invented for the demo</span>}
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
             )}
@@ -499,14 +589,19 @@ function CardDialogBody({
                 whileTap={{ scale: 0.96 }}
                 style={picked === o.key ? { background: "var(--ac)", borderColor: "var(--ac)", boxShadow: "0 8px 18px -10px var(--ac)" } : undefined}
                 className={cn(
-                  "flex h-12 items-center gap-2.5 rounded-xl border px-2.5 text-[13px] font-medium transition-[background-color,border-color,color,box-shadow] duration-200 outline-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-1",
+                  "flex h-12 items-center gap-2.5 rounded-xl border px-2.5 text-[13px] font-medium transition-[background-color,border-color,color,box-shadow,translate] duration-200 outline-none hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-1",
                   i < 3 ? "col-span-2" : "col-span-3",
-                  picked === o.key ? "text-white" : "border-border bg-card hover:border-foreground/30 hover:bg-muted/50",
+                  picked === o.key ? "text-white" : "border-border bg-card hover:border-[color-mix(in_oklab,var(--ac)_50%,var(--border))] hover:shadow-[0_10px_22px_-12px_var(--ac)]",
                 )}
               >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg" style={{ background: picked === o.key ? "rgb(255 255 255 / 0.2)" : tint(11), color: picked === o.key ? "white" : "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
+                <motion.span
+                  animate={picked === o.key ? { scale: [1, 1.28, 1], rotate: [0, -12, 0] } : { scale: 1, rotate: 0 }}
+                  transition={{ duration: 0.4, ease: EASE }}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg"
+                  style={{ background: picked === o.key ? "rgb(255 255 255 / 0.2)" : tint(11), color: picked === o.key ? "white" : "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}
+                >
                   <o.icon className="size-3.5" />
-                </span>
+                </motion.span>
                 <span className="truncate">{o.label}</span>
               </motion.button>
             ))}
@@ -514,7 +609,7 @@ function CardDialogBody({
           <label htmlFor="notes" className="sr-only">
             Notes
           </label>
-          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] rounded-xl bg-card" />
+          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] rounded-xl bg-card focus-visible:border-[color-mix(in_oklab,var(--ac)_60%,var(--border))] focus-visible:ring-[color-mix(in_oklab,var(--ac)_25%,transparent)]" />
         </Rise>
 
         <Rise order={5}>
@@ -573,10 +668,12 @@ function CardDialogBody({
                   aria-pressed={card.step === step}
                   disabled={card.step === step}
                   onClick={() => onMove(card, step)}
-                  style={card.step === step ? { background: tint(14), borderColor: "var(--ac)" } : undefined}
+                  style={{ "--to": stepColor(step), ...(card.step === step ? { background: tint(14), borderColor: "var(--ac)" } : null) } as CSSProperties}
                   className={cn(
-                    "flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
-                    card.step === step ? "text-foreground" : "border-border bg-card text-foreground/80 hover:border-foreground/40",
+                    "flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-[background-color,border-color,box-shadow,translate] duration-200 outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
+                    card.step === step
+                      ? "text-foreground"
+                      : "border-border bg-card text-foreground/80 hover:-translate-y-px hover:border-[color-mix(in_oklab,var(--to)_65%,var(--border))] hover:bg-[color-mix(in_oklab,var(--to)_9%,var(--card))] hover:shadow-[0_8px_16px_-10px_var(--to)]",
                   )}
                 >
                   <span aria-hidden className="size-1.5 rounded-full" style={{ background: stepColor(step) }} />
@@ -593,7 +690,7 @@ function CardDialogBody({
             <Heading>History</Heading>
             <ul className="mt-3 flex flex-col">
               {history.map((entry, i) => (
-                <HistoryRow key={entry.key} entry={entry} asOf={asOf} last={i === history.length - 1} />
+                <HistoryRow key={entry.key} entry={entry} asOf={asOf} last={i === history.length - 1} order={i} />
               ))}
             </ul>
             {card.history.length > history.length && <p className="mt-1.5 text-xs text-muted-foreground">And {card.history.length - history.length} earlier.</p>}
@@ -601,8 +698,8 @@ function CardDialogBody({
         )}
       </div>
 
-      <footer className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-6 py-3.5">
-        <p className="min-w-0 truncate text-xs text-muted-foreground">
+      <footer className="flex items-center justify-between gap-3 border-t border-[color-mix(in_oklab,var(--ac)_16%,var(--border))] px-6 py-3.5" style={{ background: `linear-gradient(0deg, ${tint(7)}, ${tint(2)}), color-mix(in oklab, var(--muted) 40%, transparent)` }}>
+        <motion.p key={outcome?.key ?? "nothing"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }} className="min-w-0 truncate text-xs text-muted-foreground">
           {outcome ? (
             <>
               Will log <span className="font-medium text-foreground">{outcome.label.toLowerCase()}</span> with today&apos;s date ({dayMonth(asOf, asOf)}).
@@ -610,14 +707,22 @@ function CardDialogBody({
           ) : (
             "Pick what happened above, then save. Nothing is sent to the donor."
           )}
-        </p>
+        </motion.p>
         <div className="flex shrink-0 gap-2">
           <Button variant="outline" size="lg" onClick={onClose}>
             Cancel
           </Button>
-          <Button size="lg" disabled={!outcome} style={outcome ? { background: "var(--ac)", color: "white" } : undefined} className="transition-[background-color,transform] active:scale-95" onClick={() => outcome && onLog(card, { channel: outcome.channel, result: outcome.result, notes, label: outcome.label })}>
-            Save
-          </Button>
+          <motion.div key={outcome ? "ready" : "idle"} initial={outcome ? { scale: 0.9 } : false} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 420, damping: 14 }}>
+            <Button
+              size="lg"
+              disabled={!outcome}
+              style={outcome ? { background: "var(--ac)", color: "white", boxShadow: "0 10px 22px -10px var(--ac)" } : undefined}
+              className="transition-[background-color,box-shadow,transform] active:scale-95"
+              onClick={() => outcome && onLog(card, { channel: outcome.channel, result: outcome.result, notes, label: outcome.label })}
+            >
+              Save
+            </Button>
+          </motion.div>
         </div>
       </footer>
     </>
@@ -656,7 +761,8 @@ export function CardDialog({
 
   return (
     <Dialog open={card !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" initialFocus={scroller} style={{ "--ac": shown ? stepColor(shown.step) : "#3b6fe0" } as CSSProperties}>
+      <DialogContent
+        className="gap-0 overflow-hidden rounded-2xl p-0 shadow-[0_0_0_1px_color-mix(in_oklab,var(--ac)_24%,transparent),0_36px_80px_-28px_color-mix(in_oklab,var(--ac)_55%,transparent),0_14px_36px_-18px_rgb(0_0_0/0.35)] ring-0 data-open:duration-300 data-open:ease-[cubic-bezier(0.3,1.35,0.6,1)] data-open:zoom-in-90 data-open:slide-in-from-bottom-3 sm:max-w-[680px]" initialFocus={scroller} style={{ "--ac": shown ? stepColor(shown.step) : "#3b6fe0" } as CSSProperties}>
         {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} assignees={assignees} onAssign={onAssign} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} />}
       </DialogContent>
     </Dialog>
