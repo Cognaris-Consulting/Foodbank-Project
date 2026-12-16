@@ -460,6 +460,18 @@ export function DonorBoard() {
         labels={board.labels.all}
         onRemoveLabel={board.removeLabel}
         onClearActivities={board.clearActivities}
+        onChooseColumnsAgain={
+          board.engineReady
+            ? async () => {
+                setSettingsOpen(false);
+                setReading(true);
+                const result = await board.chooseColumnsAgain();
+                setReading(false);
+                if (result.ok) toast.success(result.message);
+                else toast.error(result.message, { description: result.warnings[0] });
+              }
+            : undefined
+        }
         sliderWarning={sliderWarning}
         listDate={board.listDate}
         today={board.today}

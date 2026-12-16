@@ -1,8 +1,9 @@
 // The rules behind "Which column is which?" (column-dialog.tsx). Pure, so they are tested.
 //
 // The engine asks about a table when it cannot find the donor ID, the gift date or the gift amount. The person
-// picks those from the file's own headings; the donor's name and the gift type can be picked too, if the file
-// has them. The answer goes to PUT /column-map as { field: heading }.
+// picks those from the file's own headings. The other columns the tool uses (the donor's name, solicit codes, phone,
+// email, gift ID and so on) are offered too, each with "Not in this file", so odd headings never lose them.
+// The answer goes to PUT /column-map as { field: heading }.
 
 import type { ColumnQuestion } from "@/types";
 
@@ -17,7 +18,17 @@ export interface ColumnField {
 const OPTIONAL: { field: string; label: string }[] = [
   { field: "display_name", label: "Donor name" },
   { field: "gift_type", label: "Gift type" },
+  { field: "solicit_codes", label: "Solicit codes or do not solicit" },
+  { field: "phone", label: "Phone" },
+  { field: "email", label: "Email" },
+  { field: "gift_id", label: "Gift ID" },
+  { field: "acknowledged", label: "Acknowledged (thanked)" },
+  { field: "payment_method", label: "Payment method" },
+  { field: "constituent_type", label: "Donor type" },
 ];
+
+/** Shown under the choices when no solicit codes or do-not-solicit column is chosen. */
+export const NO_SOLICIT_CAUTION = "Without this column the tool cannot tell who has asked not to be contacted.";
 const REQUIRED_LABEL: Record<string, string> = { constituent_id: "Donor ID", gift_date: "Gift date", amount: "Gift amount" };
 
 /** The value of the "Not in this file" choice. */
@@ -26,11 +37,21 @@ export const NOT_IN_FILE = "__not_in_file__";
 /** { field: heading } chosen so far. undefined = not chosen. */
 export type Choices = Record<string, string | undefined>;
 
-/** The missing fields first (always asked), then the donor's name and the gift type (optional). */
+/** The missing fields first (always asked), then the optional ones the back end offers (all of OPTIONAL when it does
+ *  not say). The solicit row reads as a do-not-solicit column when that is what the back end recognised. */
 export function columnFields(question: ColumnQuestion): ColumnField[] {
   const required = question.missing.map((field) => ({ field, label: question.labels[field] ?? REQUIRED_LABEL[field] ?? field, required: true }));
-  const optional = OPTIONAL.filter((o) => !question.missing.includes(o.field)).map((o) => ({ ...o, required: false }));
+  const offered = question.optional ? OPTIONAL.filter((o) => question.optional!.includes(o.field)) : OPTIONAL;
+  const solicitField = question.guesses.do_not_solicit && !question.guesses.solicit_codes ? "do_not_solicit" : "solicit_codes";
+  const optional = offered
+    .filter((o) => !question.missing.includes(o.field))
+    .map((o) => ({ ...(o.field === "solicit_codes" ? { ...o, field: solicitField } : o), required: false }));
   return [...required, ...optional];
+}
+
+/** The caution to show, or null: no solicit codes or do-not-solicit column is chosen. */
+export function solicitCaution(choices: Choices): string | null {
+  return choices.solicit_codes || choices.do_not_solicit ? null : NO_SOLICIT_CAUTION;
 }
 
 /** The file's headings, each with its first few values: "Gift Date: 1/5/2026, 2/2/2026". Blank headings are left out. */

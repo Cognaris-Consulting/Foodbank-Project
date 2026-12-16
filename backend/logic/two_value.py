@@ -182,6 +182,15 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
     }
 
 
+def _place_words(pct: float) -> str:
+    """Where a donor stands among similar donors, in words that are always true: never "more than 100%"."""
+    if pct >= 100:
+        return "Among the highest of similar donors"
+    if pct <= 0:
+        return "Among the lowest of similar donors"
+    return f"More than {min(int(pct), 99)}% of similar donors"
+
+
 def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str, int | None]) -> dict[str, dict]:
     """percentile_of: for typical, largest and yearly, this donor's place among similar donors: either the
     percentile (0-100) alone, or (percentile, amount, top-tenth mark, largest in the group), or None."""
@@ -192,9 +201,9 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
             continue
         pct, amount = (place[0], place[1]) if isinstance(place, tuple) else (place, None)
         if amount is None:  # no dollar figure passed: fall back to place among similar donors
-            past.append(_item(label, top_and_bottom_five(pct), f"Ahead of {pct}% of similar donors"))
+            past.append(_item(label, top_and_bottom_five(pct), _place_words(pct)))
         else:
-            past.append(_item(label, amount_score(amount), f"${amount:,.0f}. More than {pct}% of similar donors"))
+            past.append(_item(label, amount_score(amount), f"${amount:,.0f}. {_place_words(pct)}"))
 
     capacity = []
     # Giving by stock, a donor-advised fund or workplace giving is a sign of means. Paying by check or card says

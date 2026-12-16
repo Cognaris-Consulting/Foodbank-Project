@@ -11,7 +11,7 @@ import type { ColumnQuestion } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { columnChoices, columnFields, columnProblem, NOT_IN_FILE, startingChoices, toMapping, type Choices } from "./columns";
+import { columnChoices, columnFields, columnProblem, NOT_IN_FILE, solicitCaution, startingChoices, toMapping, type Choices } from "./columns";
 
 export function ColumnDialog({
   questions,
@@ -58,7 +58,8 @@ function ColumnForm({ questions, onSave, onCancel }: { questions: ColumnQuestion
         </DialogTitle>
         <DialogDescription>
           The tool could not tell which columns of your export hold some of the details it needs. Pick each one from the export&apos;s own column
-          names. The first values in each column are shown beside it to help. The tool remembers your choice for this export.
+          names. The first values in each column are shown beside it to help. The ones marked &quot;if the file has one&quot; can be left as &quot;Not in
+          this file&quot;. The tool remembers your choice for this export; to choose again later, use Settings.
         </DialogDescription>
       </DialogHeader>
 
@@ -99,6 +100,9 @@ function ColumnForm({ questions, onSave, onCancel }: { questions: ColumnQuestion
               </div>
             );
           })}
+          {solicitCaution(choices[qi]) && (
+            <p className="rounded-md bg-amber-100 px-2.5 py-2 text-[13px] leading-5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">{solicitCaution(choices[qi])}</p>
+          )}
         </section>
       ))}
 

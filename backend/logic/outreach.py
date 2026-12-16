@@ -52,8 +52,20 @@ def promises_by_donor(contacts: list[dict], gift_dates: dict[str, list[str]], as
         held = latest.get(c["constituent_id"])
         if held is None or c["date"] >= held["promisedOn"]:
             latest[c["constituent_id"]] = {"promisedOn": c["date"], "followUpOn": max(follow_up, c["date"]), "source": source}
+    # Once the follow-up date has come, a call, email, letter or meeting logged on the board that reached them is the
+    # follow-up: the promise is closed, and the usual quiet period and next-step rules take over. A try that did not
+    # reach them leaves it due (next_step_detail then says what was tried).
+    followed_up: set[str] = set()
+    for c in contacts:
+        p = latest.get(c["constituent_id"])
+        if (p is not None and c.get("source") == "board" and c["date"] <= as_of and c["date"] >= p["followUpOn"]
+                and c["date"] > p["promisedOn"] and c.get("reached") is True and not c.get("promise")
+                and c.get("contact_kind") in OUTREACH and not str(c.get("kind", "")).startswith("thank-you")):
+            followed_up.add(c["constituent_id"])
     out = {}
     for cid, p in latest.items():
+        if cid in followed_up:
+            continue
         if any(d >= p["promisedOn"] for d in gift_dates.get(cid, ())):
             continue  # the gift came: promise kept
         if days_between(p["followUpOn"], as_of) > PROMISE_FORGET_DAYS:
@@ -132,6 +144,13 @@ def _words(rule: str, action: str, h: dict, as_of: str) -> tuple[str, str]:
         return (f"Wait until {short_date(p['followUpOn'])}: they said they would give",
                 f"They said on {short_date(p['promisedOn'])} they would give, so they are left alone until {short_date(p['followUpOn'])}.")
     if rule == "promise_due":
+        tried = h.get("promiseTries") or []
+        if tried:
+            last = tried[-1]
+            how = {"call": "call", "email": "email", "mail": "letter"}.get(last["contact_kind"], "try")
+            return (f"{verb}: follow up on their promise ({'one try' if len(tried) == 1 else f'{len(tried)} tries'} since {short_date(p['followUpOn'])}, not reached)",
+                    f"They said on {short_date(p['promisedOn'])} they would give, and no gift has arrived since. The {how} on "
+                    f"{short_date(last['date'])} did not reach them, so try {'another way' if action != last['contact_kind'] else 'again'}.")
         return (f"{verb}: follow up on their promise",
                 f"They said on {short_date(p['promisedOn'])} they would give, and no gift has arrived since.")
     if rule == "calls_and_mail":
@@ -163,9 +182,26 @@ def next_step_detail(d: dict, contacts: list[dict], last_gift: str | None, promi
     h = history_since(contacts, last_gift)
     h["promise"] = promise
     ways = allowed_ways(d)
+    if promise is not None and promise["due"]:
+        # Tries since the follow-up date that did not reach them (one that did would have closed the promise).
+        h["promiseTries"] = [c for c in contacts if c["date"] >= promise["followUpOn"] and c["date"] > promise["promisedOn"]
+                             and c.get("reached") is not True and c["contact_kind"] in OUTREACH
+                             and not str(c.get("kind", "")).startswith("thank-you")]
     for rule, applies, prefer in NEXT_STEP_RULES:
         if not applies(h):
             continue
+        if rule == "promise_due" and h.get("promiseTries"):
+            tries = h["promiseTries"]
+            last = tries[-1]
+            if last["contact_kind"] == "call" and days_between(last["date"], as_of) < CALL_AGAIN_AFTER_DAYS:
+                again = add_days(last["date"], CALL_AGAIN_AFTER_DAYS)
+                return {"action": "wait", "text": f"Call again from {short_date(again)}: follow up on their promise",
+                        "why": f"They said on {short_date(promise['promisedOn'])} they would give. The call on "
+                               f"{short_date(last['date'])} did not get through; leave a few days before the next try."}
+            calls = sum(1 for c in tries if c["contact_kind"] == "call")
+            # After two calls that did not get through, write instead; after writing, call.
+            prefer = (["email", "card", "call"] if calls >= 2 else ["call", "email", "card"] if last["contact_kind"] in WRITTEN
+                      else prefer)
         # Too soon to try again: leave a few days after an unanswered call, a month after a good conversation.
         if rule == "one_call" and days_between(h["lastCall"]["date"], as_of) < CALL_AGAIN_AFTER_DAYS:
             again = add_days(h["lastCall"]["date"], CALL_AGAIN_AFTER_DAYS)

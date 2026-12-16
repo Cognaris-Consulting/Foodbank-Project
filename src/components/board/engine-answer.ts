@@ -57,6 +57,14 @@ export function everyoneOf(result: EngineResult): RankedDonor[] {
   return [...seen.values()];
 }
 
+/** Said when a new export could not be used and the board from the export before it is still showing. */
+export const KEPT_EARLIER = "The board from the earlier export was kept until this one can be read.";
+
+/** The sentences to show for an export that was not loaded, beside the back end's own: says the earlier board was kept. */
+export function keptEarlierNote(result: Pick<EngineResult, "keptEarlierFiles">): string[] {
+  return result.keptEarlierFiles ? [KEPT_EARLIER] : [];
+}
+
 /** A card's row with the detail from GET /donor/{id} laid over it. The card's own row keeps its rank and figures
  *  when the detail has none. */
 export function withDetail(row: RankedDonor, detail: RankedDonor | null): RankedDonor {

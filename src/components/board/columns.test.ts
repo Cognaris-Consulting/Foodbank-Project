@@ -2,7 +2,7 @@
 // Invented headings and values only.
 import { describe, expect, test } from "vitest";
 import type { ColumnQuestion } from "@/types";
-import { NOT_IN_FILE, columnChoices, columnFields, columnProblem, startingChoices, toMapping } from "./columns";
+import { NOT_IN_FILE, NO_SOLICIT_CAUTION, columnChoices, columnFields, columnProblem, solicitCaution, startingChoices, toMapping } from "./columns";
 
 const question: ColumnQuestion = {
   fileName: "export.csv",
@@ -19,7 +19,7 @@ const question: ColumnQuestion = {
 
 describe("which column is which", () => {
   test("asks for each missing field, then the donor's name and the gift type if the file has them", () => {
-    expect(columnFields(question)).toEqual([
+    expect(columnFields(question).slice(0, 5)).toEqual([
       { field: "constituent_id", label: "Donor ID", required: true },
       { field: "gift_date", label: "Gift date", required: true },
       { field: "amount", label: "Gift amount", required: true },
@@ -50,5 +50,36 @@ describe("which column is which", () => {
       gift_date: "Date of gift",
       amount: "Amt",
     });
+  });
+});
+
+describe("the optional columns and the do-not-solicit caution", () => {
+  const odd: ColumnQuestion = {
+    ...question,
+    optional: ["display_name", "gift_type", "solicit_codes", "phone", "email", "gift_id", "acknowledged", "payment_method", "constituent_type"],
+    guesses: { ...question.guesses, gift_type: "Type" },
+  };
+  test("offers solicit codes, phone, email, gift ID, acknowledged, payment method and donor type, each optional", () => {
+    expect(columnFields(odd).filter((f) => !f.required).map((f) => f.field)).toEqual([
+      "display_name",
+      "gift_type",
+      "solicit_codes",
+      "phone",
+      "email",
+      "gift_id",
+      "acknowledged",
+      "payment_method",
+      "constituent_type",
+    ]);
+  });
+  test("the solicit row reads as do not solicit when that is the column the tool recognised", () => {
+    const dns = { ...odd, guesses: { ...odd.guesses, do_not_solicit: "Name" } };
+    expect(columnFields(dns).find((f) => f.label === "Solicit codes or do not solicit")?.field).toBe("do_not_solicit");
+  });
+  test("cautions when no do-not-solicit column is chosen", () => {
+    expect(solicitCaution({})).toBe(NO_SOLICIT_CAUTION);
+    expect(NO_SOLICIT_CAUTION).toBe("Without this column the tool cannot tell who has asked not to be contacted.");
+    expect(solicitCaution({ solicit_codes: "Type" })).toBeNull();
+    expect(solicitCaution({ do_not_solicit: "Type" })).toBeNull();
   });
 });

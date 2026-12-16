@@ -133,6 +133,8 @@ export interface ColumnQuestion {
   missing: string[];
   /** Plain names for those fields, e.g. { amount: "Gift amount" }. */
   labels: Record<string, string>;
+  /** The optional fields the back end offers beside the missing ones (gift tables). */
+  optional?: string[];
   /** The back end's best guess for each field: { field: heading }. */
   guesses: Record<string, string>;
 }
@@ -239,8 +241,8 @@ export interface NextStepDetail {
   action: NextStep | "wait";
   /** One line, e.g. "Call again: one voicemail so far". */
   text: string;
-  /** Why, in a sentence. */
-  why: string;
+  /** Why, in a sentence. Not on short rows (lists.all, everyoneElse): it comes with GET /donor/{id}. */
+  why?: string;
 }
 export type FactorGroup = "capacity" | "connection" | "momentum";
 
@@ -361,7 +363,8 @@ export interface RankedDonor {
   email?: string | null;
   /** The suggested next step, with why (back end only). */
   nextStepDetail?: NextStepDetail | null;
-  /** Up to three sentences to use on the call (back end only). Empty: nothing to show. */
+  /** Up to three sentences to use on the call (back end only). Empty: nothing to show. Not on short rows: it
+   *  comes with GET /donor/{id} when the card is opened. */
   talkingPoints?: string[];
   /** true: they said they would give, the follow-up date has come and no gift yet. Shown first in To contact. */
   promiseDue?: boolean;
@@ -370,8 +373,6 @@ export interface RankedDonor {
   followUpOn?: IsoDate | null;
   /** true on a short row: facts, factors and the scoring items come from GET /donor/{id} when the card is opened. */
   detailOmitted?: boolean;
-  /** On a short row, each category's score in place of `categories`. */
-  categoryScores?: Partial<Record<CategoryKey, number | null>>;
 }
 
 /** A donor waiting on a promise: before the follow-up date they are off To contact (lists.waiting, back end only). */
@@ -408,7 +409,10 @@ export interface NewGiftsSummary {
   forCeo: number;
   since: IsoDate | null;
   bigGiftAmount: number;
-  /** "2 new gifts since yesterday, $1,550 in all, 1 for a thank-you call from the CEO." */
+  /** Gifts first seen at an earlier import and still not thanked (not counted in count, total or forCeo). */
+  earlierCount?: number;
+  earlierTotal?: number;
+  /** "2 new gifts since yesterday, $1,550 in all, 1 for a thank-you call from the CEO, plus 1 earlier gift still to thank." */
   text: string;
 }
 

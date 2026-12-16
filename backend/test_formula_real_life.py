@@ -284,7 +284,9 @@ def test_answers_are_short_and_the_detail_comes_per_donor():
     assert "data" in body and "everyone" not in body
     row = body["lists"]["all"][0]
     assert row["detailOmitted"] is True and "facts" not in row and "factors" not in row and "categories" not in row
-    assert set(row["categoryScores"]) == {"givingHabit", "timing", "connection", "pastGiving", "capacity"}
+    # The screen never shows the category scores on a short row, and the next step's reason and the talking
+    # points come with the opened card: a short row keeps only what the card face shows.
+    assert "categoryScores" not in row and "talkingPoints" not in row and set(row["nextStepDetail"]) == {"action", "text"}
     assert set(row["chance"]) == {"percent", "lowPercent", "highPercent", "similarCount"}
     week = body["lists"]["thisWeek"][0]
     assert "facts" in week and "items" in week["categories"]["givingHabit"]  # the first cards on screen come whole
@@ -292,6 +294,7 @@ def test_answers_are_short_and_the_detail_comes_per_donor():
     assert "data" not in ranked
     detail = client.get(f"/donor/{row['constituent_id']}").json()
     assert detail["row"]["facts"] and "text" in detail["row"]["chance"] and "items" in detail["row"]["categories"]["timing"]
+    assert detail["row"]["nextStepDetail"]["why"] and "talkingPoints" in detail["row"]
     assert client.get("/donor/NOBODY").status_code == 404
 
 

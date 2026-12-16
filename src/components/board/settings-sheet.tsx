@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { CalendarDays, Check, ClipboardList, Gift, RotateCcw, Scale, SlidersHorizontal, Tag, Target, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, Check, ClipboardList, Columns3, Gift, RotateCcw, Scale, SlidersHorizontal, Tag, Target, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { CategoryKey, CategoryWeights, LeftOut, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS, dollars } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
@@ -185,6 +185,7 @@ export function SettingsSheet({
   labels,
   onRemoveLabel,
   onClearActivities,
+  onChooseColumnsAgain,
   sliderWarning,
   listDate,
   today,
@@ -210,6 +211,8 @@ export function SettingsSheet({
   labels: string[];
   onRemoveLabel: (label: string) => void;
   onClearActivities: () => void;
+  /** "Choose the columns again": forgets the saved column choices and reads the export again. Absent: not offered. */
+  onChooseColumnsAgain?: () => void;
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -448,6 +451,26 @@ export function SettingsSheet({
               </Button>
             )}
           </section>
+
+          {onChooseColumnsAgain && (
+            <section className="grid gap-3">
+              <SectionTitle
+                help={
+                  <HelpTip icon={Columns3} title="Which column is which">
+                    <p>
+                      When the tool could not tell which column of an export held what, you chose the columns, and it remembers that choice for
+                      exports with the same headings. If a choice was wrong (a ZIP code taken for the gift date, say), choose again here.
+                    </p>
+                  </HelpTip>
+                }
+              >
+                Export columns
+              </SectionTitle>
+              <Button variant="outline" size="lg" className="w-fit" onClick={onChooseColumnsAgain}>
+                Choose the columns again
+              </Button>
+            </section>
+          )}
         </div>
       </SheetContent>
     </Sheet>

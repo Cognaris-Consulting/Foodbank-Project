@@ -135,6 +135,21 @@ export async function engineSaveColumnMap(signature: string, mapping: Record<str
   }
 }
 
+/**
+ * "Choose the columns again": forgets every saved answer to "which column is which?" (DELETE /column-map), so the
+ * next load of an export asks again when the tool cannot tell.
+ */
+export async function engineForgetColumnMaps(): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const response = await fetch(ENGINE_URL + "/column-map", { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (response.ok) return { ok: true };
+    if (response.status === 404 || response.status === 405) return { ok: false, message: "This copy of the tool cannot forget column choices yet. Ask whoever set it up to update it." };
+    return { ok: false, message: await reasonOf(response, "The column choices could not be cleared.") };
+  } catch {
+    return { ok: false, message: "The tool's engine is not answering, so the column choices were not cleared." };
+  }
+}
+
 /** Sends the dropped files to the local engine. Returns null if the engine is not running or refused them. */
 export async function engineAnalyze(files: File[], settings?: Partial<Settings>): Promise<EngineResult | null> {
   const body = new FormData();

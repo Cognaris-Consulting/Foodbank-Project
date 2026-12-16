@@ -10,6 +10,9 @@ from .new_gifts import new_gifts
 from .two_value import DEFAULT_WEIGHTS
 
 ENGINE_VERSION = "1.1"
+# Said instead of "the donor and gift files are missing" when the tool is asking which column is which.
+CHOOSE_COLUMNS = "Choose which column is which in the window that opened, and the tool will read the export."
+COLUMN_QUESTION_REPLACES = ("No donor file was found.", "No gift file was found.")
 
 
 def contact_history(data: DonorData, activities: list[dict] | None = None) -> list[dict]:
@@ -62,8 +65,15 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
         lists["gaveThisYearCount"] = 0
         everyone = []
         gifts_store = None
-        missing = " and ".join(f"the {label.lower()} file" for label in check["missingRequired"])
-        warnings.insert(0, f"Nobody is ranked yet: {missing} {'are' if len(check['missingRequired']) > 1 else 'is'} missing.")
+        if data.column_questions:
+            # The files are there; the tool only needs to be told which column is which. Saying the donor and gift
+            # files are missing would send staff looking for an export they already gave.
+            warnings = [w for w in warnings if not w.startswith(COLUMN_QUESTION_REPLACES)
+                        and "Choose the right columns on the screen" not in w]
+            warnings.insert(0, CHOOSE_COLUMNS)
+        else:
+            missing = " and ".join(f"the {label.lower()} file" for label in check["missingRequired"])
+            warnings.insert(0, f"Nobody is ranked yet: {missing} {'are' if len(check['missingRequired']) > 1 else 'is'} missing.")
     for rows in (lists["thisWeek"], lists["forDirector"], lists["gaveThisYear"], lists["all"], everyone):
         for row in rows:
             row["model"] = model["byDonor"].get(row["constituent_id"])
@@ -102,19 +112,21 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
 
 # Fields of a ranked row that are only shown when a card is opened: sent by GET /donor/{id}, not in the lists.
 # (riskWeight, capacityBoost and connectionBoost are the old card view's copies of the category scores.)
-DETAIL_FIELDS = ("facts", "factors", "categories", "likelyGiftBasis", "riskWeight", "capacityBoost", "connectionBoost")
+DETAIL_FIELDS = ("facts", "factors", "categories", "likelyGiftBasis", "riskWeight", "capacityBoost", "connectionBoost",
+                 "talkingPoints")
 # Of `chance`, the card face needs the figure and the count behind it; the sentences come with the detail.
 CHANCE_SHORT_KEYS = ("percent", "lowPercent", "highPercent", "similarCount")
 MODEL_SHORT_KEYS = ("band", "rank", "rankOf", "chance60Pct")
 
 
 def short_row(row: dict) -> dict:
-    """A ranked row without what only an opened card shows. In place of `categories`, `categoryScores` holds
-    each category's score ({"givingHabit": 35, ...}); `chance` keeps the figure and count; `suggestedAsk` keeps
-    low and high; `model` keeps band, rank, rankOf and chance60Pct."""
+    """A ranked row without what only an opened card shows (the talking points, the scoring items and the reason
+    for the next step all come with GET /donor/{id}). `nextStepDetail` keeps action and text (the card face);
+    `chance` keeps the figure and count; `suggestedAsk` keeps low and high; `model` keeps band, rank, rankOf and
+    chance60Pct. `promiseDue` stays, so a promise due is seen on the list."""
     out = {k: v for k, v in row.items() if k not in DETAIL_FIELDS}
-    if isinstance(row.get("categories"), dict):
-        out["categoryScores"] = {key: cat.get("score") for key, cat in row["categories"].items()}
+    if isinstance(row.get("nextStepDetail"), dict):
+        out["nextStepDetail"] = {k: row["nextStepDetail"].get(k) for k in ("action", "text")}
     if isinstance(row.get("chance"), dict):
         out["chance"] = {k: row["chance"].get(k) for k in CHANCE_SHORT_KEYS}
     if isinstance(row.get("suggestedAsk"), dict):

@@ -9,6 +9,7 @@ import json
 import re
 import threading
 import uuid
+from datetime import date as _date
 from pathlib import Path
 
 from . import store
@@ -22,6 +23,17 @@ MAX_NOTES = 2000
 MAX_ACTIVITIES = 50_000
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _lock = threading.Lock()
+
+
+def _real_date(text) -> bool:
+    """True for a YYYY-MM-DD date that exists (not 2027-02-30 or 2026-13-45)."""
+    if not isinstance(text, str) or not _ISO.match(text):
+        return False
+    try:
+        _date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 class BadActivity(ValueError):
@@ -51,6 +63,8 @@ def _checked(activity: dict, cut_notes: bool = False) -> dict:
         raise BadActivity("The donor ID is missing or not valid.")
     if not isinstance(date, str) or not _ISO.match(date):
         raise BadActivity("The date must look like 2026-12-11.")
+    if not _real_date(date):
+        raise BadActivity("That date does not exist.")
     if not isinstance(step, str) or not 1 <= len(step.strip()) <= 60:
         raise BadActivity("The step name is missing or too long.")
     if channel is not None and channel not in CHANNELS:
@@ -60,6 +74,8 @@ def _checked(activity: dict, cut_notes: bool = False) -> dict:
     follow_up = activity.get("follow_up_on")
     if follow_up is not None and (not isinstance(follow_up, str) or not _ISO.match(follow_up)):
         raise BadActivity("The follow-up date must look like 2027-01-15.")
+    if follow_up is not None and not _real_date(follow_up):
+        raise BadActivity("That date does not exist.")
     if follow_up is not None and follow_up < date:
         raise BadActivity("The follow-up date cannot be before the contact.")
     if not isinstance(notes, str):

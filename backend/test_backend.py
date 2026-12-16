@@ -569,7 +569,10 @@ def test_missing_files_are_called_out(data):
 
     no_gifts = check_files(only("p2_constituents.csv", "p2_contact_log.csv"))
     assert no_gifts["ok"] is False and no_gifts["missingRequired"] == ["Gifts"] and "Gifts MISSING" in no_gifts["summary"]
-    assert check_files(only("p2_gifts.csv"))["missingRequired"] == ["Donors"]
+    # A gift file alone still lists its donors, by ID (no name is known), so nothing is missing.
+    gifts_only = only("p2_gifts.csv")
+    assert check_files(gifts_only)["missingRequired"] == [] and gifts_only.donors
+    assert {d["display_name"] for d in gifts_only.donors} == {""}
     no_contacts = check_files(only("p2_constituents.csv", "p2_gifts.csv"))
     # A one-file export has no contact log, so a missing one is normal now: no caution (the board's own activity
     # log is the contact history).

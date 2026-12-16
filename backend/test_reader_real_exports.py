@@ -311,11 +311,16 @@ def test_windows_1252_text_is_decoded_and_said():
 @pytest.mark.parametrize(("text", "iso"), [
     ("2025-12-10", "2025-12-10"), ("2025-12-10 00:00:00", "2025-12-10"), ("12/10/2025", "2025-12-10"),
     ("12/10/25", "2025-12-10"), ("1/2/49", "2049-01-02"), ("1/2/50", "1950-01-02"), ("10-Dec-2025", "2025-12-10"),
-    ("10-Dec-25", "2025-12-10"), ("Dec 10, 2025", "2025-12-10"), ("45000", "2023-03-15"), ("2/30/2025", None),
+    ("10-Dec-25", "2025-12-10"), ("Dec 10, 2025", "2025-12-10"), ("45000", None), ("77001", None), ("2/30/2025", None),
     ("", None), ("soon", None),
 ])
 def test_dates(text, iso):
     assert to_iso_date(text) == iso
+
+
+def test_an_excel_day_number_is_a_date_only_when_asked():
+    assert to_iso_date("45000", day_numbers=True) == "2023-03-15"
+    assert to_iso_date("45000") is None
 
 
 @pytest.mark.parametrize(("text", "number"), [("$1,250.00", 1250), ("(100.00)", -100), ("($100.00)", -100),

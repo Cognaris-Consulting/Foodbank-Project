@@ -62,6 +62,13 @@ def row_of(body: dict, cid: str) -> dict | None:
     return next((r for r in rows if r["constituent_id"] == cid), None)
 
 
+def detail_of(client, cid: str) -> dict:
+    """The full row an opened card gets from GET /donor/{id}."""
+    response = client.get(f"/donor/{cid}")
+    assert response.status_code == 200, response.text
+    return response.json()["row"]
+
+
 @pytest.fixture
 def client():
     return TestClient(app)
@@ -137,11 +144,13 @@ def test_next_step_end_to_end(client):
     blake = row_of(body, "X0002")
     assert blake["nextStepDetail"]["action"] == "call" and blake["nextStep"] == "call"
     assert blake["nextStepDetail"]["text"] == "Call: two emails, no reply"
-    avery = row_of(body, "X0001")
+    avery = detail_of(client, "X0001")
     assert avery["nextStepDetail"] == {"action": "call", "text": "Call: nothing tried yet",
                                        "why": "No call, email or letter is on record since their last gift."}
-    # On every list row, short rows included.
-    assert all("nextStepDetail" in r and "talkingPoints" in r for r in body["lists"]["all"])
+    # Every list row carries the next step's action and text (the card face); the reason and the talking points
+    # come with the opened card, so short rows stay small.
+    assert all(set(r["nextStepDetail"]) == {"action", "text"} and "talkingPoints" not in r and "categoryScores" not in r
+               and "promiseDue" in r for r in body["lists"]["all"] + body["everyoneElse"])
 
 
 # --------------------------------------------------------------- 2. talking points
@@ -152,12 +161,13 @@ def test_talking_points(client):
     client.post("/activities", json={"constituent_id": "X0001", "date": "2026-11-03", "step": "Responded", "channel": "called",
                                      "result": "spoke", "notes": "INVENTED PRIVATE NOTE about their divorce"})
     body = rank(client, SETTINGS)
-    points = row_of(body, "X0001")["talkingPoints"]
+    points = detail_of(client, "X0001")["talkingPoints"]
     assert points == ["Last spoke by phone on Nov 3, 2026.", "Gave $500 each December for three years.", "Usually gives by check."]
-    everything = json.dumps([r["talkingPoints"] for r in body["lists"]["all"] + body["everyoneElse"]])
+    everything = json.dumps([detail_of(client, r["constituent_id"])["talkingPoints"]
+                             for r in body["lists"]["all"] + body["everyoneElse"]])
     assert "PRIVATE" not in everything and "divorce" not in everything
     # Never padded: a donor with one gift and nothing else gets one point.
-    assert row_of(body, "X0005")["talkingPoints"] == ["Gave once: $120 on Jun 1, 2025."]
+    assert detail_of(client, "X0005")["talkingPoints"] == ["Gave once: $120 on Jun 1, 2025."]
 
 
 def test_talking_points_name_an_open_promise_and_a_connection():
@@ -251,6 +261,7 @@ def test_two_imports_a_day_apart_show_only_the_second_days_gifts(client, monkeyp
         [("XG30", 1500, True, False, "2026-12-15"), ("XG31", 50, False, False, "2026-12-15")]
     assert second["newGifts"][0]["display_name"] == "Emery Imaginary" and second["newGifts"][0]["wasContacted"] is False
     assert second["newGiftsSummary"] == {"count": 2, "total": 1550, "forCeo": 1, "since": "2026-12-14", "bigGiftAmount": 1000,
+                                         "earlierCount": 0, "earlierTotal": 0,
                                          "text": "2 new gifts since yesterday, $1,550 in all, 1 for a thank-you call from the CEO."}
     # Rows the board can show in Donated, even for a donor nobody contacted.
     emery = next(d for d in second["newGiftDonors"] if d["constituent_id"] == "X0005")
@@ -269,11 +280,21 @@ def test_two_imports_a_day_apart_show_only_the_second_days_gifts(client, monkeyp
     # The board thanks Emery. Still on today's list (marked thanked); gone after the next import.
     client.post("/activities", json={"constituent_id": "X0005", "date": "2026-12-15", "step": "Thanked", "channel": "called",
                                      "result": "spoke"})
-    assert rank(client, {})["newGifts"][0]["thanked"] is True
+    after_thanks = rank(client, {})
+    assert after_thanks["newGifts"][0]["thanked"] is True
+    # A gift already thanked is no longer counted as new, nor as one for the CEO.
+    assert (after_thanks["newGiftsSummary"]["count"], after_thanks["newGiftsSummary"]["forCeo"]) == (1, 0)
     monkeypatch.setattr(formula, "today_iso", lambda: "2026-12-16")
     third = load(client, export(overnight), {})
     assert [g["gift_id"] for g in third["newGifts"]] == ["XG31"]  # not thanked yet: it stays
     assert third["newGiftsSummary"]["since"] == "2026-12-15"
+    # XG31 was first seen at the earlier import: it is not new today, it is an earlier gift still to thank.
+    assert (third["newGiftsSummary"]["count"], third["newGiftsSummary"]["total"], third["newGiftsSummary"]["earlierCount"]) == (0, 0, 1)
+    assert third["newGiftsSummary"]["text"] == "No new gifts since yesterday. 1 earlier gift still to thank."
+    # A new gift the next day: counted on its own, with the earlier one said separately.
+    monkeypatch.setattr(formula, "today_iso", lambda: "2026-12-17")
+    fourth = load(client, export(overnight + [("X0002", "XG33", "12/16/2026", "40", "Cash", "Credit Card", "Not Acknowledged")]), {})
+    assert fourth["newGiftsSummary"]["text"] == "1 new gift since yesterday, $40 in all, plus 1 earlier gift still to thank."
 
 
 def test_the_first_import_counts_the_last_seven_days(client, monkeypatch):

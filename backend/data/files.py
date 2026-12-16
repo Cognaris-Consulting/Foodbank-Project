@@ -64,14 +64,17 @@ def _year(text: str) -> int:
     return y
 
 
-def to_iso_date(text: str) -> str | None:
-    """ISO (2025-12-10), US (12/10/2025, 12/10/25), 10-Dec-2025, Dec 10, 2025, 20251210 or an Excel day number."""
+def to_iso_date(text: str, day_numbers: bool = False) -> str | None:
+    """ISO (2025-12-10), US (12/10/2025, 12/10/25), 10-Dec-2025, Dec 10, 2025 or 20251210.
+
+    A bare 5 or 6 digit number (77001) is a ZIP code, an ID or an amount, never a date, unless day_numbers is True:
+    only for a workbook column whose heading says it is a date, where it is an Excel date cell that lost its format."""
     t = str(text or "").strip()
     if not t:
         return None
     try:
         m = re.fullmatch(r"(\d{5})(?:\.\d+)?", t)
-        if m and 20_000 <= int(m[1]) <= 80_000:  # an Excel date cell that arrived as a plain number
+        if m and day_numbers and 20_000 <= int(m[1]) <= 80_000:  # an Excel date cell that arrived as a plain number
             return (_EXCEL_EPOCH + timedelta(days=int(m[1]))).isoformat()
         m = re.fullmatch(r"(\d{4})(\d{2})(\d{2})", t)
         if m:
@@ -201,9 +204,12 @@ def _donor(cid: str, get, get_all, cols: dict) -> dict:
     if not known:
         unknown.append(("constituent_type", raw_type))
 
-    flags, codes = vocab.solicit_flags(get_all("solicit_codes"))
+    # A column chosen as "solicit codes or do not solicit" may hold Yes / No: Yes means do not solicit.
+    cells = get_all("solicit_codes")
+    said_yes = any(yes_no(c) is True for c in cells)
+    flags, codes = vocab.solicit_flags([c for c in cells if yes_no(c) is None])
     unknown += [("solicit_code", c) for c in codes]
-    dns = flags["do_not_solicit"]
+    dns = flags["do_not_solicit"] or said_yes
     if "do_not_solicit" in cols:
         value = get("do_not_solicit")
         answer = yes_no(value)
@@ -272,39 +278,104 @@ def _merge_flags(kept: dict, other: dict) -> None:
 
 # ---------------------------------------------------------------- guesses for the column question
 
-def _guesses(header: list[str], body: list[list[str]], found: dict[str, list[int]], missing: list[str]) -> dict[str, str]:
+# Offered beside the missing fields whenever a gift table is asked about, each with "Not in this file".
+OPTIONAL_GIFT_FIELDS = ["display_name", "gift_type", "solicit_codes", "phone", "email", "gift_id", "acknowledged",
+                        "payment_method", "constituent_type"]
+# Words in a heading that make it the likeliest column for a field. Checked on the heading in lower case.
+_GUESS_WORDS = {
+    "gift_date": ("date", "when", "received"),
+    "amount": ("amount", "how much", "gift", "amt", "total", "$"),
+    "display_name": ("name",),
+    "gift_type": ("type", "kind"),
+    "solicit_codes": ("solicit", "dns", "do not", "don't", "restriction", "contact pref", "opt out", "no contact"),
+    "phone": ("phone", "tel", "mobile", "cell"),
+    "email": ("email", "e-mail", "mail address"),
+    "gift_id": ("gift id", "gift no", "gift number", "gift ref", "receipt", "transaction", "gift key"),
+    "acknowledged": ("ack", "thank"),
+    "payment_method": ("pay", "method", "tender"),
+    "constituent_type": ("donor type", "constituent", "constituency", "record type", "donor code", "individual"),
+}
+
+
+def _value_test(f: str):
+    """For a field, a test one cell must pass, or None when the values alone say too little."""
+    if f == "gift_date":
+        return lambda v: to_iso_date(v) is not None  # never a bare 5 or 6 digit number (a ZIP code)
+    if f == "amount":
+        return lambda v: to_number(v) is not None and to_iso_date(v) is None
+    if f == "phone":
+        return lambda v: _phone(v) is not None
+    if f == "email":
+        return lambda v: _email(v) is not None
+    if f == "solicit_codes":  # real solicit code words ("Do Not Solicit", "No Phone Calls"), not a bare yes / no
+        return lambda v: yes_no(v) is None and not vocab.solicit_flags([v])[1]
+    if f == "acknowledged":
+        return lambda v: yes_no(v) is None and vocab.acknowledged(v) is not None
+    if f == "payment_method":
+        return lambda v: _payment_method(v)[1]
+    if f == "constituent_type":
+        return lambda v: _constituent_type(v, "")[2]
+    if f == "gift_type":
+        return lambda v: _gift_kind(v, "", 1.0)[1]
+    return None
+
+
+def _guesses(header: list[str], body: list[list[str]], found: dict[str, list[int]], fields: list[str]) -> dict[str, str]:
+    """The likeliest column for each field: the ones recognised by heading, then for each field asked about the
+    column whose values fit, preferring a heading with the field's words in it ("date", "when", "received" for the
+    gift date; "amount", "how much", "gift" for the amount)."""
     guesses = {f: header[cols[0]] for f, cols in found.items() if f in columns.MAPPABLE_FIELDS and header[cols[0]]}
     taken = {header.index(h) for h in guesses.values()}
     sample = body[:20]
 
     def share(i, test):
-        values = [r[i] for r in sample if i < len(r) and r[i].strip()]
-        return sum(1 for v in values if test(v)) / len(values) if values else 0
+        values = [r[i] for r in sample if i < len(r) and str(r[i]).strip()]
+        return sum(1 for v in values if test(str(v).strip())) / len(values) if values else 0
 
-    for f in missing:
+    for f in fields:
+        if f in guesses:
+            continue
+        test, words = _value_test(f), _GUESS_WORDS.get(f, ())
+        best = None
         for i, h in enumerate(header):
-            if i in taken or not h:
+            if i in taken or not str(h or "").strip():
                 continue
-            if f == "gift_date" and share(i, lambda v: to_iso_date(v) is not None) >= 0.8:
-                pass
-            elif f == "amount" and share(i, lambda v: to_number(v) is not None and to_iso_date(v) is None) >= 0.8 \
-                    and share(i, lambda v: "$" in v or "." in v) > 0:
-                pass
-            elif f == "constituent_id" and re.search(r"(id|number|no|ref|key)$|^(donor|constituent|account)", columns.compact(h)):
-                pass
+            low = str(h).lower()
+            named = any(w in low for w in words)
+            if f == "constituent_id":
+                ok = bool(re.search(r"(id|number|no|ref|key)$|^(donor|constituent|account)", columns.compact(h)))
+            elif f == "gift_date":
+                ok = share(i, test) >= 0.8
+            elif f == "amount":
+                ok = share(i, test) >= 0.8 and (named or share(i, lambda v: "$" in v or "." in v) > 0)
+            elif f in ("display_name", "gift_id"):
+                ok = named
+            elif f == "solicit_codes":  # blanks are normal here (most donors have no code)
+                ok = named or share(i, test) >= 0.8
+            elif f == "acknowledged":  # a yes / no column counts when its heading says thanked or acknowledged
+                ok = share(i, test) >= 0.8 or (named and share(i, lambda v: vocab.acknowledged(v) is not None) >= 0.8)
+            elif test is not None:
+                ok = share(i, test) >= 0.8 and (named or f in ("phone", "email", "payment_method"))
             else:
+                ok = named
+            if not ok:
                 continue
-            guesses[f] = h
-            taken.add(i)
-            break
+            score = (named, share(i, test) if test else 0)
+            if best is None or score > best[0]:
+                best = (score, i)
+        if best is not None:
+            guesses[f] = header[best[1]]
+            taken.add(best[1])
     return guesses
 
 
 def _question(label, header, body, found, missing) -> dict:
+    offered = [f for f in OPTIONAL_GIFT_FIELDS if f not in missing]
     return {
         "fileName": label, "signature": signature(header), "headings": list(header),
         "sampleRows": [[str(c) for c in r] for r in body[:3]], "missing": missing,
-        "labels": {f: columns.FIELD_LABELS[f] for f in missing}, "guesses": _guesses(header, body, found, missing),
+        "labels": {f: columns.FIELD_LABELS[f] for f in missing}, "optional": offered,
+        "guesses": _guesses(header, body, found, missing + offered),
     }
 
 
@@ -374,6 +445,7 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
         if note == "windows":
             data.warnings.append(f'"{file_name}" was saved in an older Windows format, so it was read as Windows text. '
                                  "Check that names with accents look right.")
+        is_book = bool(re.search(r"\.(xlsx|xlsm)$", file_name, re.I))
         for name, all_rows in tables:
             h = columns.find_header(all_rows, forced_for)
             header = list(all_rows[h]) if all_rows else []
@@ -408,11 +480,11 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
                 data.warnings.append(f'"{name}" has headings but no rows, so nothing was read from it.')
             if kind == "appeals":
                 continue
-            donor_details = kind == "donors" or bool(set(cols) & {"display_name", "first_name", "last_name", "org_name",
-                                                                   "constituent_type", "key_indicator", "solicit_codes",
-                                                                   "do_not_solicit", "phone", "email", "assigned_to"})
+            # Every gift table gives donors too (used when no donor file is loaded): a one-file export with only the
+            # donor ID still lists each donor, shown by ID until a name is known.
+            donor_details = kind in ("donors", "gifts")
             if kind == "gifts":
-                report["alsoDonors"] = donor_details
+                report["alsoDonors"] = True
                 if "acknowledged" not in cols and "acknowledged_on" not in cols and not warned_ack:
                     warned_ack = True
                     data.warnings.append("The gift export has no column saying which gifts were acknowledged, so the tool "
@@ -420,6 +492,12 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
                                          'or "Acknowledge Date"); everything else works without it.')
             if donor_details and kind in ("donors", "gifts") and not set(cols) & {"do_not_solicit", "solicit_codes"}:
                 no_solicit_column.append((name, kind))
+
+            # An Excel day number (45000) is read as a date only in a workbook column whose heading says "date".
+            def day_numbers(f: str) -> bool:
+                return is_book and bool(cols.get(f)) and "date" in str(header[cols[f][0]]).lower()
+            dn_gift, dn_ack, dn_contact = day_numbers("gift_date"), day_numbers("acknowledged_on"), day_numbers("contact_date")
+            skipped_before, donors_before = report["skipped"], len(row_donors)
 
             def get(row: list[str], f: str) -> str:
                 for i in cols.get(f, ()):
@@ -440,7 +518,7 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
                 if kind == "donors":
                     donors.append(_donor(cid, g, ga, cols))
                 elif kind == "gifts":
-                    gift_date, amount = to_iso_date(g("gift_date")), to_number(g("amount"))
+                    gift_date, amount = to_iso_date(g("gift_date"), dn_gift), to_number(g("amount"))
                     if donor_details:
                         row_donors.append((gift_date or "", _donor(cid, g, ga, cols)))
                     if gift_date is None or amount is None:
@@ -480,15 +558,15 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
                         # Only a clear "no" means a thank-you is due. A blank is unknown, and unknown is never
                         # counted as "not thanked", or one missing column would put every gift on Thank first.
                         "acknowledged": (vocab.acknowledged(g("acknowledged")) if "acknowledged" in cols
-                                         else True if to_iso_date(g("acknowledged_on")) else None) is not False,
+                                         else True if to_iso_date(g("acknowledged_on"), dn_ack) else None) is not False,
                         # True only when the export clearly says it was thanked (a blank or missing column is not
                         # "thanked"). Used by the new-gifts list, which keeps a gift until it is thanked.
                         "thanked_in_export": (vocab.acknowledged(g("acknowledged")) if "acknowledged" in cols
-                                              else None) is True or to_iso_date(g("acknowledged_on")) is not None,
+                                              else None) is True or to_iso_date(g("acknowledged_on"), dn_ack) is not None,
                         "_fund": g("fund"),
                     })
                 elif kind == "contacts":
-                    contact_date = to_iso_date(g("contact_date"))
+                    contact_date = to_iso_date(g("contact_date"), dn_contact)
                     if contact_date is None:
                         report["skipped"] += 1
                         continue
@@ -515,7 +593,13 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
                         "foundation_assets_band": _one_of(g("foundation_assets_band"), ["under_1m", "1m_10m", "10m_100m", "100m_plus"]),
                         "foundation_grants_band": _one_of(g("foundation_grants_band"), ["under_50k", "50k_250k", "250k_1m", "1m_plus"]),
                     })
-            if report["skipped"]:
+            if kind == "gifts" and forced and rows and report["skipped"] - skipped_before >= len(rows):
+                # The columns chosen earlier for these headings gave no gifts at all: ask again rather than load nothing.
+                del row_donors[donors_before:]
+                data.column_questions.append(_question(name, header, rows, columns.recognise(header),
+                                                       list(columns.REQUIRED_GIFT_FIELDS)))
+                data.warnings.append(f'The columns chosen before for "{name}" gave no gifts, so the tool is asking again.')
+            elif report["skipped"]:
                 data.warnings.append(f'{report["skipped"]} row(s) in "{name}" could not be read and were left out.')
 
     # Donors. A donor file wins; without one, the donors come from the gift rows of a one-file export.

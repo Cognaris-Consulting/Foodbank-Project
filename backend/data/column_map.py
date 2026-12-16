@@ -10,6 +10,7 @@ For the API:
     load() -> dict                                   every saved answer
     remember(signature, mapping) -> dict             save one answer (checked first); returns all of them
     forget(signature) -> dict                        remove one answer; returns the rest
+    forget_all() -> int                              remove every answer; returns how many there were
     apply_column_map(header, maps) -> dict | None    pure: {field: column position} for a header, or None
 Pass load() to data.files.read_files(files, column_maps=...) so saved answers are used before recognition.
 """
@@ -93,6 +94,13 @@ def forget(sig, path: Path = PATH) -> dict:
         if maps.pop(sig, None) is not None:
             store.write_json(path, maps)
     return maps
+
+
+def forget_all(path: Path = PATH) -> int:
+    with _lock:
+        count = len(load(path))
+        store.write_json(path, {})
+    return count
 
 
 def apply_column_map(header: list[str], maps: dict | None) -> dict[str, int] | None:

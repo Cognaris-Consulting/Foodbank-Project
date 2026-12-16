@@ -26,6 +26,7 @@ import {
   engineState as askSavedState,
   ENGINE_SERVES_PAGE,
   engineSaveColumnMap,
+  engineForgetColumnMaps,
   rerankAfterLoad,
   saveFailed,
   whatToOpen,
@@ -49,7 +50,7 @@ import {
   waitingCount,
   type BoardFilters,
 } from "./pipeline";
-import { everyoneOf, withEngineData } from "./engine-answer";
+import { everyoneOf, keptEarlierNote, withEngineData } from "./engine-answer";
 import { listDateOf, savedAsOf, todayIso } from "./wording";
 
 const ACTIVITY_KEY = "donors-to-call.activities.v1";
@@ -198,6 +199,8 @@ export function useBoard() {
     store(ASSIGNEE_FILTER_KEY, next.owner);
   }, []);
   const loadCount = useRef(0);
+  // The export dropped last, so "Choose the columns again" can read it again without asking for it.
+  const lastDropped = useRef<File[] | null>(null);
 
   // The Python back end on this laptop: its answer holds the data it read and the lists it ranked.
   const [engine, setEngine] = useState<EngineResult | null>(null);
@@ -626,6 +629,7 @@ export function useBoard() {
       try {
         await savedReady.current; // the saved settings and log are chosen first (see savedReady)
         const mine = ++loadCount.current; // a sample still loading must not overwrite these files
+        lastDropped.current = files;
         const payload = JSON.stringify(forEngine(settingsRef.current));
         setEngineState("scoring");
         const answer = await engineLoad(files, JSON.parse(payload) as Partial<Settings>);
@@ -636,11 +640,13 @@ export function useBoard() {
           const result = answer.result;
           if (!result.fileCheck?.ok) {
             settle();
+            // The board from the files loaded before stays as it was: say so, so nobody thinks it was emptied.
+            const kept = keptEarlierNote(result);
             if (result.needsColumns?.length) {
               setColumnAsk({ files, questions: result.needsColumns });
-              return { ok: false, message: "Tell the tool which columns to use", warnings: ["It could not recognise some of the columns in this export. Pick them in the window that opened."] };
+              return { ok: false, message: "Tell the tool which columns to use", warnings: ["It could not recognise some of the columns in this export. Pick them in the window that opened.", ...kept] };
             }
-            return { ok: false, message: notLoadedText(result), warnings: result.warnings };
+            return { ok: false, message: notLoadedText(result), warnings: [...kept, ...result.warnings] };
           }
           setColumnAsk(null);
           showEngine(result, "files", payload);
@@ -688,6 +694,16 @@ export function useBoard() {
     [columnAsk, loadFiles],
   );
   const dismissColumns = useCallback(() => setColumnAsk(null), []);
+
+  /** "Choose the columns again" in Settings: forgets the saved column choices, then reads the export dropped last
+   *  again (the tool then asks which column is which if it cannot tell). */
+  const chooseColumnsAgain = useCallback(async (): Promise<{ ok: boolean; message: string; warnings: string[] }> => {
+    const forgot = await engineForgetColumnMaps();
+    if (!forgot.ok) return { ok: false, message: forgot.message, warnings: [] };
+    const files = lastDropped.current;
+    if (!files) return { ok: true, message: "The saved column choices were cleared. Drop the export again and the tool will ask which column is which.", warnings: [] };
+    return loadFiles(files);
+  }, [loadFiles]);
 
   // Sliders move fast; let the page stay responsive while the lists are rebuilt.
   const liveSettings = useDeferredValue(settings);
@@ -838,6 +854,7 @@ export function useBoard() {
     columnAsk,
     saveColumns,
     dismissColumns,
+    chooseColumnsAgain,
     updateSettings,
     resetFormula,
     logContact,

@@ -1030,7 +1030,7 @@ export function scoreBreakdown(r: RankedDonor): ScoreBreakdown {
     score: Math.round(r.priority),
     formula: "Giving size \u00d7 Urgency, plus extras",
     parts: [
-      { label: "Giving size", value: size, text: `${size} of 100`, note: `Gives more than ${size}% of similar donors.` },
+      { label: "Giving size", value: size, text: `${size} of 100`, note: size >= 100 ? "Among the highest of similar donors." : `Gives more than ${Math.min(size, 99)}% of similar donors.` },
       { label: "Urgency", value: urgency, text: `${urgency}%`, note: SITUATION[r.situation] ?? "" },
       { label: "Capacity", value: clamp(cap * 2), text: cap > 0 ? `+${cap}%` : "none", note: cap > 0 ? "Signs they could give more." : "No sign of extra capacity on file." },
       { label: "Connection", value: clamp(con * 2), text: con > 0 ? `+${con}%` : "none", note: con > 0 ? "Tours, volunteering, events or a good conversation." : "No recent connection on file." },

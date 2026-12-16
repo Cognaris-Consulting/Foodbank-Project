@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { Activity, CallLists, DonorData, EngineResult, NewGiftDonor, RankedDonor, WaitingOnPromise } from "@/types";
 import { DEFAULT_SETTINGS } from "@/lib/logic";
 import { toThankCount } from "./board-column";
-import { everyoneOf, fullEnough, withDetail, withEngineData } from "./engine-answer";
+import { KEPT_EARLIER, everyoneOf, fullEnough, keptEarlierNote, withDetail, withEngineData } from "./engine-answer";
 import { CORE_STEPS, NO_FILTERS, STEP_CONTACTED, STEP_DONATED, STEP_RESPONDED, STEP_THANKED, buildColumns, buildModel, callList, nameOf, promiseDates, stepAfterLog, type BoardSource } from "./pipeline";
 
 const ASOF = "2026-12-16";
@@ -155,5 +155,32 @@ describe("the back end's smaller answers", () => {
     expect(merged.facts).toHaveLength(1);
     expect(merged.detailOmitted).toBeUndefined();
     expect(withDetail(short, row("OTHER"))).toBe(short);
+  });
+});
+
+describe("an export that could not be used", () => {
+  test("says the earlier board was kept when the back end kept it", () => {
+    expect(keptEarlierNote({ keptEarlierFiles: true })).toEqual([KEPT_EARLIER]);
+    expect(KEPT_EARLIER).toBe("The board from the earlier export was kept until this one can be read.");
+    expect(keptEarlierNote({ keptEarlierFiles: false })).toEqual([]);
+    expect(keptEarlierNote({})).toEqual([]);
+  });
+});
+
+describe("a short row opened as a card", () => {
+  test("the next step's reason and the talking points come with the detail", () => {
+    const short = { constituent_id: "S1", rank: 4, detailOmitted: true, nextStepDetail: { action: "call", text: "Call: nothing tried yet" } } as unknown as RankedDonor;
+    const detail = {
+      constituent_id: "S1",
+      rank: 0,
+      factors: [],
+      nextStepDetail: { action: "call", text: "Call: nothing tried yet", why: "No call, email or letter is on record since their last gift." },
+      talkingPoints: ["Gave once: $120 on Jun 1, 2025."],
+    } as unknown as RankedDonor;
+    const merged = withDetail(short, detail);
+    expect(merged.nextStepDetail?.why).toBe("No call, email or letter is on record since their last gift.");
+    expect(merged.talkingPoints).toEqual(["Gave once: $120 on Jun 1, 2025."]);
+    expect(merged.rank).toBe(4);
+    expect(merged.detailOmitted).toBeUndefined();
   });
 });

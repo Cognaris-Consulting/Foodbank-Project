@@ -143,7 +143,7 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false, still =
       <p className={cn("mt-1.5 line-clamp-2 text-[13px] leading-[18px]", donated ? "font-medium text-leaf-ink" : "text-foreground/75")}>{card.statusLine}</p>
       {next && NextIcon && (
         // The suggested next step, in the column's colour, so the caller knows what to do before opening the card.
-        <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-[color-mix(in_oklab,var(--step)_62%,var(--foreground))]" title={`Next step: ${next.text}. ${next.why}`}>
+        <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-[color-mix(in_oklab,var(--step)_62%,var(--foreground))]" title={`Next step: ${next.text}.${next.why ? ` ${next.why}` : ""}`}>
           <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded-[5px] bg-[color-mix(in_oklab,var(--step)_14%,var(--card))]">
             <NextIcon className="size-2.5" />
           </span>

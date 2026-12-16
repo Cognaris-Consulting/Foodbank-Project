@@ -10,6 +10,7 @@ export {
   engineAnalyze,
   engineLoad,
   engineSaveColumnMap,
+  engineForgetColumnMaps,
   filesForEngine,
   engineSample,
   engineDonor,

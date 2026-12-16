@@ -254,13 +254,29 @@ def _settings(text: str | None) -> dict:
     return value
 
 
+def _plain(value):
+    """For json.dumps: a NumPy number or array from the models as plain JSON."""
+    if hasattr(value, "item"):
+        return value.item()
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    raise TypeError(f"{type(value).__name__} cannot be sent")
+
+
+def _json(body: dict) -> Response:
+    """The answer written straight to JSON. A 20,000-donor answer is tens of megabytes, and FastAPI's own encoder
+    walked every value of it first (1.4 s for each slider move, 3.6 s for a load); json.dumps takes a tenth of that."""
+    return Response(content=json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=_plain),
+                    media_type="application/json")
+
+
 @app.get("/health")
 def health() -> dict:
     return {"ok": True, "engine": "Python back end", "version": ENGINE_VERSION}
 
 
 @app.post("/analyze")
-async def analyze_files(files: list[UploadFile] = File(...), settings: str | None = Form(None), model: bool = Form(True)) -> dict:
+async def analyze_files(files: list[UploadFile] = File(...), settings: str | None = Form(None), model: bool = Form(True)) -> Response:
     """Send the export files (CSV or Excel). Returns the lists, the tracking counts and the model's predictions."""
     if len(files) > MAX_FILES:
         raise HTTPException(status_code=400, detail=f"Too many files. Send {MAX_FILES} or fewer.")
@@ -281,7 +297,7 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
             result["keptEarlierFiles"] = _loaded["data"] is not None
             if result["keptEarlierFiles"]:
                 result["warnings"].append("The files loaded before are still in use until these can be read.")
-            return for_screen(result, with_data=True)
+            return _json(for_screen(result, with_data=True))
         try:
             # Notes every money gift in these files, so the answer can say which gifts are new since the last import.
             gifts_seen.record([gifts_seen.gift_key(g) for g in data.gifts if formula.is_money(g)], formula.today_iso())
@@ -292,7 +308,7 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
             last_files.save(loaded, fingerprint)  # so the board comes back after a restart
         except OSError:
             result["warnings"].append("These files could not be saved on this computer, so they will need loading again after the tool is closed.")
-        return for_screen(result, with_data=True)
+        return _json(for_screen(result, with_data=True))
     except HTTPException:
         raise
     except Exception:
@@ -301,15 +317,15 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
 
 
 @app.get("/sample")
-def sample(model: bool = True) -> dict:
+def sample(model: bool = True) -> Response:
     """The same answer for the invented sample files that ship with the tool."""
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
-    return for_screen(_analyze_and_remember(read_folder(SAMPLE_DIR), {}, model, "sample"), with_data=True)
+    return _json(for_screen(_analyze_and_remember(read_folder(SAMPLE_DIR), {}, model, "sample"), with_data=True))
 
 
 @app.post("/rank")
-def rank(settings: dict = Body(default={})) -> dict:
+def rank(settings: dict = Body(default={})) -> Response:
     """Re-ranks the files loaded last with new settings (for the sliders). Fast: the models are not retrained
     unless the as-of date changed."""
     data, _ = _need_loaded()
@@ -324,7 +340,7 @@ def rank(settings: dict = Body(default={})) -> dict:
     except Exception:
         raise HTTPException(status_code=400, detail="Those settings could not be used.") from None
     # The files as read do not change with the settings, so they are not sent again (see /analyze and /state).
-    return for_screen(result, with_data=False)
+    return _json(for_screen(result, with_data=False))
 
 
 def _current_result() -> dict | None:
@@ -369,8 +385,20 @@ def put_column_map(body: dict = Body(...)) -> dict:
         raise HTTPException(status_code=400, detail=str(problem)) from None
 
 
+@app.delete("/column-map")
+def delete_column_map(signature: str | None = None) -> dict:
+    """"Choose the columns again": forgets the saved answer for one export (?signature=...) or, without one, every
+    saved answer. The next time the export is loaded the tool asks which column is which (when it cannot tell)."""
+    if signature is None:
+        forgotten = column_map.forget_all()
+        return {"columnMaps": {}, "forgotten": forgotten}
+    before = column_map.load()
+    rest = column_map.forget(signature)
+    return {"columnMaps": rest, "forgotten": len(before) - len(rest)}
+
+
 @app.get("/state")
-def state() -> dict:
+def state() -> Response:
     """What the page needs when it opens: the files loaded last (as read), the latest lists, the log, the labels,
     the settings and the assignments. All of it is also on disk, so the answer is the same after this program
     is restarted: at start-up the files loaded last are read back, and this call waits for that to finish."""
@@ -378,7 +406,7 @@ def state() -> dict:
     data = _loaded["data"]
     current = None if restoring else _current_result()
     loaded = not restoring and data is not None and current is not None
-    return {
+    return _json({
         "loaded": loaded,
         # True while the files loaded last are still being read back after a start: the screen keeps showing
         # that it is loading and asks again, instead of opening the sample over them.
@@ -401,7 +429,7 @@ def state() -> dict:
             "settings": saved.settings_ever_saved(),
             "assignments": saved.assignments_ever_saved(),
         },
-    }
+    })
 
 
 @app.get("/settings")

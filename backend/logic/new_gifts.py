@@ -43,15 +43,22 @@ def _since_words(since: str, today: str) -> str:
     return short_date(since)
 
 
-def _summary(rows: list[dict], since: str | None, today: str) -> dict:
-    count, total, ceo = len(rows), sum(r["amount"] for r in rows), sum(r["forCeo"] for r in rows)
+def _summary(rows: list[dict], since: str | None, today: str, latest: str) -> dict:
+    """The count, total and CEO count cover only gifts first seen at this import and not yet thanked. Older gifts
+    still waiting for a thank-you are counted on their own (earlierCount), so they are never called new again."""
+    fresh = [r for r in rows if r["firstSeen"] == latest and not r["thanked"]]
+    earlier = [r for r in rows if r["firstSeen"] != latest and not r["thanked"]]
+    count, total, ceo = len(fresh), sum(r["amount"] for r in fresh), sum(r["forCeo"] for r in fresh)
     when = f"since {_since_words(since, today)}" if since else f"in the {BASELINE_DAYS} days before the first import"
+    still = (f"{len(earlier):,} earlier gift{'s' if len(earlier) != 1 else ''} still to thank" if earlier else "")
     if count == 0:
-        text = f"No new gifts {when}."
+        text = f"No new gifts {when}." + (f" {still[0].upper()}{still[1:]}." if still else "")
     else:
         text = (f"{count:,} new gift{'s' if count != 1 else ''} {when}, {dollars(total)} in all"
-                + (f", {ceo} for a thank-you call from the CEO" if ceo else "") + ".")
-    return {"count": count, "total": round(total, 2), "forCeo": ceo, "since": since, "text": text}
+                + (f", {ceo} for a thank-you call from the CEO" if ceo else "")
+                + (f", plus {still}" if still else "") + ".")
+    return {"count": count, "total": round(total, 2), "forCeo": ceo, "since": since,
+            "earlierCount": len(earlier), "earlierTotal": round(sum(r["amount"] for r in earlier), 2), "text": text}
 
 
 def new_gifts(data, store: dict | None, contacts: list[dict], activities: list[dict] | None, big_gift: float,
@@ -113,7 +120,7 @@ def new_gifts(data, store: dict | None, contacts: list[dict], activities: list[d
             "wasContacted": any(start <= d <= g["gift_date"] for d in outreach.get(cid, ())),
         })
     rows.sort(key=lambda r: (-r["amount"], r["gift_date"], r["constituent_id"]))
-    summary = _summary(rows, since, today)
+    summary = _summary(rows, since, today, latest)
 
     # One row per donor, for a card in the board's Donated column (they may never have been contacted).
     by_donor: dict[str, dict] = {}

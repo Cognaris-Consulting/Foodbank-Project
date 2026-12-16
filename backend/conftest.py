@@ -25,7 +25,7 @@ def _own_saved_files(tmp_path, monkeypatch):
         monkeypatch.setattr(getattr(activity_log, name), "__defaults__", (tmp_path / "activity-log.json",))
     for name in ("load", "save", "ever_saved"):
         monkeypatch.setattr(getattr(labels, name), "__defaults__", (tmp_path / "labels.json",))
-    for name in ("load", "remember", "forget"):
+    for name in ("load", "remember", "forget", "forget_all"):
         monkeypatch.setattr(getattr(column_map, name), "__defaults__", (tmp_path / "column-map.json",))
     for name in ("load", "record", "ever_saved"):
         monkeypatch.setattr(getattr(gifts_seen, name), "__defaults__", (tmp_path / "gifts-seen.json",))
