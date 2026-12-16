@@ -95,10 +95,12 @@ export function DropZone({ busy, onFiles }: { busy: boolean; onFiles: (files: Fi
         onClick={() => input.current?.click()}
         className={cn(
           "flex h-[52px] w-full items-center gap-3 rounded-lg border border-dashed px-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/60",
-          over ? "border-leaf bg-leaf/[0.07]" : "border-foreground/25 bg-card hover:border-foreground/45 hover:bg-muted/50",
+          over ? "border-leaf bg-leaf/[0.07]" : "border-foreground/25 bg-card hover:border-[#3b6fe0]/60 hover:bg-[#3b6fe0]/[0.04]",
         )}
       >
-        {busy ? <Loader2 className="size-[18px] shrink-0 animate-spin text-muted-foreground" /> : <FileUp className={cn("size-[18px] shrink-0", over ? "text-leaf-ink" : "text-foreground/70")} />}
+        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors", over ? "bg-leaf/15" : "bg-[#3b6fe0]/10")}>
+          {busy ? <Loader2 className="size-[18px] animate-spin text-muted-foreground" /> : <FileUp className={cn("size-[18px]", over ? "text-leaf-ink" : "text-[#3b6fe0] dark:text-[#8fb0ff]")} />}
+        </span>
         <span className="min-w-0 flex-1 truncate text-sm">
           <span className="font-semibold">{busy ? "Reading the files" : over ? "Let go to load these files" : "Drop this week's export files here"}</span>
           {!busy && !over && <span className="text-muted-foreground"> or click to choose them. Donors, gifts and the contact log, as Excel (.xlsx or .xls) or CSV, all at once.</span>}
