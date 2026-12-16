@@ -2,12 +2,30 @@
 
 // Everything the screen remembers: the files that were read, the sliders, the activity log
 // and the filters. The data and the formula come from src/lib/data and src/lib/logic.
-// Nothing here leaves the browser. The activity log and the settings are kept in this
-// browser's own storage so a refresh does not lose a morning of calls; donor files are not.
+// Nothing here leaves this computer. The settings, the activity log, the labels and the assignments
+// are kept twice: in this browser's own storage, and in files the back end keeps on this computer.
+// The browser's storage belongs to one browser at one address, so the back end's files are the
+// lasting copy; the browser's copy keeps the tool working when the back end is off.
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Activity, CallResult, Channel, DonorData, EngineResult, Settings } from "@/types";
-import { engineAnalyze, engineRerank, engineSample, engineSaveActivities, engineSaveLabels, engineState as askSavedState, checkFiles, loadSample, notLoadedMessage, readDroppedFiles, type DonorLabels } from "@/lib/data";
+import {
+  chooseSaved,
+  engineAnalyze,
+  engineRerank,
+  engineSample,
+  engineSaveActivities,
+  engineSaveAssignments,
+  engineSaveLabels,
+  engineSaveSettings,
+  engineState as askSavedState,
+  ENGINE_SERVES_PAGE,
+  checkFiles,
+  loadSample,
+  notLoadedMessage,
+  readDroppedFiles,
+  type DonorLabels,
+} from "@/lib/data";
 import { buildCallLists, DEFAULT_SETTINGS, DEFAULT_WEIGHTS } from "@/lib/logic";
 import {
   buildColumns,
@@ -28,8 +46,9 @@ const ACTIVITY_KEY = "donors-to-call.activities.v1";
 const SETTINGS_KEY = "donors-to-call.settings.v1";
 const LABELS_KEY = "donors-to-call.labels.v1";
 const NO_LABELS: DonorLabels = { all: [], byDonor: {} };
-// Who each donor was assigned to in this tool, and the "Assigned to" choice. Kept in this browser only:
-// unlike the labels, assignments are not sent to the back end, so a staff member's name never reaches its files.
+// Who each donor was assigned to in this tool, and the "Assigned to" choice. The assignments are also saved
+// by the back end in a file of their own (backend/data/saved.py), which no export reads, so a staff
+// member's name never reaches an export. The "Assigned to" choice stays in this browser only.
 const ASSIGNMENTS_KEY = "donors-to-call.assignments.v1";
 const ASSIGNEE_FILTER_KEY = "donors-to-call.assignee-filter.v1";
 
@@ -52,6 +71,25 @@ function store(key: string, value: unknown): void {
   } catch {
     // Storage can be full or switched off. The tool still works for this session.
   }
+}
+
+type Assignments = Record<string, string | null>;
+/** How long to wait after the last settings change before saving it on this computer. Sliders fire many times a second. */
+const SAVE_SETTINGS_AFTER_MS = 250;
+
+// The saved copies as they should be, or null for anything that is not the right shape.
+function asSettings(value: unknown): Partial<Settings> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Partial<Settings>) : null;
+}
+function asActivities(value: unknown): Activity[] | null {
+  return Array.isArray(value) ? (value as Activity[]) : null;
+}
+function asLabels(value: unknown): DonorLabels | null {
+  const labels = value as DonorLabels | null;
+  return labels && typeof labels === "object" && Array.isArray(labels.all) && labels.byDonor && typeof labels.byDonor === "object" ? labels : null;
+}
+function asAssignments(value: unknown): Assignments | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Assignments) : null;
 }
 
 /** What the Python back end needs from the settings. The old formula's risk sliders are not sent: it does not use them. */
@@ -90,19 +128,10 @@ export function useBoard() {
   const [warnings, setWarnings] = useState<string[]>([]);
   // The saved log and sliders come back from this browser's storage. The first thing on screen
   // is the loading board either way, so reading them here cannot make the page flicker.
-  const [settings, setSettings] = useState<Settings>(() => mergeSettings(readStored<Partial<Settings>>(SETTINGS_KEY)));
-  const [activities, setActivities] = useState<Activity[]>(() => {
-    const saved = readStored<Activity[]>(ACTIVITY_KEY);
-    return Array.isArray(saved) ? saved : [];
-  });
-  const [labels, setLabels] = useState<DonorLabels>(() => {
-    const saved = readStored<DonorLabels>(LABELS_KEY);
-    return saved && Array.isArray(saved.all) && saved.byDonor ? saved : NO_LABELS;
-  });
-  const [assignments, setAssignments] = useState<Record<string, string | null>>(() => {
-    const saved = readStored<Record<string, string | null>>(ASSIGNMENTS_KEY);
-    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
-  });
+  const [settings, setSettings] = useState<Settings>(() => mergeSettings(asSettings(readStored(SETTINGS_KEY))));
+  const [activities, setActivities] = useState<Activity[]>(() => asActivities(readStored(ACTIVITY_KEY)) ?? []);
+  const [labels, setLabels] = useState<DonorLabels>(() => asLabels(readStored(LABELS_KEY)) ?? NO_LABELS);
+  const [assignments, setAssignments] = useState<Assignments>(() => asAssignments(readStored(ASSIGNMENTS_KEY)) ?? {});
   const [filters, setFiltersState] = useState<BoardFilters>(() => {
     const owner = readStored<string>(ASSIGNEE_FILTER_KEY);
     return typeof owner === "string" && owner ? { ...NO_FILTERS, owner } : NO_FILTERS;
@@ -123,10 +152,55 @@ export function useBoard() {
   const [engineState, setEngineState] = useState<EngineState>("checking");
   const engineAsk = useRef(0);
   const engineLoaded = useRef(false);
+  // The settings and the assignments as they stand this instant. Each is changed in one place only
+  // (commitSettings, commitAssignments), which moves the ref first: a ranking asked for in the same
+  // tick as a change then uses the new values, not the ones from the last time the screen was drawn.
   const settingsRef = useRef(settings);
+  const assignmentsRef = useRef(assignments);
+  // Done once the back end has said what it has saved (or has not answered) and the saved copies have been
+  // chosen. Files dropped before that wait for it: otherwise a browser with nothing saved would send its
+  // empty settings and log to the disk, over the ones kept there.
+  const savedReady = useRef<Promise<void> | null>(null);
+
+  // Saving the settings on this computer waits for the sliders to stop. The newest settings win.
+  const settingsToSave = useRef<Settings | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveSettingsNow = useCallback(() => {
+    if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const waiting = settingsToSave.current;
+    settingsToSave.current = null;
+    if (waiting) void engineSaveSettings(waiting);
+  }, []);
+  // A change made just before the page is closed or refreshed is still saved.
   useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
+    window.addEventListener("pagehide", saveSettingsNow);
+    return () => {
+      window.removeEventListener("pagehide", saveSettingsNow);
+      saveSettingsNow();
+    };
+  }, [saveSettingsNow]);
+
+  /** The one place the settings change: on screen, in this browser's storage and (shortly) on this computer. */
+  const commitSettings = useCallback(
+    (next: Settings) => {
+      settingsRef.current = next;
+      setSettings(next);
+      store(SETTINGS_KEY, next);
+      settingsToSave.current = next;
+      if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(saveSettingsNow, SAVE_SETTINGS_AFTER_MS);
+    },
+    [saveSettingsNow],
+  );
+
+  /** The one place the assignments change. The whole map is saved: it is small. */
+  const commitAssignments = useCallback((next: Assignments) => {
+    assignmentsRef.current = next;
+    setAssignments(next);
+    store(ASSIGNMENTS_KEY, next);
+    void engineSaveAssignments(next);
+  }, []);
 
   /** Asks the back end to score. Only the newest answer is kept, and it is dropped if other files were loaded meanwhile. */
   const askEngine = useCallback((ask: () => Promise<EngineResult | null>, loads: boolean) => {
@@ -179,9 +253,9 @@ export function useBoard() {
     );
   }, [showSample, showLoadError, engineLoadSample]);
 
-  // On first load (and after a refresh), pick up where things were left. The helper program on this
-  // laptop remembers the files loaded last, the log and the labels; if it has files, they come back
-  // without being dropped again. Otherwise the sample opens, so the board is never blank.
+  // On first load (and after a refresh), pick up where things were left. The back end on this computer
+  // remembers the files loaded last, the settings, the log, the labels and the assignments; if it has
+  // files, they come back without being dropped again. Otherwise the sample opens, so the board is never blank.
   useEffect(() => {
     const mine = ++loadCount.current;
     const openSample = () => {
@@ -191,44 +265,75 @@ export function useBoard() {
         (cause) => mine === loadCount.current && showLoadError(cause),
       );
     };
+    let chosen = () => {};
+    savedReady.current = new Promise<void>((resolve) => {
+      chosen = resolve;
+    });
     askSavedState().then((saved) => {
       if (mine !== loadCount.current) return;
-      if (saved) {
-        // The laptop's copy fills in anything this browser does not have (a cleared browser, or another one).
-        setActivities((current) => {
-          if (current.length > 0 || saved.activities.length === 0) return current;
-          store(ACTIVITY_KEY, saved.activities);
-          return saved.activities;
-        });
-        setLabels((current) => {
-          if (current.all.length > 0 || saved.labels.all.length === 0) return current;
-          store(LABELS_KEY, saved.labels);
-          return saved.labels;
-        });
-      }
-      if (saved?.loaded && saved.source === "files" && saved.data && saved.result) {
-        engineAsk.current += 1; // drops any answer still on its way
-        setData(saved.data);
-        setSource("files");
-        setWarnings(saved.data.warnings);
-        setStatus(saved.data.donors.length > 0 ? "ready" : "empty");
-        engineLoaded.current = true;
-        setEngine(saved.result);
-        setEngineState("on");
-        const asOf = saved.result.lists.asOf;
-        if (asOf) {
-          setSettings((current) => {
-            if (current.asOf === asOf) return current;
-            const next = { ...current, asOf };
-            store(SETTINGS_KEY, next);
-            return next;
-          });
+      try {
+        if (saved) {
+          // Each thing is kept in this browser and on this computer's disk: chooseSaved picks which to show.
+          // The browser's copies are read here, as they stand now. Nothing can have changed them since the page
+          // opened: the board is not on screen yet, and dropped files wait for this (savedReady).
+          {
+            const browser = asSettings(readStored(SETTINGS_KEY));
+            const choice = chooseSaved(browser, asSettings(saved.settings), ENGINE_SERVES_PAGE);
+            if (choice.from === "disk") {
+              // Straight into the ref as well, so the ranking asked for below uses these and not the old ones.
+              const next = mergeSettings(choice.value);
+              settingsRef.current = next;
+              setSettings(next);
+              store(SETTINGS_KEY, next);
+            } else if (choice.seedDisk) void engineSaveSettings(mergeSettings(choice.value));
+          }
+          {
+            const browser = asAssignments(readStored(ASSIGNMENTS_KEY));
+            const choice = chooseSaved(browser, asAssignments(saved.assignments), ENGINE_SERVES_PAGE);
+            if (choice.from === "disk" && choice.value) {
+              assignmentsRef.current = choice.value;
+              setAssignments(choice.value);
+              store(ASSIGNMENTS_KEY, choice.value);
+            } else if (choice.seedDisk && choice.value) void engineSaveAssignments(choice.value);
+          }
+          {
+            const browser = asActivities(readStored(ACTIVITY_KEY));
+            const choice = chooseSaved(browser, asActivities(saved.activities), ENGINE_SERVES_PAGE);
+            if (choice.from === "disk" && choice.value) {
+              setActivities(choice.value);
+              store(ACTIVITY_KEY, choice.value);
+            } else if (choice.seedDisk && choice.value) void engineSaveActivities(choice.value);
+          }
+          {
+            const browser = asLabels(readStored(LABELS_KEY));
+            const choice = chooseSaved(browser, asLabels(saved.labels), ENGINE_SERVES_PAGE);
+            if (choice.from === "disk" && choice.value) {
+              setLabels(choice.value);
+              store(LABELS_KEY, choice.value);
+            } else if (choice.seedDisk && choice.value) void engineSaveLabels(choice.value);
+          }
         }
-        return;
+        if (saved?.loaded && saved.source === "files" && saved.data && saved.result) {
+          setData(saved.data);
+          setSource("files");
+          setWarnings(saved.data.warnings);
+          setStatus(saved.data.donors.length > 0 ? "ready" : "empty");
+          engineLoaded.current = true;
+          setEngine(saved.result);
+          // The lists' own date becomes "today", as it was when these files were loaded.
+          const asOf = saved.result.lists.asOf;
+          if (asOf && asOf !== settingsRef.current.asOf) commitSettings({ ...settingsRef.current, asOf });
+          // The saved lists were ranked with whatever settings the back end had at the time (the disk's, after a
+          // restart). The settings on screen can differ (the browser's copy was kept, or the date just moved),
+          // so the lists are ranked again with exactly what is shown. It takes well under a second, and the
+          // saved lists stay on screen meanwhile. askEngine also drops any answer still on its way.
+          askEngine(() => engineRerank(forEngine(settingsRef.current)), false);
+        } else openSample();
+      } finally {
+        chosen(); // even if something above failed, dropped files must not wait for ever
       }
-      openSample();
     });
-  }, [showSample, showLoadError, engineLoadSample]);
+  }, [showSample, showLoadError, engineLoadSample, askEngine, commitSettings]);
 
   /** Changes the log from whatever it holds right now, so an Undo clicked later never drops newer entries. */
   const changeActivities = useCallback((change: (current: Activity[]) => Activity[]) => {
@@ -241,13 +346,12 @@ export function useBoard() {
     });
   }, []);
 
-  const updateSettings = useCallback((patch: Partial<Settings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch };
-      store(SETTINGS_KEY, next);
-      return next;
-    });
-  }, []);
+  const updateSettings = useCallback(
+    (patch: Partial<Settings>) => {
+      commitSettings({ ...settingsRef.current, ...patch });
+    },
+    [commitSettings],
+  );
 
   /** Saves the labels in this browser and on the laptop, so a refresh loses nothing. */
   const changeLabels = useCallback((change: (current: DonorLabels) => DonorLabels) => {
@@ -289,31 +393,30 @@ export function useBoard() {
     [changeLabels],
   );
 
-  /** Assigns a donor to a person (or to nobody, with null), on this laptop only. `exportOwner` is the export's
-   *  value: choosing it again takes the tool's assignment back. Nothing is written to the export or the back end. */
-  const assignDonor = useCallback((constituentId: string, name: string | null, exportOwner: string | null) => {
-    const clean = name === null ? null : name.trim().replace(/\s+/g, " ").slice(0, 40) || null;
-    setAssignments((current) => {
-      const next = { ...current };
+  /** Assigns a donor to a person (or to nobody, with null), on this computer only. `exportOwner` is the export's
+   *  value: choosing it again takes the tool's assignment back. Saved in this browser and by the back end, in a
+   *  file no export reads; nothing is written to the food bank's own export. */
+  const assignDonor = useCallback(
+    (constituentId: string, name: string | null, exportOwner: string | null) => {
+      const clean = name === null ? null : name.trim().replace(/\s+/g, " ").slice(0, 40) || null;
+      const next = { ...assignmentsRef.current };
       if (clean === (exportOwner || null)) delete next[constituentId];
       else next[constituentId] = clean;
-      store(ASSIGNMENTS_KEY, next);
-      return next;
-    });
-  }, []);
+      commitAssignments(next);
+    },
+    [commitAssignments],
+  );
 
   const resetFormula = useCallback(() => {
-    setSettings((current) => {
-      const next = { ...DEFAULT_SETTINGS, weights: { ...DEFAULT_WEIGHTS }, asOf: current.asOf, steps: current.steps };
-      store(SETTINGS_KEY, next);
-      return next;
-    });
-  }, []);
+    const current = settingsRef.current;
+    commitSettings({ ...DEFAULT_SETTINGS, weights: { ...DEFAULT_WEIGHTS }, asOf: current.asOf, steps: current.steps });
+  }, [commitSettings]);
 
   /** Reads dropped files. Returns a sentence to show the person who dropped them. */
   const loadFiles = useCallback(
     async (files: File[]): Promise<{ ok: boolean; message: string; warnings: string[] }> => {
       try {
+        await savedReady.current; // the saved settings and log are chosen first (see savedReady)
         const mine = ++loadCount.current; // a sample still loading must not overwrite these files
         let next = await readDroppedFiles(files);
         let check = checkFiles(next);
@@ -348,15 +451,17 @@ export function useBoard() {
         setWarnings(next.warnings);
         setStatus("ready");
         // A newer export moves "today" forward, so gifts that arrived since are counted.
-        const asOf = next.latestGiftDate && next.latestGiftDate > settings.asOf ? next.latestGiftDate : settings.asOf;
-        if (asOf !== settings.asOf) updateSettings({ asOf });
-        askEngine(() => engineAnalyze(files, forEngine({ ...settingsRef.current, asOf })), true);
+        // Read from the ref: the saved settings may have been applied while these files were waiting.
+        const before = settingsRef.current.asOf;
+        const asOf = next.latestGiftDate && next.latestGiftDate > before ? next.latestGiftDate : before;
+        if (asOf !== before) updateSettings({ asOf });
+        askEngine(() => engineAnalyze(files, forEngine(settingsRef.current)), true);
         return { ok: true, message: `Loaded. ${check.summary}`, warnings: next.warnings };
       } catch {
         return { ok: false, message: "Those files could not be read. Try saving them as CSV and dropping them again.", warnings: [] };
       }
     },
-    [settings.asOf, updateSettings, askEngine],
+    [updateSettings, askEngine],
   );
 
   // Sliders move fast; let the page stay responsive while the lists are rebuilt.

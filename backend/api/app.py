@@ -1,8 +1,11 @@
 """The back end as a local web service, for the screen to call.
 
-It listens on this computer only (127.0.0.1). Nothing is stored: files are read in memory,
-the answer is returned, and that is all. The same app can later be put on a real server
-behind a login without changing the code: run it with a different host.
+It listens on this computer only (127.0.0.1). What it remembers between launches is kept in the tool's
+own data folder on this computer (data/store.py): the activity log, the labels, the settings, the
+assignments and a copy of the export files loaded last. Nothing is sent anywhere.
+
+When a built copy of the screen is present (the installed app), this program serves the screen too, so the
+whole tool is one program at one address.
 
 Start it from the backend folder:   .venv/Scripts/python run.py serve
 """
@@ -12,13 +15,16 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from data import activity_log, claude_codes, exports, labels as label_store
+from data import activity_log, claude_codes, exports, labels as label_store, last_files, saved, store
 from data.files import DonorData, read_files, read_folder
 from logic.engine import ENGINE_VERSION, analyze, train
 from logic.formula import DEFAULT_SETTINGS, _clean_settings
@@ -31,9 +37,35 @@ def _as_of(settings: dict) -> str:
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_FILES = 12
-SAMPLE_DIR = Path(__file__).resolve().parents[2] / "public" / "sample"
+SCREEN_DIR = store.screen_dir()
+# The installed app carries the sample inside its copy of the screen; the source folder has it in public/.
+SAMPLE_DIR = (SCREEN_DIR if store.is_app() and SCREEN_DIR else Path(__file__).resolve().parents[2] / "public") / "sample"
+# What the screen sends for a ranking (forEngine in use-board.ts). The saved settings hold more than this.
+RANKING_KEYS = ("asOf", "quietDays", "thankMinAmount", "thankAfterDays", "listSize", "topCount",
+                "organizationSlots", "newDonorSlots", "weights")
 
-app = FastAPI(title="MCFB donor engine", version=ENGINE_VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+# The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
+# One person uses this at a time, on one laptop. A copy of real export files is also kept on disk
+# (data/last_files.py) so they come back after a restart; the sample never is.
+_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None,
+                 "result": None, "source": None}
+# One piece of work at a time. A page can ask twice at once (a double click, a reload); the second waits its turn.
+_work = threading.Lock()
+_restored = threading.Event()
+_restore = {"started": False}
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    """When the program starts: bring back the files loaded last. In the background, so the page can open
+    while the models are being rebuilt. /state waits for it."""
+    _restore["started"] = True
+    threading.Thread(target=restore_last_files, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="MCFB donor engine", version=ENGINE_VERSION, docs_url=None, redoc_url=None, openapi_url=None,
+              lifespan=_lifespan)
 # Only the tool's own page, opened on this computer, may call the engine.
 app.add_middleware(
     CORSMiddleware,
@@ -42,13 +74,26 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+# Answer only when addressed as this computer. A web page elsewhere that points its own name at
+# 127.0.0.1 is refused, so it cannot read donor data through the browser.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 
-# The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
-# One person uses this at a time, on one laptop. Nothing here is written to disk.
-_loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None,
-                 "result": None, "source": None}
-# One piece of work at a time. A page can ask twice at once (a double click, a reload); the second waits its turn.
-_work = threading.Lock()
+
+@app.middleware("http")
+async def _page_rules(request, call_next):
+    """The same rules next.config.ts sets when Next.js serves the page: it may talk only to this program."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Content-Security-Policy", "; ".join([
+            "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'", "object-src 'none'",
+            "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"]))
+    return response
 
 
 def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fingerprint: str) -> dict:
@@ -62,6 +107,39 @@ def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fin
                         "trainedAsOf": as_of if trained is not None else None, "fingerprint": fingerprint,
                         "result": result, "source": "sample" if fingerprint == "sample" else "files"})
     return result
+
+
+def _fingerprint(files: list[tuple[str, bytes]]) -> str:
+    digest = hashlib.sha256()
+    for name, content in sorted(files):
+        digest.update(name.encode("utf-8") + b"\0" + hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+def _ranking_settings() -> dict:
+    """The saved settings, cut down to what a ranking uses."""
+    settings = saved.load_settings() or {}
+    return {key: settings[key] for key in RANKING_KEYS if key in settings}
+
+
+def restore_last_files() -> bool:
+    """After a restart: reads the export files loaded last and ranks them with the saved settings, so the
+    board opens where it was left. Runs once, when the program starts. True if files came back."""
+    try:
+        if _loaded["data"] is not None:
+            return False
+        kept = last_files.load()
+        if kept is None:
+            return False
+        files, fingerprint = kept
+        if _fingerprint(files) != fingerprint:
+            return False  # the copy was changed or cut short: better an empty board than a wrong one
+        _analyze_and_remember(read_files(files), _ranking_settings(), True, fingerprint)
+        return True
+    except Exception:
+        return False  # never stop the tool from opening
+    finally:
+        _restored.set()
 
 
 def _need_loaded() -> tuple[DonorData, dict]:
@@ -99,10 +177,14 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
             raise HTTPException(status_code=413, detail="A file is larger than 20 MB.")
         loaded.append((f.filename or "file", content))
     try:
-        digest = hashlib.sha256()
-        for name, content in sorted(loaded):
-            digest.update(name.encode("utf-8") + b"\0" + hashlib.sha256(content).digest())
-        return _analyze_and_remember(read_files(loaded), _settings(settings), model, digest.hexdigest())
+        fingerprint = _fingerprint(loaded)
+        result = _analyze_and_remember(read_files(loaded), _settings(settings), model, fingerprint)
+        if result["fileCheck"]["ok"]:
+            try:
+                last_files.save(loaded, fingerprint)  # so the board comes back after a restart
+            except OSError:
+                result["warnings"].append("These files could not be saved on this computer, so they will need loading again after the tool is closed.")
+        return result
     except HTTPException:
         raise
     except Exception:
@@ -140,8 +222,11 @@ def rank(settings: dict = Body(default={})) -> dict:
 
 @app.get("/state")
 def state() -> dict:
-    """What the page needs after a refresh: the files loaded last (as read), the latest lists, the log and the labels.
-    The files are held in memory only, so they are gone if this program is restarted; the log and the labels are on disk."""
+    """What the page needs when it opens: the files loaded last (as read), the latest lists, the log, the labels,
+    the settings and the assignments. All of it is also on disk, so the answer is the same after this program
+    is restarted: at start-up the files loaded last are read back, and this call waits for that to finish."""
+    if _restore["started"]:
+        _restored.wait(timeout=110)
     data = _loaded["data"]
     loaded = data is not None and _loaded["result"] is not None
     return {
@@ -154,7 +239,38 @@ def state() -> dict:
         "result": _loaded["result"] if loaded else None,
         "activities": activity_log.load(),
         "labels": label_store.load(),
+        # None until something has been saved: the screen then keeps its own defaults.
+        "settings": saved.load_settings(),
+        "assignments": saved.load_assignments(),
     }
+
+
+@app.get("/settings")
+def get_settings() -> dict:
+    return {"settings": saved.load_settings()}
+
+
+@app.put("/settings")
+def put_settings(settings: dict = Body(...)) -> dict:
+    """Send the screen's settings whenever one changes. They are read back when the tool next opens."""
+    try:
+        return {"settings": saved.save_settings(settings)}
+    except saved.BadSaved as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
+
+
+@app.get("/assignments")
+def get_assignments() -> dict:
+    return {"assignments": saved.load_assignments()}
+
+
+@app.put("/assignments")
+def put_assignments(assignments: dict = Body(...)) -> dict:
+    """Send { donor ID: staff name, or null for nobody }. Replaces what is saved."""
+    try:
+        return {"assignments": saved.save_assignments(assignments)}
+    except saved.BadSaved as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
 
 
 @app.get("/labels")
@@ -232,3 +348,8 @@ def replace_activities(activities: list = Body(...)) -> dict:
 def clear_activities() -> dict:
     """For a "Clear saved activity" button. Export the activities first."""
     return {"cleared": activity_log.clear()}
+
+
+# Last, so every call above wins over a file of the same name: the built screen, when there is one.
+if SCREEN_DIR is not None:
+    app.mount("/", StaticFiles(directory=SCREEN_DIR, html=True), name="screen")

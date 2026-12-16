@@ -15,6 +15,14 @@ internet connection once). It then prints `Donor tool back end: http://127.0.0.1
 
 To run it once on a folder of exports with no screen:  `.venv/Scripts/python run.py run ../public/sample out`
 
+### As one double-click app
+
+`app_main.py` runs the back end and the built screen together in one window, at one address
+(the back end serves the page itself). Build it with `sh packaging/build-app.sh` (Windows:
+`packaging\build-app.bat`, untested). See `docs/desktop-app.md` for where the app keeps its data
+and what is still unverified. From the source folder, after `npm run build:app`:
+`.venv/bin/python app_main.py --browser` (or `--no-window`).
+
 ## The calls the screen can make
 
 All answers are JSON. Field names are the ones in `src/types/index.ts`.

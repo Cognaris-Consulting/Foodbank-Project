@@ -13,7 +13,9 @@ import secrets
 import threading
 from pathlib import Path
 
-CODES_PATH = Path(__file__).resolve().parents[1] / "claude-codes.json"
+from . import store
+
+CODES_PATH = store.data_dir() / "claude-codes.json"
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I, so codes are easy to read aloud
 _lock = threading.Lock()
 

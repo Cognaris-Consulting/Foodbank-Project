@@ -8,8 +8,17 @@
 
 import type { Activity, DonorData, EngineResult, Settings } from "@/types";
 
-/** This computer only. Never a remote address: files with names in them are sent here. */
-export const ENGINE_URL = "http://127.0.0.1:8000";
+/**
+ * This computer only. Never a remote address: files with names in them are sent here.
+ *
+ * Run from source, the page is served by Next.js and the back end listens at its own address.
+ * In the installed app (built with `npm run build:app`) the back end serves the page itself, so the
+ * address is empty and every call is a plain path on the same address as the page ("/state").
+ */
+export const ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_SAME_ORIGIN === "1" ? "" : "http://127.0.0.1:8000";
+
+/** true in the installed app, where the back end serves the page: the page cannot be open without it. */
+export const ENGINE_SERVES_PAGE = ENGINE_URL === "";
 
 async function call(path: string, init?: RequestInit, timeoutMs = 60_000): Promise<EngineResult | null> {
   const controller = new AbortController();
@@ -111,9 +120,9 @@ export function engineExportUrl(kind: ExportKind, format: "csv" | "xlsx" = "csv"
 /** An activity as the back end returns it. givenSinceContact fills the Donated column. */
 export type LoggedActivity = Activity & { givenSinceContact?: number };
 
-async function json<T>(path: string, init?: RequestInit): Promise<T | null> {
+async function json<T>(path: string, init?: RequestInit, timeoutMs = 10_000): Promise<T | null> {
   try {
-    const response = await fetch(ENGINE_URL + path, { ...init, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    const response = await fetch(ENGINE_URL + path, { ...init, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     return response.ok ? ((await response.json()) as T) : null;
   } catch {
     return null;
@@ -150,11 +159,69 @@ export interface EngineState {
   result: EngineResult | null;
   activities: Activity[];
   labels: DonorLabels;
+  /** The settings saved on this computer. null until something has been saved; missing from an older back end. */
+  settings?: Partial<Settings> | null;
+  /** { donor ID: staff name, or null for nobody } as saved on this computer. Missing from an older back end. */
+  assignments?: Record<string, string | null>;
 }
 
-/** Asks the back end what it is holding. null if it is not running. */
+/**
+ * Asks the back end what it is holding. null if it is not running.
+ * Just after a restart the back end is rebuilding its models from the files loaded last, and this call
+ * waits for that, so it is given two minutes. When the back end is off the answer is immediate.
+ */
 export async function engineState(): Promise<EngineState | null> {
-  return json<EngineState>("/state");
+  return json<EngineState>("/state", undefined, 120_000);
+}
+
+/**
+ * Saves the settings on this computer, so they come back in any browser and after a restart.
+ * keepalive lets a save that was just sent finish while the page is closing.
+ */
+export async function engineSaveSettings(settings: Settings): Promise<boolean> {
+  const saved = await json<{ settings: unknown }>("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings), keepalive: true });
+  return saved !== null;
+}
+
+/** Saves who each donor is assigned to, on this computer. Send the whole map: it replaces what was saved. */
+export async function engineSaveAssignments(assignments: Record<string, string | null>): Promise<boolean> {
+  const saved = await json<{ assignments: unknown }>("/assignments", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(assignments) });
+  return saved !== null;
+}
+
+// ------------------------------------------------------------ which saved copy to use
+
+/** null when there is nothing in it: nothing at all, an empty list, or an object holding only empty lists and objects. */
+export function savedOrNull<T>(value: T | null | undefined): T | null {
+  const nothingIn = (v: unknown): boolean => v === null || v === undefined || (Array.isArray(v) ? v.length === 0 : typeof v === "object" && Object.keys(v).length === 0);
+  if (nothingIn(value)) return null;
+  if (typeof value === "object" && !Array.isArray(value) && Object.values(value as object).every((v) => v !== null && typeof v === "object" && nothingIn(v))) return null;
+  return value as T;
+}
+
+export interface SavedChoice<T> {
+  /** The copy to show, or null when neither place has one. */
+  value: T | null;
+  from: "browser" | "disk" | "none";
+  /** true when the browser's copy should be sent to the back end, because the disk has none yet. */
+  seedDisk: boolean;
+}
+
+/**
+ * The settings, the log, the labels and the assignments are each kept twice: in this browser's storage and
+ * in a file the back end keeps on this computer. This picks one when the page opens.
+ *
+ *   the disk has none      the browser's copy, which is then sent to the disk once (the first run after an upgrade)
+ *   the browser has none   the disk's copy (another browser, or a cleared history)
+ *   both have one          the disk's when `diskWins` (the installed app, where every change reached the disk);
+ *                          otherwise the browser's, as before
+ */
+export function chooseSaved<T>(browser: T | null | undefined, disk: T | null | undefined, diskWins: boolean): SavedChoice<T> {
+  const fromBrowser = savedOrNull(browser);
+  const fromDisk = savedOrNull(disk);
+  if (fromDisk === null) return fromBrowser === null ? { value: null, from: "none", seedDisk: false } : { value: fromBrowser, from: "browser", seedDisk: true };
+  if (fromBrowser === null || diskWins) return { value: fromDisk, from: "disk", seedDisk: false };
+  return { value: fromBrowser, from: "browser", seedDisk: false };
 }
 
 /** Saves the labels on the laptop. Returns the cleaned copy, or null if it was not saved. */

@@ -11,7 +11,9 @@ import re
 import threading
 from pathlib import Path
 
-LABELS_PATH = Path(__file__).resolve().parents[1] / "labels.json"
+from . import store
+
+LABELS_PATH = store.data_dir() / "labels.json"
 MAX_LABELS = 30
 MAX_LABEL_LENGTH = 30
 MAX_DONORS = 100_000

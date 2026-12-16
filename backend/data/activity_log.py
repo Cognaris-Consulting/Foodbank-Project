@@ -11,7 +11,9 @@ import threading
 import uuid
 from pathlib import Path
 
-LOG_PATH = Path(__file__).resolve().parents[1] / "activity-log.json"
+from . import store
+
+LOG_PATH = store.data_dir() / "activity-log.json"
 CHANNELS = ("called", "emailed", "mailed")
 RESULTS = ("no_answer", "left_voicemail", "spoke")
 MAX_NOTES = 2000
