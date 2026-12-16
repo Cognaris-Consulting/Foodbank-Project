@@ -9,6 +9,8 @@ sent anywhere.
     Donor Tool --no-window     serve only and print the address (for tests)
     Donor Tool --port 8765     use this port and no other (for tests)
     Donor Tool --self-test     check every part of the app can be loaded, show nothing, and stop
+    Donor Tool --import-from FOLDER   on the first launch, bring over the saved files from that folder
+                               (for example the backend folder of a copy run from source)
 
 From the source folder:  .venv/bin/python app_main.py   (run `npm run build:app` first, so there is a page to show)
 """
@@ -35,6 +37,8 @@ PORTS = tuple(range(8000, 8011))  # 8000 first, then 8001 to 8010 if something e
 TITLE = "Donor Tool"
 LOG_NAME = "donor-tool.log"
 START_WAIT_SECONDS = 60
+# How long a closing window waits for saves still on their way before the back end stops.
+CLOSE_WAIT_SECONDS = 1.5
 
 log = logging.getLogger("donor-tool")
 # Never through a proxy: the address is this computer.
@@ -204,8 +208,28 @@ def tell(message: str, windowed: bool) -> None:
         pass
 
 
-def show_window(url: str) -> bool:
+def bring_forward() -> None:
+    """A second launch while the tool is open: show the window that is already open, then stop.
+    On a Mac the system does this by itself (it never starts a second copy of an open app). On Windows the
+    open window is found by its title and brought to the front. If that fails, nothing else happens:
+    a second window on the same data would overwrite the first one's saves."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        handle = user32.FindWindowW(None, TITLE)
+        if handle:
+            user32.ShowWindow(handle, 9)  # SW_RESTORE: un-minimise it
+            user32.SetForegroundWindow(handle)
+    except Exception:  # noqa: BLE001
+        log.exception("The open window could not be brought forward.")
+
+
+def show_window(url: str, before_close=None) -> bool:
     """Shows the page in the tool's own window and returns when the window is closed.
+    before_close: called as the window starts to close, to let saves still on their way arrive.
     False if this computer cannot show one (the caller then opens the web browser instead)."""
     try:
         import webview
@@ -218,6 +242,12 @@ def show_window(url: str) -> bool:
         webview.settings["ALLOW_DOWNLOADS"] = True
         window = webview.create_window(TITLE, url, width=1400, height=900, min_size=(1000, 640), text_select=True)
         window.events.shown += lambda *_: shown.set()
+        if before_close is not None:
+            def closing(*_) -> None:
+                # Returns nothing on purpose: a closing handler that returns False would keep the window open.
+                before_close()
+
+            window.events.closing += closing
         # private_mode: the window keeps nothing of its own between launches. What must last is saved by the
         # back end in the data folder, so there is one copy and it does not depend on the port.
         webview.start(private_mode=True)
@@ -250,8 +280,21 @@ def serve_until_stopped(back_end: BackEnd) -> None:
 
 def self_test(store) -> int:
     """For whoever builds the app: loads the back end and the window's code without showing a window or
-    listening on a port, and says what it found. A part left out of the build shows up here."""
+    listening on a port, and says what it found. A part left out of the build shows up here.
+    A windowed Windows build has no console (sys.stdout is None): the results then go to
+    donor-tool-self-test.log in the data folder."""
+    import builtins
     import importlib
+
+    out = sys.stdout
+    if out is None:
+        try:
+            out = open(store.data_dir() / "donor-tool-self-test.log", "w", encoding="utf-8")  # noqa: SIM115
+        except OSError:
+            out = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
+    def print(*words) -> None:  # noqa: A001  (every line below goes to `out`)
+        builtins.print(*words, file=out)
 
     wrong = 0
     gui = {"darwin": "webview.platforms.cocoa", "win32": "webview.platforms.edgechromium"}.get(sys.platform)
@@ -273,7 +316,12 @@ def self_test(store) -> int:
     screen = store.screen_dir()
     print(f"{'ok      ' if screen else 'MISSING '} the page: {screen}")
     print(f"ok       packaged app: {store.is_app()}; data folder: {store.data_dir()}")
-    sys.stdout.flush()
+    try:
+        out.flush()
+        if out is not sys.stdout:
+            out.close()
+    except Exception:  # noqa: BLE001
+        pass
     return 1 if wrong or screen is None else 0
 
 
@@ -285,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-window", action="store_true", help="serve only and print the address")
     parser.add_argument("--port", type=int, help="use this port and no other")
     parser.add_argument("--self-test", action="store_true", help="check the app's parts can be loaded, then stop")
+    parser.add_argument("--import-from", metavar="FOLDER",
+                        help="on the first launch, bring over the saved files from this folder (or set DONOR_TOOL_IMPORT_FROM)")
     options, _ = parser.parse_known_args(sys.argv[1:] if argv is None else argv)  # the system may add words of its own
     windowed = not (options.no_window or options.self_test)
 
@@ -296,6 +346,11 @@ def main(argv: list[str] | None = None) -> int:
     log_path = start_log(store.data_dir())
     started = time.monotonic()
     try:
+        import_from = options.import_from or os.environ.get("DONOR_TOOL_IMPORT_FROM")
+        if import_from:
+            copied = store.import_old_files(Path(import_from), store.data_dir())
+            if copied:
+                log.info("Brought over %s from %s.", ", ".join(copied), import_from)
         if store.screen_dir() is None and windowed:
             tell("The tool's page is missing from this copy of the app. Build it again (see docs/desktop-app.md).", windowed)
             return 1
@@ -310,12 +365,16 @@ def main(argv: list[str] | None = None) -> int:
         url = f"http://{HOST}:{port}/"
 
         if kind == "open":
-            log.info("A copy is already open at %s. Showing that one.", url)
-            if options.browser or not show_window(url):
-                open_browser(url)
+            # Never a second window on the same back end: two windows would each save their own copy of the
+            # log and the settings over the other's, and the second would stop working when the first closed.
+            log.info("A copy is already open at %s. Showing that one and stopping.", url)
+            if options.browser:
+                open_browser(url)  # it was started in the web browser: a tab is how it is shown
+            else:
+                bring_forward()
             return 0
 
-        from api.app import app  # the whole back end: slow the first time, so only once a port is held
+        from api.app import app, wait_until_idle  # the whole back end: slow the first time, so only once a port is held
 
         back_end = BackEnd(app, sock)
         back_end.start()
@@ -330,11 +389,13 @@ def main(argv: list[str] | None = None) -> int:
             if options.no_window:
                 print(f"{TITLE}: {url}  (this computer only; press Ctrl+C to stop)", flush=True)
                 serve_until_stopped(back_end)
-            elif options.browser or not show_window(url):
+            elif options.browser or not show_window(url, before_close=lambda: wait_until_idle(CLOSE_WAIT_SECONDS)):
                 open_browser(url)
                 serve_until_stopped(back_end)
         finally:
-            time.sleep(0.3)  # a closing page sends its last save: let it arrive
+            # A closing page sends its last save: let it arrive, and let any save still on its way finish.
+            time.sleep(0.3)
+            wait_until_idle(CLOSE_WAIT_SECONDS)
             back_end.stop()
         return 0
     except Exception:  # noqa: BLE001

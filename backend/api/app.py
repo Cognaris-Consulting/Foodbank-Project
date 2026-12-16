@@ -15,14 +15,14 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from data import activity_log, claude_codes, exports, labels as label_store, last_files, saved, store
 from data.files import DonorData, read_files, read_folder
@@ -53,6 +53,8 @@ _loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": No
 _work = threading.Lock()
 _restored = threading.Event()
 _restore = {"started": False}
+# How long /state waits for the start-up restore before answering "still restoring" (the screen then asks again).
+STATE_WAIT_SECONDS = 20
 
 
 @asynccontextmanager
@@ -66,17 +68,86 @@ async def _lifespan(_: FastAPI):
 
 app = FastAPI(title="MCFB donor engine", version=ENGINE_VERSION, docs_url=None, redoc_url=None, openapi_url=None,
               lifespan=_lifespan)
-# Only the tool's own page, opened on this computer, may call the engine.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
-)
+
 # Answer only when addressed as this computer. A web page elsewhere that points its own name at
-# 127.0.0.1 is refused, so it cannot read donor data through the browser.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+# 127.0.0.1 is refused, so it cannot read donor data through the browser. (The tests add their own
+# stand-in name, "testserver", in conftest.py; the tool itself never accepts it.)
+ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+# The paths that read or change donor data. A request for one of them from another website is refused.
+_DATA_PATHS = ("/analyze", "/sample", "/rank", "/state", "/settings", "/assignments", "/labels", "/export", "/activities")
+
+
+def dev_origins() -> tuple[str, ...]:
+    """The screen run from source (npm run dev) is a page on port 3000 that calls this program. The
+    installed app serves its own page, so it trusts no other address at all."""
+    return () if store.is_app() else ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+# Only the tool's own page, opened on this computer, may call the engine. Run from source that includes the
+# development screen on port 3000; the installed app needs no such rule, so it has none.
+if dev_origins():
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(dev_origins()),
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
+    )
+
+
+def from_another_site(method: str, path: str, host: str, headers) -> bool:
+    """True for a request that another website made the browser send. A browser always says where a request
+    came from: an Origin header on anything that can change something, and Sec-Fetch-Site on the rest.
+    A program that is not a browser (the tests, curl) sends neither and is let through, as before."""
+    origin = headers.get("origin")
+    if origin is not None:
+        return origin not in (f"http://{host}", *dev_origins())
+    if headers.get("sec-fetch-site", "").lower() != "cross-site":
+        return False
+    is_data = any(path == p or path.startswith(p + "/") for p in _DATA_PATHS)
+    if not is_data:
+        return method not in ("GET", "HEAD")  # the page itself, its scripts and pictures
+    # Run from source, the Export menu's download links go from the screen on port 3000 straight to this
+    # program, as a plain download. Another site can start a download too, but can never read the file.
+    dev_download = bool(dev_origins()) and method == "GET" and path.startswith("/export/") \
+        and headers.get("sec-fetch-mode", "").lower() == "navigate"
+    return not dev_download
+
+
+# Saves still on their way, so the app can let them finish before it stops (see wait_until_idle).
+_busy = {"count": 0}
+_busy_lock = threading.Lock()
+
+
+def wait_until_idle(seconds: float = 1.5) -> bool:
+    """Waits up to `seconds` for every save or load in progress to finish. True if none is left."""
+    until = time.monotonic() + seconds
+    while True:
+        with _busy_lock:
+            if _busy["count"] == 0:
+                return True
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.02)
+
+
+@app.middleware("http")
+async def _guard(request, call_next):
+    """Checks every request before anything else: addressed to this computer, and not sent by another website."""
+    host = request.headers.get("host", "")
+    if host.split(":")[0] not in ALLOWED_HOSTS:
+        return PlainTextResponse("Invalid host header", status_code=400)
+    if from_another_site(request.method, request.url.path, host, request.headers):
+        return JSONResponse({"detail": "This tool only answers its own page."}, status_code=403)
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return await call_next(request)
+    with _busy_lock:
+        _busy["count"] += 1
+    try:
+        return await call_next(request)
+    finally:
+        with _busy_lock:
+            _busy["count"] -= 1
 
 
 @app.middleware("http")
@@ -225,12 +296,14 @@ def state() -> dict:
     """What the page needs when it opens: the files loaded last (as read), the latest lists, the log, the labels,
     the settings and the assignments. All of it is also on disk, so the answer is the same after this program
     is restarted: at start-up the files loaded last are read back, and this call waits for that to finish."""
-    if _restore["started"]:
-        _restored.wait(timeout=110)
+    restoring = _restore["started"] and not _restored.wait(timeout=STATE_WAIT_SECONDS)
     data = _loaded["data"]
-    loaded = data is not None and _loaded["result"] is not None
+    loaded = not restoring and data is not None and _loaded["result"] is not None
     return {
         "loaded": loaded,
+        # True while the files loaded last are still being read back after a start: the screen keeps showing
+        # that it is loading and asks again, instead of opening the sample over them.
+        "restoring": restoring,
         "source": _loaded["source"] if loaded else None,
         "data": {
             "donors": data.donors, "gifts": data.gifts, "contacts": data.contacts, "capacity": data.capacity,
@@ -242,6 +315,14 @@ def state() -> dict:
         # None until something has been saved: the screen then keeps its own defaults.
         "settings": saved.load_settings(),
         "assignments": saved.load_assignments(),
+        # Whether each has ever been saved on this computer, so "saved, and empty now" (the last label was
+        # removed) is told apart from "never saved" (the first launch after an upgrade).
+        "saved": {
+            "activities": activity_log.ever_saved(),
+            "labels": label_store.ever_saved(),
+            "settings": saved.settings_ever_saved(),
+            "assignments": saved.assignments_ever_saved(),
+        },
     }
 
 
@@ -337,9 +418,12 @@ def add_activity(activity: dict = Body(...)) -> dict:
 
 @app.put("/activities")
 def replace_activities(activities: list = Body(...)) -> dict:
-    """Send the screen's whole log. The back end keeps the same copy, so exports and Undo stay in step."""
+    """Send the screen's whole log. The back end keeps the same copy, so exports and Undo stay in step.
+    An entry that cannot be used is left out (and counted in "skipped") rather than stopping the save."""
     try:
-        return {"saved": activity_log.replace_all(activities)}
+        count = activity_log.replace_all(activities)
+        skipped = len(activities) - count
+        return {"saved": count, **({"skipped": skipped} if skipped else {})}
     except activity_log.BadActivity as problem:
         raise HTTPException(status_code=400, detail=str(problem)) from None
 

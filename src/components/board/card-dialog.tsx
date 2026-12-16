@@ -3,7 +3,7 @@
 import { useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronDown, Clock, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, UserRound, Voicemail, X } from "lucide-react";
 import { motion } from "motion/react";
-import type { CallResult, Channel, RankedDonor } from "@/types";
+import type { CallResult, Channel, ModelReport, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { NOBODY, STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry, type ScorePart } from "./pipeline";
+import { NO_GROUP_RATE, expectedDollarsText, groupRateText, inWords, modelBandText, modelVerdictText } from "./wording";
 
 interface Outcome {
   key: string;
@@ -110,18 +111,24 @@ function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; ra
         <div className="flex items-start justify-between gap-4">
           <div>
             <Heading>{`#${rank} by expected dollars`}</Heading>
-            <p className="mt-1 text-xs text-muted-foreground">Ordered by expected dollars: chance of giving × {giftLabel}, highest first.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Ordered by expected dollars: how often donors like this gave × {giftLabel}, highest first. Unknown goes last.</p>
           </div>
           <div className="flex shrink-0 flex-col items-center rounded-xl px-3 py-1.5" style={{ background: tint(12) }}>
             <span className="text-xl leading-6 font-semibold tabular-nums" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}>
-              {dollars(ranked.expectedValue)}
+              {expectedDollarsText(ranked.expectedValue)}
             </span>
             <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">expected</span>
           </div>
         </div>
         <p className="mt-3.5 text-[13px] tabular-nums">
-          <span className="font-semibold">{ranked.chance ? `${ranked.chance.percent}%` : "No chance figure"}</span> chance × <span className="font-semibold">{dollars(gift)}</span> {giftLabel} ={" "}
-          <span className="font-semibold">{dollars(ranked.expectedValue)}</span>
+          {ranked.chance ? (
+            <>
+              <span className="font-semibold">{capitalised(ranked.chance.inWords ?? inWords(ranked.chance.percent))}</span> donors like this gave × <span className="font-semibold">{dollars(gift)}</span> {giftLabel} ≈{" "}
+              <span className="font-semibold">{expectedDollarsText(ranked.expectedValue)}</span>
+            </>
+          ) : (
+            <>Expected dollars are unknown: {NO_GROUP_RATE.toLowerCase()} to count how donors like this gave. They go to the end of the list.</>
+          )}
         </p>
         <p className="mt-3.5 text-xs text-muted-foreground">
           Formula score {score} ({formula}), shown for comparison. It does not set this order.
@@ -145,6 +152,25 @@ function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; ra
         </div>
       </div>
       <PartBars parts={parts} />
+    </div>
+  );
+}
+
+const capitalised = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+
+/** What the prediction model says: its band and how it did when tested. Never a percentage. Shown for interest. */
+function ModelNote({ ranked, report }: { ranked: RankedDonor; report: ModelReport | null }) {
+  if (!report) return null;
+  const band = ranked.model ? modelBandText(ranked.model.band) : null;
+  return (
+    <div className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]">
+      <p className="font-medium text-foreground/80">
+        Prediction model{band ? <span className="ml-2 font-normal text-muted-foreground">{band.label} group</span> : null}
+      </p>
+      <p className="mt-1 text-xs leading-4 text-muted-foreground">
+        {band ? `${band.sentence} ` : report.available ? "The model has no history to go on for this donor. " : ""}
+        {modelVerdictText(report)} It is shown for interest and does not set the order.
+      </p>
     </div>
   );
 }
@@ -303,7 +329,13 @@ function CardDialogBody({
   onMove,
   onClose,
   scroller,
+  modelReport,
+  noRateWhy,
 }: {
+  /** What the prediction model reported, for its band and verdict. null when the engine is not running. */
+  modelReport: ModelReport | null;
+  /** Why there is no group rate for anyone, when the back end says. */
+  noRateWhy: string | null;
   /** The scrolling part. It takes the focus when the profile opens, so it always opens at the top. */
   scroller: RefObject<HTMLDivElement | null>;
   card: BoardCard;
@@ -377,8 +409,12 @@ function CardDialogBody({
           ) : (
             <Fact
               label="Donors like this"
-              value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
-              note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
+              value={card.chance ? capitalised(card.chance.inWords ?? inWords(card.chance.percent)) : NO_GROUP_RATE}
+              note={
+                card.chance
+                  ? `${groupRateText(card.chance)}. A count of what happened, not a prediction about this donor.`
+                  : (noRateWhy ?? "Too few similar donors to count from.")
+              }
             />
           )}
           {ranked?.suggestedAsk && <Fact label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
@@ -427,13 +463,12 @@ function CardDialogBody({
                   How this donor was ranked
                   {ranked.likelihood !== undefined && ranked.size !== undefined && (
                     <span className="ml-2 font-normal text-muted-foreground">
-                      Chance to give: {ranked.likelihood} of 100 · Gift size: {ranked.size} of 100
+                      Giving signals: {ranked.likelihood} of 100 · Gift size: {ranked.size} of 100
                     </span>
                   )}
                 </summary>
                 <p className="mt-2 text-xs leading-4 text-muted-foreground">
-                  Each line is scored 0 to 100 from the export. &quot;Unknown&quot; is left out and never counts against a donor. Lines marked invented come from a made-up capacity file used for the demo.
-                  {ranked.model && ` A separate prediction gives a ${ranked.model.chance60Pct}% chance of a gift in the next 60 days; it is shown for interest and is not used for the ranking.`}
+                  Each line is scored 0 to 100 from the export. Giving signals is a score, not a percentage. &quot;Unknown&quot; is left out and never counts against a donor. Lines marked invented come from a made-up capacity file used for the demo.
                 </p>
               <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                 {(Object.values(ranked.categories) as NonNullable<typeof ranked.categories>[keyof NonNullable<typeof ranked.categories>][]).map((category) => (
@@ -458,6 +493,7 @@ function CardDialogBody({
               </div>
               </details>
             )}
+            {!donated && <ModelNote ranked={ranked} report={modelReport} />}
             {ranked.facts && ranked.facts.length > 0 && (
               <details className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]" open>
                 <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
@@ -514,7 +550,8 @@ function CardDialogBody({
           <label htmlFor="notes" className="sr-only">
             Notes
           </label>
-          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] rounded-xl bg-card" />
+          {/* 2000 characters at most: the limit the saved log keeps. */}
+          <Textarea id="notes" value={notes} maxLength={2000} onChange={(event) => setNotes(event.target.value.slice(0, 2000))} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] rounded-xl bg-card" />
         </Rise>
 
         <Rise order={5}>
@@ -636,7 +673,11 @@ export function CardDialog({
   onLog,
   onMove,
   onClose,
+  modelReport = null,
+  noRateWhy = null,
 }: {
+  modelReport?: ModelReport | null;
+  noRateWhy?: string | null;
   card: BoardCard | null;
   steps: string[];
   asOf: string;
@@ -657,7 +698,7 @@ export function CardDialog({
   return (
     <Dialog open={card !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" initialFocus={scroller} style={{ "--ac": shown ? stepColor(shown.step) : "#3b6fe0" } as CSSProperties}>
-        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} assignees={assignees} onAssign={onAssign} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} />}
+        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} assignees={assignees} onAssign={onAssign} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} modelReport={modelReport} noRateWhy={noRateWhy} />}
       </DialogContent>
     </Dialog>
   );

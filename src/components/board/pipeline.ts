@@ -17,8 +17,10 @@ import type {
   Chance,
   Channel,
   ConstituentType,
+  Contact,
   Donor,
   DonorData,
+  Gift,
   IsoDate,
   RankedDonor,
   Settings,
@@ -88,7 +90,7 @@ export interface HistoryEntry {
   /** Staff role, when the export says who made the contact. */
   by: string | null;
   responded: boolean;
-  /** A call, meeting or tour: the contacts that start the formula's quiet period. */
+  /** A contact that starts the quiet period: a call, meeting or tour (and, from the back end's contact kinds, an email or letter). */
   real: boolean;
   activityId: string | null;
 }
@@ -111,7 +113,8 @@ export interface BoardCard {
   ranked: RankedDonor | null;
   yearlyValue: number | null;
   chance: Chance | null;
-  expectedValue: number;
+  /** Group rate x likely gift. null = unknown (shown as "unknown", never $0). */
+  expectedValue: number | null;
   statusLine: string;
   touches: TouchKind[];
   checkStatus: boolean;
@@ -217,6 +220,34 @@ const EXPORT_VERB: Record<string, { verb: string; kind: TouchKind }> = {
 const THANK_YOU_CARD = "thank-you card";
 const RESPONSE_OUTCOMES = ["good conversation", "interested in backpack program", "asked for a tour", "will give at year end", "updated card"];
 
+/** A gift that is money received: not in kind, not a pledge, a write-off or a refund. */
+export function givenMoney(g: Pick<Gift, "amount" | "kind" | "counts_as_money">): boolean {
+  return g.amount > 0 && g.counts_as_money !== false && !NOT_MONEY.has(g.kind);
+}
+const NOT_MONEY = new Set<string>(["in_kind", "pledge", "write_off", "refund"]);
+
+/** The back end's contact kinds, as the board's own words. Thank-you notes are kept for the history only. */
+const KIND_TOUCH: Record<string, { verb: string; kind: TouchKind; real: boolean }> = {
+  call: { verb: "Called", kind: "called", real: true },
+  meeting: { verb: "Met", kind: "met", real: true },
+  tour: { verb: "Toured the warehouse", kind: "met", real: true },
+  // Emails and letters start the back end's quiet period too, so they put the card in Contacted.
+  email: { verb: "Emailed", kind: "emailed", real: true },
+  mail: { verb: "Mailed", kind: "mailed", real: true },
+  event: { verb: "Spoke at an event", kind: "met", real: false },
+};
+
+/** How one row of the export's contact log reads on the board. */
+export function exportTouch(c: Pick<Contact, "contact_type" | "contact_kind" | "reached">): { verb: string; kind: TouchKind | null; real: boolean } {
+  const type = c.contact_type.toLowerCase();
+  if (type === THANK_YOU_CARD || /\bthank|acknowledg|receipt/.test(type)) return { verb: "Thank-you sent", kind: null, real: false };
+  const known = EXPORT_VERB[type];
+  if (known) return { ...known, real: REAL_CONTACT_TYPES.includes(type) };
+  const byKind = c.contact_kind ? KIND_TOUCH[c.contact_kind] : undefined;
+  if (byKind) return byKind;
+  return { verb: c.contact_type || "Contact", kind: "met", real: false };
+}
+
 const RESULT_DETAIL: Record<CallResult, string> = { no_answer: "no answer", left_voicemail: "left voicemail", spoke: "" };
 
 function entryFromActivity(a: Activity): HistoryEntry {
@@ -307,7 +338,8 @@ export function buildModel(source: BoardSource): BoardModel {
   const giftsById = new Map<string, { date: IsoDate; amount: number; acknowledged: boolean }[]>();
   for (const g of data.gifts) {
     // A monthly card charge would have arrived anyway, so it does not count as giving after a contact.
-    if (g.amount <= 0 || g.kind === "in_kind" || g.kind === "recurring" || g.gift_date > asOf) continue;
+    // Pledges, write-offs and refunds are not money received.
+    if (!givenMoney(g) || g.kind === "recurring" || g.gift_date > asOf) continue;
     const list = giftsById.get(g.constituent_id);
     const gift = { date: g.gift_date, amount: g.amount, acknowledged: g.acknowledged };
     if (list) list.push(gift);
@@ -321,20 +353,19 @@ export function buildModel(source: BoardSource): BoardModel {
   const exportHistory = new Map<string, HistoryEntry[]>();
   data.contacts.forEach((c, index) => {
     if (c.date > asOf) return;
-    const type = c.contact_type.toLowerCase();
-    const known = EXPORT_VERB[type];
-    const outcome = c.outcome.toLowerCase();
+    const touch = exportTouch(c);
+    const outcome = (c.outcome ?? "").toLowerCase();
     const entry: HistoryEntry = {
       key: `export:${index}`,
       date: c.date,
       source: "export",
-      kind: type === THANK_YOU_CARD ? null : (known?.kind ?? "met"),
-      verb: type === THANK_YOU_CARD ? "Thank-you card sent" : (known?.verb ?? c.contact_type),
-      detail: type === THANK_YOU_CARD ? "" : lowerFirst(c.outcome),
+      kind: touch.kind,
+      verb: c.contact_type.toLowerCase() === THANK_YOU_CARD ? "Thank-you card sent" : touch.verb,
+      detail: touch.kind === null ? "" : lowerFirst(c.outcome ?? ""),
       notes: "",
       by: c.staff_role || null,
       responded: RESPONSE_OUTCOMES.includes(outcome),
-      real: REAL_CONTACT_TYPES.includes(type),
+      real: touch.real,
       activityId: null,
     };
     const list = exportHistory.get(c.constituent_id);
@@ -494,7 +525,7 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
     ranked,
     yearlyValue: model.yearlyValueOf(id),
     chance: donated ? null : (ranked?.chance ?? null),
-    expectedValue: donated ? 0 : (ranked?.expectedValue ?? 0),
+    expectedValue: donated ? null : (ranked?.expectedValue ?? null),
     statusLine,
     touches: p.touches,
     checkStatus: ranked?.checkStatus ?? false,
@@ -627,7 +658,7 @@ function totalsOf(cards: BoardCard[]): ColumnTotals {
   const totals: ColumnTotals = { yearlyValue: 0, expectedValue: 0, givenSinceContact: 0 };
   for (const c of cards) {
     totals.yearlyValue += c.yearlyValue ?? 0;
-    totals.expectedValue += c.expectedValue;
+    totals.expectedValue += c.expectedValue ?? 0;
     totals.givenSinceContact += c.givenSinceContact;
   }
   return totals;
@@ -747,13 +778,13 @@ export function scoreBreakdown(r: RankedDonor): ScoreBreakdown {
   // The Python back end sends two values; the built-in formula sends size, urgency and boosts.
   if (r.likelihood !== undefined && r.size !== undefined) {
     const parts: ScorePart[] = [
-      { label: "Chance to give", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Will they give? Their giving habit, the timing, and how close they are to the food bank." },
+      { label: "Giving signals", value: clamp(r.likelihood), text: `${clamp(r.likelihood)} of 100`, note: "Signs they will give: their giving habit, the timing, and how close they are to the food bank. A score, not a percentage." },
       { label: "Gift size", value: clamp(r.size), text: `${clamp(r.size)} of 100`, note: "How much could they give? Their past gifts in dollars ($25 = 0, $1,000 = 49, $50,000 = 100), plus signs they could give more." },
     ];
     for (const c of Object.values(r.categories ?? {})) {
       if (c.score !== null) parts.push({ label: c.label, value: clamp(c.score), text: `${clamp(c.score)} of 100`, note: c.items.filter((i) => i.score !== null).map((i) => i.label).slice(0, 3).join(", ") });
     }
-    return { score: Math.round(r.priority), formula: "Chance to give \u00d7 Gift size", parts };
+    return { score: Math.round(r.priority), formula: "Giving signals \u00d7 Gift size", parts };
   }
   const size = clamp(r.sizeAmongSimilar);
   const urgency = clamp(r.riskWeight * 100);

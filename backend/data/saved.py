@@ -13,7 +13,6 @@ apart from the activity log and the labels on purpose and never reach the file f
 from __future__ import annotations
 
 import json
-import re
 import threading
 from pathlib import Path
 
@@ -24,7 +23,6 @@ ASSIGNMENTS_PATH = store.data_dir() / "assignments.json"
 MAX_SETTINGS_CHARS = 20_000
 MAX_ASSIGNMENTS = 100_000
 MAX_NAME_LENGTH = 40
-_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _lock = threading.Lock()
 
 
@@ -61,19 +59,23 @@ def save_settings(value, path: Path = SETTINGS_PATH) -> dict:
 
 
 def _checked_assignments(value) -> dict:
+    """A clean copy. One entry that cannot be used (a donor ID or a name that cannot be read) is left out,
+    so it never stops the others from being saved. A map in which every entry is unusable is refused."""
     if not isinstance(value, dict) or len(value) > MAX_ASSIGNMENTS:
         raise BadSaved("The assignments could not be read.")
     cleaned: dict[str, str | None] = {}
     for cid, name in value.items():
-        if not isinstance(cid, str) or not _ID.match(cid):
-            raise BadSaved("A donor ID in the assignments is not valid.")
+        if not store.valid_donor_id(cid):
+            continue
         if name is None:
             cleaned[cid] = None  # assigned to nobody on purpose, over what the export says
             continue
         text = " ".join(name.split()) if isinstance(name, str) else ""
-        if not 1 <= len(text) <= MAX_NAME_LENGTH:
-            raise BadSaved(f"A name must be 1 to {MAX_NAME_LENGTH} characters.")
-        cleaned[cid] = text
+        if not text:
+            continue
+        cleaned[cid] = text[:MAX_NAME_LENGTH]
+    if value and not cleaned:
+        raise BadSaved("None of the assignments could be read, so the saved ones were kept as they were.")
     return cleaned
 
 
@@ -89,3 +91,12 @@ def save_assignments(value, path: Path = ASSIGNMENTS_PATH) -> dict:
     with _lock:
         store.write_json(path, cleaned)
     return cleaned
+
+
+def settings_ever_saved(path: Path = SETTINGS_PATH) -> bool:
+    return path.exists()
+
+
+def assignments_ever_saved(path: Path = ASSIGNMENTS_PATH) -> bool:
+    """True once the assignments have been written at least once, even if none are left now."""
+    return path.exists()

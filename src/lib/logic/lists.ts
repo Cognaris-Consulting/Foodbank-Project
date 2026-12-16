@@ -274,7 +274,8 @@ export function buildCallLists(data: DonorData, settings: Settings = DEFAULT_SET
       connectionBoost,
       factors: notes,
       chance,
-      expectedValue: chance ? Math.round((value * chance.percent) / 100) : 0,
+      // Unknown (no group to count from) is null, shown as "unknown", never $0.
+      expectedValue: chance ? Math.round((value * chance.percent) / 100) : null,
       reason: reasonFor(situation, d, s, asOf, checkStatus, notes),
       nextStep: nextStepFor(d),
       checkStatus,
@@ -351,7 +352,7 @@ export function buildThankFirst(data: DonorData, settings: Settings = DEFAULT_SE
       daysWaiting,
       reason: `${what} on ${shortDate(g.gift_date)}, not thanked after ${daysWaiting} days.${donor.do_not_solicit ? " Thank only: do not ask for money." : ""}`,
       nextStep: nextStepFor(donor),
-      thankOnly: donor.do_not_solicit,
+      thankOnly: donor.do_not_solicit === true,
     });
   }
   return items.sort((a, b) => b.daysWaiting - a.daysWaiting || (a.constituent_id < b.constituent_id ? -1 : 1));

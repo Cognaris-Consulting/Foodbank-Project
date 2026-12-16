@@ -330,7 +330,6 @@ export function readFiles(files: TextFile[]): DonorData {
   const kinds = new Set(reports.map((r) => r.kind));
   if (!kinds.has("donors")) warnings.push("No donor file was found. Drop the donor (constituent) export.");
   if (!kinds.has("gifts")) warnings.push("No gift file was found. Drop the gift export.");
-  if (!kinds.has("contacts")) warnings.push("No contact log was found, so nobody can be left out for a recent contact.");
 
   let latestGiftDate: IsoDate | null = null;
   for (const g of keptGifts) if (latestGiftDate === null || g.gift_date > latestGiftDate) latestGiftDate = g.gift_date;

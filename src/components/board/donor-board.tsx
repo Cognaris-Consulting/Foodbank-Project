@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState, type ComponentType } from "react";
 import Image from "next/image";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { MotionConfig } from "motion/react";
-import { ChevronDown, Clock, Download, Info, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { CalendarDays, ChevronDown, Clock, Download, Info, Search, SlidersHorizontal, TriangleAlert, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModelReport } from "@/types";
 import { shortDate } from "@/lib/logic";
@@ -22,6 +22,8 @@ import { BoardColumn } from "./board-column";
 import { BoardMessage, BoardSkeleton } from "./board-states";
 import { CardDialog, type LogChoice } from "./card-dialog";
 import { CardFace } from "./donor-card";
+import { ColumnDialog } from "./column-dialog";
+import { giftDataNote, isSliderWarning, modelVerdictText, shortDay, unrecognisedList } from "./wording";
 import { DropZone, LoadFilesButton } from "./drop-zone";
 import { ExportMenu, saveThisWeeksList } from "./export-menu";
 import { NOBODY, NO_FILTERS, dayMonth, filtersActive, type BoardCard, type LastActivityFilter } from "./pipeline";
@@ -75,15 +77,59 @@ function FilterMenu({
   );
 }
 
-/** The model's back-test in one sentence, for the chip's tooltip. Always says how it did, good or bad. */
+/** The model in a few sentences, for the chip's tooltip. Always says how it did when tested, good or bad. */
 function modelNote(report: ModelReport | null): string {
-  const test = report?.backTest;
-  if (!report?.available || !test) return "The list is ranked by how likely each donor is to give and how much. The extra prediction needs about two years of gift history.";
-  const others = test.withoutMonthlyDonors;
-  const noBetter = others !== undefined && others.top20WhoGave * 5 <= others.shareWhoGavePct;
+  const ranking = "The list is ranked by giving signals and gift size.";
+  if (!report?.available) return `${ranking} ${modelVerdictText(report)}`;
+  return `${ranking} A separate prediction model puts each donor in a high, medium or low group; it does not set the order. ${modelVerdictText(report)}`;
+}
+
+/** The notes about the export: the first one, and the rest (with every unrecognised word) on request. */
+function NotesPanel({ warnings, unrecognised, onHide }: { warnings: string[]; unrecognised: ReturnType<typeof unrecognisedList>; onHide: () => void }) {
+  const more = warnings.length - 1 + (unrecognised.length > 0 ? 1 : 0);
   return (
-    `The list is ranked by how likely each donor is to give and how much. A separate prediction was tested against ${shortDate(test.asOf)}: ${test.top20WhoGave} of its top 20 gave within 60 days, when ${test.shareWhoGavePct}% of all donors did.` +
-    (others ? ` Leaving out monthly donors, ${others.top20WhoGave} of its top 20 gave, when ${others.shareWhoGavePct}% did${noBetter ? ": no better than chance, so it is not used for the ranking" : ""}.` : "")
+    <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 px-3 py-2 text-[13px] leading-5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">
+      <Info className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p>{warnings[0] ?? "Some words in the export were not recognised."}</p>
+        {more > 0 && (
+          <details className="mt-1">
+            <summary className="cursor-pointer font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-amber-900/50">
+              {more} more note{more === 1 ? "" : "s"} about the export
+            </summary>
+            <ul className="mt-1.5 grid max-h-48 list-disc gap-1 overflow-y-auto pl-5">
+              {warnings.slice(1).map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            {unrecognised.length > 0 && (
+              <div className="mt-2">
+                <p className="font-medium">Words the tool did not recognise, and how many times each appears</p>
+                {unrecognised.map((group) => (
+                  <p key={group.label} className="mt-0.5">
+                    {group.label}: {group.words.map((w) => `“${w.word}” (${w.count.toLocaleString("en-US")})`).join(", ")}
+                  </p>
+                ))}
+              </div>
+            )}
+          </details>
+        )}
+      </div>
+      <button type="button" aria-label="Hide these notes" onClick={onHide} className="flex size-5 items-center justify-center rounded outline-none hover:bg-amber-200 focus-visible:ring-2 focus-visible:ring-amber-900/50 dark:hover:bg-amber-400/25">
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** A plain strip across the board, for things that change what the list means. */
+function Banner({ icon: Icon, children, action }: { icon: ComponentType<{ className?: string }>; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div role="status" className="mx-6 mb-3 flex shrink-0 items-center gap-2.5 rounded-lg border border-foreground/15 bg-card px-3 py-2 text-[13px] leading-5">
+      <Icon className="size-4 shrink-0 text-foreground/70" />
+      <p className="min-w-0 flex-1">{children}</p>
+      {action}
+    </div>
   );
 }
 
@@ -99,7 +145,8 @@ export function DonorBoard() {
   const cards = useMemo(() => columns.flatMap((column) => column.cards), [columns]);
   const openCard = openKey === null ? null : (cards.find((card) => card.key === openKey) ?? null);
   const dragCard = dragKey === null ? null : (cards.find((card) => card.key === dragKey) ?? null);
-  const today = dayMonth(settings.asOf, settings.asOf);
+  // Activities are dated today, whatever date the list is for.
+  const today = dayMonth(board.today, board.today);
   const filtered = filtersActive(filters);
   const ready = board.status === "ready";
   const assigneeOptions = useMemo(
@@ -160,8 +207,13 @@ export function DonorBoard() {
     [loadFiles],
   );
 
-  const warningsKey = board.warnings.join("|");
-  const showWarnings = board.warnings.length > 0 && hiddenWarnings !== warningsKey;
+  // The sliders' "score 0" warning is shown beside the sliders, in Settings, not here.
+  const notes = board.warnings.filter((w) => !isSliderWarning(w));
+  const sliderWarning = board.warnings.find(isSliderWarning) ?? null;
+  const unknownWords = unrecognisedList(board.unrecognised);
+  const warningsKey = [...notes, JSON.stringify(board.unrecognised ?? {})].join("|");
+  const showWarnings = (notes.length > 0 || unknownWords.length > 0) && hiddenWarnings !== warningsKey;
+  const giftNote = ready ? giftDataNote(board.data?.latestGiftDate, board.today) : null;
   const leftOut = board.lists?.leftOut ?? null;
 
   return (
@@ -190,7 +242,7 @@ export function DonorBoard() {
               title="Saves the call list as one Excel file, with reasons and blank columns for your notes. It has names, so keep it on this laptop."
               onClick={() => {
                 if (!board.lists) return;
-                saveThisWeeksList(board.lists, settings.asOf, board.engineState === "on").then(
+                saveThisWeeksList(board.lists, board.listDate, board.engineReady).then(
                   (fileName) => toast.success("The call list was saved", { description: `${fileName} is in your Downloads folder.` }),
                   () => toast.error("The list was not saved", { description: "Something went wrong while building the file." }),
                 );
@@ -208,7 +260,13 @@ export function DonorBoard() {
                   <span className="font-semibold text-foreground tabular-nums">{board.data.donors.length.toLocaleString("en-US")}</span> donors loaded
                 </span>
                 <span aria-hidden>·</span>
-                <span>As of {shortDate(settings.asOf)}</span>
+                <span title="The date the list is worked out for">{board.isToday ? "List for today" : `List as of ${shortDate(board.listDate)}`}</span>
+                {giftNote && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span title="The newest gift in the export. Load a newer export to count gifts since then.">{giftNote.asOf}</span>
+                  </>
+                )}
                 {board.source === "sample" && <span className="rounded-md bg-amber-100 dark:bg-amber-400/15 px-2 py-0.5 text-xs font-medium text-amber-900 dark:text-amber-200" title="Every donor, gift and contact on screen is invented. Load your own export with the box at the bottom.">Invented sample data</span>}
                 <span
                   className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", board.engineState === "on" ? "bg-leaf/10 text-leaf-ink" : "bg-muted text-foreground/70")}
@@ -216,8 +274,8 @@ export function DonorBoard() {
                     board.engineState === "on"
                       ? modelNote(board.modelReport)
                       : board.engineState === "off"
-                        ? "The helper program on this laptop is not running, so a simpler ranking is in use. Everything still works. To get the full ranking, ask whoever set this up to start it (backend/start-backend.bat)."
-                        : "Working out the full ranking from the gift history. This takes about ten seconds."
+                        ? "The full engine on this laptop is not running, so a simpler ranking is in use. Its results differ from the app. To get the full ranking, ask whoever set this up to start it (backend/start-backend.bat)."
+                        : "Working out the full ranking from the gift history."
                   }
                 >
                   {board.engineState === "on" ? "Full ranking" : board.engineState === "off" ? "Simple ranking" : "Ranking…"}
@@ -262,24 +320,27 @@ export function DonorBoard() {
 
         {ready && <p className="mx-6 mb-2.5 shrink-0 text-[13px] leading-5 text-foreground/80">Every donor worth a call, email or card, in the order to call them, best first, each with the reason.</p>}
 
-        {showWarnings && (
-          <div className="mx-6 mb-3 flex shrink-0 items-start gap-2.5 rounded-lg bg-amber-100 dark:bg-amber-400/15 px-3 py-2 text-[13px] leading-5 text-amber-900 dark:text-amber-200">
-            <Info className="mt-0.5 size-4 shrink-0" />
-            <p className="min-w-0 flex-1">
-              {board.warnings[0]}
-              {board.warnings.length > 1 && ` And ${board.warnings.length - 1} more note${board.warnings.length > 2 ? "s" : ""} about the files.`}
-            </p>
-            <button type="button" aria-label="Hide this note" onClick={() => setHiddenWarnings(warningsKey)} className="flex size-5 items-center justify-center rounded outline-none hover:bg-amber-200 dark:hover:bg-amber-400/25 focus-visible:ring-2 focus-visible:ring-amber-900/50">
-              <X className="size-3.5" />
-            </button>
-          </div>
+        {board.simpleRanking && <Banner icon={TriangleAlert}>Simple ranking: the full engine is not running. Results differ from the app.</Banner>}
+        {ready && !board.isToday && (
+          <Banner
+            icon={CalendarDays}
+            action={
+              <Button variant="outline" size="sm" onClick={() => board.setListDate("today")}>
+                Back to today
+              </Button>
+            }
+          >
+            This list is as it was on <span className="font-semibold">{shortDay(board.listDate)}</span>, not today. Change it in Settings, under Show the list as of.
+          </Banner>
         )}
+        {giftNote?.nudge && <Banner icon={Clock}>{giftNote.nudge}</Banner>}
+        {showWarnings && <NotesPanel warnings={notes} unrecognised={unknownWords} onHide={() => setHiddenWarnings(warningsKey)} />}
 
         <main className="min-h-0 flex-1 overflow-hidden px-6 pb-4">
           {board.status === "loading" ? (
             <BoardSkeleton />
           ) : !ready ? (
-            <BoardMessage kind={board.status === "error" ? "error" : "empty"} detail={board.error} onLoadSample={board.loadSampleData} />
+            <BoardMessage kind={board.status === "error" ? "error" : "empty"} detail={board.error} onLoadSample={board.loadSampleData} onRetry={board.retry} />
           ) : (
             <DndContext
               sensors={sensors}
@@ -314,11 +375,11 @@ export function DonorBoard() {
             <SlidersHorizontal />
             Settings
           </Button>
-          <ExportMenu lists={board.lists} data={board.data} activities={board.activities} asOf={settings.asOf} disabled={!ready} engineOn={board.engineState === "on"} />
+          <ExportMenu lists={board.lists} data={board.data} activities={board.activities} asOf={board.listDate} disabled={!ready} engineOn={board.engineReady} />
         </footer>
       </div>
 
-      <CardDialog card={openCard} steps={settings.steps} asOf={settings.asOf} allLabels={board.labels.all} onToggleLabel={board.toggleLabel} assignees={board.assignees.names.map((a) => a.name)} onAssign={board.assignDonor} onLog={log} onMove={(card, step) => { setOpenKey(null); move(card, step); }} onClose={() => setOpenKey(null)} />
+      <CardDialog modelReport={board.modelReport} noRateWhy={board.lists?.chanceStatus?.why ?? null} card={openCard} steps={settings.steps} asOf={board.today} allLabels={board.labels.all} onToggleLabel={board.toggleLabel} assignees={board.assignees.names.map((a) => a.name)} onAssign={board.assignDonor} onLog={log} onMove={(card, step) => { setOpenKey(null); move(card, step); }} onClose={() => setOpenKey(null)} />
 
       <SettingsSheet
         open={settingsOpen}
@@ -332,6 +393,30 @@ export function DonorBoard() {
         labels={board.labels.all}
         onRemoveLabel={board.removeLabel}
         onClearActivities={board.clearActivities}
+        sliderWarning={sliderWarning}
+        listDate={board.listDate}
+        today={board.today}
+        onListDate={board.setListDate}
+      />
+
+      <ColumnDialog
+        questions={board.columnAsk?.questions ?? null}
+        onCancel={board.dismissColumns}
+        onSave={async (answers) => {
+          setReading(true);
+          const result = await board.saveColumns(answers);
+          setReading(false);
+          if (result.ok) {
+            toast.success(result.message, { description: "Read on this laptop. Nothing was uploaded." });
+            return null;
+          }
+          // The choices were saved but the export still did not load: the board says why (the window may ask again).
+          if (result.columnsSaved) {
+            toast.error(result.message, { description: result.warnings[0] });
+            return null;
+          }
+          return result.message;
+        }}
       />
     </MotionConfig>
   );

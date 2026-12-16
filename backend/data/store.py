@@ -5,7 +5,7 @@ Run as the installed app, it is the person's own application-data folder, becaus
 folder is replaced by every update and, on some systems, cannot be written to at all:
 
     Mac       ~/Library/Application Support/Donor Tool
-    Windows   %APPDATA%\\Donor Tool
+    Windows   %LOCALAPPDATA%\\Donor Tool   (Local, not Roaming: a roaming profile would copy donor data to other PCs)
     Linux     ~/.local/share/donor-tool
 
 Set DONOR_TOOL_DATA_DIR to use another folder. Everything in it stays on this computer.
@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -36,7 +38,9 @@ def data_dir() -> Path:
     elif sys.platform == "darwin":
         path = Path.home() / "Library" / "Application Support" / APP_NAME
     elif sys.platform == "win32":
-        path = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / APP_NAME
+        # Local, never Roaming: on a work network the Roaming folder is copied to a server and to every PC the
+        # person signs in to, and this folder holds a full copy of the donor export.
+        path = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / APP_NAME
     else:
         path = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "donor-tool"
     path.mkdir(parents=True, exist_ok=True)
@@ -70,3 +74,51 @@ def write_json(path: Path, value) -> None:
     temporary.write_text(json.dumps(value, indent=1, allow_nan=False), encoding="utf-8")
     private(temporary)
     temporary.replace(path)
+
+
+# ---- donor IDs in the saved files ----
+
+MAX_DONOR_ID = 64
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def valid_donor_id(value) -> bool:
+    """Any donor ID the file reader accepts: text that is not blank, up to 64 characters, with no control
+    characters. Spaces, dots and slashes are fine: a donor ID is only ever stored inside a file, never used
+    as a file or folder name."""
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= MAX_DONOR_ID and not _CONTROL.search(value)
+
+
+# ---- bringing over the files from a copy run from source ----
+
+# What the tool remembers, file by file. A copy of the export (last-files/) is not brought over: it is
+# easier and safer to drop the export again.
+IMPORT_FILES = ("activity-log.json", "labels.json", "settings.json", "assignments.json", "claude-codes.json")
+
+
+def import_old_files(source: Path, target: Path) -> list[str]:
+    """Copies the saved files from an older folder (for example the backend folder of a copy run from
+    source) into the data folder, once: only when the data folder has none of them yet, so nothing that
+    is already there is ever replaced. Returns the names copied. Never searches the disk: the folder is given."""
+    source, target = Path(source).expanduser(), Path(target)
+    try:
+        if not source.is_dir() or source.resolve() == target.resolve():
+            return []
+    except OSError:
+        return []
+    if any((target / name).exists() for name in IMPORT_FILES):
+        return []  # not a first launch: keep what is here
+    copied = []
+    for name in IMPORT_FILES:
+        old = source / name
+        if not old.is_file():
+            continue
+        temporary = target / (name + ".import.tmp")
+        try:
+            shutil.copyfile(old, temporary)
+            private(temporary)
+            temporary.replace(target / name)
+            copied.append(name)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+    return copied

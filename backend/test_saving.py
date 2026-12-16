@@ -46,10 +46,13 @@ def test_assignments_are_saved_and_checked():
     assert answer == {"assignments": {"C106405": "Dana Reyes", "C100001": None}}
     _restart()
     assert client.get("/state").json()["assignments"] == answer["assignments"]
-    assert client.put("/assignments", json={"../x": "Dana"}).status_code == 400
-    assert client.put("/assignments", json={"C1": "x" * 41}).status_code == 400
+    # A map in which nothing can be used replaces nothing.
     assert client.put("/assignments", json={"C1": 7}).status_code == 400
-    assert client.get("/assignments").json() == answer  # a bad save replaces nothing
+    assert client.put("/assignments", json={"C1\n": "Dana"}).status_code == 400
+    assert client.get("/assignments").json() == answer
+    # One entry that cannot be used is left out; it never stops the others being saved. A long name is cut.
+    mixed = client.put("/assignments", json={"C106405": "Dana Reyes", "C1": 7, "C2": "x" * 41}).json()["assignments"]
+    assert mixed == {"C106405": "Dana Reyes", "C2": "x" * 40}
 
 
 def test_the_board_comes_back_after_a_restart():

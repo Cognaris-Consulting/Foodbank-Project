@@ -35,18 +35,17 @@ def load(path: Path = LOG_PATH) -> list[dict]:
 
 
 def _save(activities: list[dict], path: Path) -> None:
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(activities, indent=1), encoding="utf-8")
-    temporary.replace(path)  # the log is never left half-written
+    store.write_json(path, activities)  # the log is never left half-written, and only this user may open it
 
 
-def _checked(activity: dict) -> dict:
-    """Checks one activity. Returns a clean copy with an id, or raises BadActivity."""
+def _checked(activity: dict, cut_notes: bool = False) -> dict:
+    """Checks one activity. Returns a clean copy with an id, or raises BadActivity.
+    cut_notes: notes that are too long are cut to the limit instead of refused (for the whole-log save)."""
     if not isinstance(activity, dict):
         raise BadActivity("An activity could not be read.")
     cid, date, step = activity.get("constituent_id"), activity.get("date"), activity.get("step")
     channel, result, notes = activity.get("channel"), activity.get("result"), activity.get("notes") or ""
-    if not isinstance(cid, str) or not re.match(r"^[A-Za-z0-9_-]{1,40}$", cid):
+    if not store.valid_donor_id(cid):
         raise BadActivity("The donor ID is missing or not valid.")
     if not isinstance(date, str) or not _ISO.match(date):
         raise BadActivity("The date must look like 2026-12-11.")
@@ -56,8 +55,12 @@ def _checked(activity: dict) -> dict:
         raise BadActivity("The channel must be called, emailed or mailed.")
     if result is not None and result not in RESULTS:
         raise BadActivity("The result must be no_answer, left_voicemail or spoke.")
-    if not isinstance(notes, str) or len(notes) > MAX_NOTES:
-        raise BadActivity("The notes are too long.")
+    if not isinstance(notes, str):
+        raise BadActivity("The notes could not be read.")
+    if len(notes) > MAX_NOTES:
+        if not cut_notes:
+            raise BadActivity(f"The notes are too long. Keep them to {MAX_NOTES} characters.")
+        notes = notes[:MAX_NOTES]
     given = activity.get("id")
     return {"id": given if isinstance(given, str) and re.match(r"^[A-Za-z0-9_-]{1,64}$", given) else uuid.uuid4().hex,
             "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel, "result": result, "notes": notes}
@@ -76,13 +79,30 @@ def add(activity: dict, path: Path = LOG_PATH) -> dict:
 
 
 def replace_all(activities: list, path: Path = LOG_PATH) -> int:
-    """Replaces the whole log with the screen's copy, so an Undo on screen is an undo here too. Every entry is checked."""
+    """Replaces the whole log with the screen's copy, so an Undo on screen is an undo here too.
+
+    Every entry is checked, and one entry that cannot be used is left out rather than stopping the whole log
+    from being saved: otherwise every call logged after it would be lost. Notes that are too long are cut to
+    the limit. Returns how many entries were saved (the caller can count the ones left out).
+    A list in which every entry is unusable replaces nothing (BadActivity)."""
     if not isinstance(activities, list) or len(activities) > MAX_ACTIVITIES:
         raise BadActivity("The activity log could not be read.")
-    cleaned = [_checked(a) for a in activities]
+    cleaned = []
+    for activity in activities:
+        try:
+            cleaned.append(_checked(activity, cut_notes=True))
+        except BadActivity:
+            continue
+    if activities and not cleaned:
+        raise BadActivity("None of the activities could be read, so the saved log was kept as it was.")
     with _lock:
         _save(cleaned, path)
     return len(cleaned)
+
+
+def ever_saved(path: Path = LOG_PATH) -> bool:
+    """True once the log has been written at least once, even if it is empty now."""
+    return path.exists()
 
 
 def clear(path: Path = LOG_PATH) -> int:

@@ -30,10 +30,11 @@ describe("the file check", () => {
     expect(checkFiles(readFiles([gifts, contacts])).missingRequired).toEqual(["Donors"]);
     expect(checkFiles(readFiles([])).missingRequired).toEqual(["Donors", "Gifts"]);
   });
-  test("a missing contact log loads, with a plain warning", () => {
+  // Changed: the tool's own activity log is the contact history, so a missing contact log is not a problem.
+  test("a missing contact log loads, with no warning", () => {
     const check = checkFiles(readFiles([donors, gifts]));
     expect(check.ok).toBe(true);
-    expect(check.cautions.join(" ")).toMatch(/contact log is missing/);
+    expect(check.cautions.join(" ")).not.toMatch(/contact log/i);
   });
   test("a file with a needed column missing counts as missing", () => {
     const broken = { name: "gifts.csv", text: gifts.text.replace("gift_date", "when") };
@@ -75,7 +76,8 @@ describe("the file check, for one workbook with a sheet per export (the Raiser's
     expect(noGifts.items.find((i) => i.kind === "gifts")!.note).toBe('"Export.xls" has no gift sheet. Without gifts nobody can be ranked.');
     const noContacts = checkFiles(readFiles([sheet(donors, "Constituents"), sheet(gifts, "Gifts")]));
     expect(noContacts.ok).toBe(true);
-    expect(noContacts.cautions.join(" ")).toMatch(/^"Export.xls" has no contact log sheet, so donors you reached recently/);
+    // Changed: a workbook with no contact log sheet is not a problem either.
+    expect(noContacts.cautions.join(" ")).not.toMatch(/contact log/i);
   });
   test("unreadable rows name the sheet", () => {
     const lines = gifts.text.split(/\r?\n/);

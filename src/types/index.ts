@@ -24,8 +24,12 @@ export interface Donor {
   /** null = the export did not say. Unknown never counts against a donor. */
   has_email: boolean | null;
   has_phone: boolean | null;
-  /** A blank or unreadable value is read as true, so nobody is asked by mistake. */
-  do_not_solicit: boolean;
+  /** true = do not ask for money. null (back end only) = the export left it blank: listed, with a warning to check. */
+  do_not_solicit: boolean | null;
+  /** From the export's solicit codes (back end only). "No phone calls" also clears the phone. */
+  do_not_call?: boolean | null;
+  do_not_email?: boolean | null;
+  do_not_mail?: boolean | null;
   assigned_to: string | null;
   monthly_status: MonthlyStatus | null;
   monthly_amount: number | null;
@@ -38,7 +42,8 @@ export interface Donor {
   email?: string | null;
 }
 
-export type GiftKind = "one_time" | "recurring" | "event" | "sponsorship" | "grant" | "in_kind" | "other";
+/** pledge, write_off and refund come from the back end's reader only. None of the three is money received. */
+export type GiftKind = "one_time" | "recurring" | "event" | "sponsorship" | "grant" | "in_kind" | "pledge" | "write_off" | "refund" | "other";
 
 export interface Gift {
   gift_id: string;
@@ -47,8 +52,13 @@ export interface Gift {
   /** Dollars. 0 for in-kind gifts: they count as engagement, not value. */
   amount: number;
   payment_method: string;
-  appeal_code: string | null;
-  fund: string | null;
+  /** The payment method sorted into a fixed set, e.g. "card", "stock" (back end only). */
+  method?: string | null;
+  /** false for a pledge, a write-off or an in-kind gift (back end only). Missing means it counts. */
+  counts_as_money?: boolean;
+  /** Not every export has these columns. */
+  appeal_code?: string | null;
+  fund?: string | null;
   /** The export's text, e.g. "In-kind food drive: 1578 lb". */
   gift_type: string;
   /** gift_type sorted into a fixed set. */
@@ -56,7 +66,7 @@ export interface Gift {
   /** Pounds, for food drive gifts. */
   in_kind_pounds: number | null;
   acknowledged: boolean;
-  acknowledged_on: IsoDate | null;
+  acknowledged_on?: IsoDate | null;
 }
 
 export interface Contact {
@@ -65,6 +75,10 @@ export interface Contact {
   staff_role: string;
   contact_type: string;
   outcome: string;
+  /** contact_type sorted into a fixed set: call, meeting, tour, email, mail, event or other (back end only). */
+  contact_kind?: string | null;
+  /** Did the contact reach the donor? null = the export did not say (back end only). */
+  reached?: boolean | null;
 }
 
 export type HomeValueBand = "under_200k" | "200k_400k" | "400k_700k" | "700k_1m" | "1m_2m" | "2m_plus";
@@ -97,6 +111,30 @@ export interface FileReport {
   skipped: number;
   /** Columns that were in the file and not kept. */
   droppedColumns: string[];
+  /** Which heading was read as which field, e.g. { gift_date: "Gift Date" } (back end only). */
+  columns?: Record<string, string>;
+  /** A one-file export: the donors were read from the gift rows too (back end only). */
+  alsoDonors?: boolean;
+}
+
+/**
+ * A table whose donor ID, gift date or gift amount column could not be recognised. The screen asks which
+ * column is which and saves the answer with PUT /column-map. Back end only.
+ */
+export interface ColumnQuestion {
+  fileName: string;
+  /** Identifies this export's set of headings. Sent back with the answer. */
+  signature: string;
+  /** The file's own headings, in order. */
+  headings: string[];
+  /** The first few rows, as text, in the same order as the headings. */
+  sampleRows: string[][];
+  /** The fields that could not be found, e.g. ["gift_date", "amount"]. */
+  missing: string[];
+  /** Plain names for those fields, e.g. { amount: "Gift amount" }. */
+  labels: Record<string, string>;
+  /** The back end's best guess for each field: { field: heading }. */
+  guesses: Record<string, string>;
 }
 
 /** Everything read from the dropped files. */
@@ -110,6 +148,10 @@ export interface DonorData {
   files: FileReport[];
   /** Plain sentences to show the person who dropped the files. */
   warnings: string[];
+  /** Words the reader did not know, by what they are: { gift_type: { "Cash Gift": 12 } }. Back end only. */
+  unrecognised?: Record<string, Record<string, number>>;
+  /** Tables it could not read without help. Back end only. */
+  columnQuestions?: ColumnQuestion[];
 }
 
 // -------------------------------------------------------------------- settings
@@ -118,8 +160,14 @@ export type RiskSituation = "card_failed" | "lapsed_two_years" | "lapsed_one_yea
 
 /** Every weight is a slider. Defaults: DEFAULT_SETTINGS in src/lib/logic. */
 export interface Settings {
-  /** Fixed "as of" date. Never the computer's clock. */
-  asOf: IsoDate;
+  /**
+   * The date the list is worked out for. "today" (the normal case) means the computer's date. A fixed date
+   * shows the list as it was on that day ("Show the list as of" in Settings).
+   */
+  asOf: IsoDate | "today";
+  /** true when staff picked the fixed date themselves. A fixed date saved without it came from an older
+   *  version, which set the date by itself, and is read as "today". */
+  asOfSetByHand?: boolean;
   risk: Record<RiskSituation, number>;
   /** Most the capacity factors can add, e.g. 0.5 = +50%. */
   capacityBoostCap: number;
@@ -196,14 +244,40 @@ export interface FactorNote {
   invented: boolean;
 }
 
-/** "Chance of giving by June: 69% (45 similar donors last year)". */
+/**
+ * What a group of similar donors did: "About 2 in 3 donors like this gave in the following 12 months (34 donors)".
+ * A group rate, never a prediction about one donor. Always shown with its window and its count.
+ */
 export interface Chance {
   /** 0 to 100, whole number. */
   percent: number;
-  /** How many similar donors last year the share is based on. Always show it. */
+  /** How many similar donors the share is based on. Always show it. */
   similarCount: number;
   /** Which donors counted as similar, in words. */
   basis: string;
+  /** How many of them gave (back end only). */
+  gaveCount?: number;
+  /** "about 2 in 3", "fewer than 1 in 20", "nearly all" (back end only). */
+  inWords?: string;
+  /** A 95% range, sent when the group is small (under 100 donors). null otherwise. Back end only. */
+  lowPercent?: number | null;
+  highPercent?: number | null;
+  /** "the following 12 months" (back end only). */
+  window?: string;
+  /** The date the group was counted from (back end only). */
+  lookBackDate?: IsoDate;
+  /** The back end's own full sentence. */
+  text?: string;
+}
+
+/** Why there is no group rate for anyone, when there is none. Back end only. */
+export interface ChanceStatus {
+  available: boolean;
+  why: string | null;
+  lookBackDate: IsoDate;
+  windowEnd: IsoDate;
+  window: string;
+  minimumGroup: number;
 }
 
 /** A starting point for a conversation, not a prediction. */
@@ -222,9 +296,9 @@ export interface RankedDonor {
   kind: DonorKind;
   /** 1 = first. Rank within the list it was built for. */
   rank: number;
-  /** The rank is by this. Python back end: Likelihood (chance to give) x Size (gift size, in dollars) / 100. Browser fallback: the earlier formula. */
+  /** The rank is by this. Python back end: Giving signals (Likelihood) x Gift size / 100. Browser fallback: the earlier formula. */
   priority: number;
-  /** Will they give? 0 to 100. Python back end only. */
+  /** "Giving signals": a weighted score from 0 to 100, not a percentage. Python back end only. */
   likelihood?: number;
   /** How much? 0 to 100. Python back end only. */
   size?: number;
@@ -232,21 +306,24 @@ export interface RankedDonor {
   categories?: Record<CategoryKey, CategoryScore>;
   /** Plain facts about the donor, worked out from the loaded files: label and value. Python back end only. */
   facts?: { label: string; value: string }[];
-  /** Median of their past one-time gifts, rounded. null when they have none. Python back end only. */
+  /** Median of their past one-time gifts (or all money gifts), rounded. null when unknown. Python back end only. */
   likelyGift?: number | null;
+  /** "one-time gifts" or "all money gifts". Python back end only. */
+  likelyGiftBasis?: string | null;
   /** Average given per fiscal year in the years they gave; monthly x 12 if higher. */
   yearlyValue: number;
   /** Where yearlyValue ranks among donors of the same kind, 0 to 100. */
   sizeAmongSimilar: number;
   situation: Situation;
+  /** The old card view's figures. The back end still sends them; they do not affect its rank. */
   riskWeight: number;
   capacityBoost: number;
   connectionBoost: number;
   factors: FactorNote[];
   /** null when there is no group of similar donors to count. */
   chance: Chance | null;
-  /** yearlyValue x chance. 0 when chance is null. */
-  expectedValue: number;
+  /** The group rate x the likely gift, in dollars. null (shown as "unknown", never $0) when either is unknown. */
+  expectedValue: number | null;
   /** One line: "Year-end giver, nothing yet this year". */
   reason: string;
   nextStep: NextStep;
@@ -260,6 +337,12 @@ export interface RankedDonor {
   lastContactDate: IsoDate | null;
   lastContactType: string | null;
   isNewDonor: boolean;
+  /** The quiet period after a contact ends on this date (back end only). */
+  quietUntil?: IsoDate | null;
+  /** Marked do not solicit, listed only to fix a failed card: do not ask for money (back end only). */
+  doNotAsk?: boolean;
+  /** The do-not-solicit cell was blank: check the record before asking (back end only). */
+  solicitUnknown?: boolean;
   /** Predictions from the Python engine. Absent when the engine is not running or has no history for this donor. */
   model?: ModelPrediction | null;
   /** From the donor file when it has the values. Python back end only. Never in the file for Claude. */
@@ -267,18 +350,22 @@ export interface RankedDonor {
   email?: string | null;
 }
 
-/** What the Python engine's models say about one donor. Learned from the loaded gift history. */
+/** The model's group for a donor: high = top tenth of today's donors, medium = the next 30%, low = the rest. */
+export type ModelBand = "high" | "medium" | "low";
+
+/** What the Python engine's model says about one donor. A rank and a band, never shown as a percentage. */
 export interface ModelPrediction {
-  /** Chance of a gift in the next 60 days, 0 to 100. */
-  chance60Pct: number;
-  /** Chance the donor has not stopped giving for good, 0 to 100. null when that model did not fit. */
-  stillActivePct: number | null;
+  band: ModelBand;
+  /** 1 = the donor the model thinks most likely to give in the next 60 days. */
+  rank: number;
+  /** How many donors were ranked. */
+  rankOf: number;
+  /** The back end's adjusted percentage, or null. The screen never shows it: use the band. */
+  chance60Pct?: number | null;
   /** Likely gift in the next 60 days if they give: low, likely, high. A range, not a promise. */
   giftLow?: number;
   giftLikely?: number;
   giftHigh?: number;
-  /** chance x likely gift, in dollars. */
-  expected60?: number;
 }
 
 /** How the model did when tested against the same date last year. Show it; never hide it. */
@@ -306,14 +393,43 @@ export interface ModelReport {
   why?: string;
   horizonDays?: number;
   trainingExamples?: number;
+  trainingDonors?: number;
+  /** What it learned from, in words. */
+  learnedFrom?: string;
+  usesContacts?: boolean;
+  contactsLogged?: number;
+  /** How it did when tested, in one plain sentence, e.g. "tested on 10 dates: better than a simple rule". */
+  verdict?: string;
+  /** The numbers behind the verdict, in words. */
+  verdictDetail?: string;
+  testedDates?: number;
+  /** "high = the top tenth of today's donors ...". */
+  bandsExplained?: string;
+  /** Whether the back end thinks its percentage is good enough to show. The screen shows bands either way. */
+  percentShown?: boolean;
+  percentWhy?: string;
+  whatMatteredMost?: string[];
+  scoredDonors?: number;
+  /** The most recent test date, in the older shape. */
   backTest?: ModelBackTest | null;
   backTestWhy?: string;
-  stillActiveModel?: boolean;
+}
+
+/** Which files arrived and which are missing. */
+export interface FileCheckReport {
+  ok: boolean;
+  missingRequired: string[];
+  summary: string;
+  cautions: string[];
+  items?: { kind: string; label: string; needed: "required" | "recommended" | "optional"; found: boolean; rows: number; skipped: number; fileName: string | null; note: string }[];
 }
 
 /** The full answer from the Python engine. `lists` has the same shape as the browser's own logic returns. */
 export interface EngineResult {
   engine: { name: string; version: string };
+  /** The date the lists were worked out for (today, unless a fixed date was asked for). */
+  asOf: IsoDate;
+  asOfIsToday: boolean;
   lists: CallLists;
   /** Every donor with a reason to contact, with nobody left out for a recent contact. For cards past the first column. */
   everyone: RankedDonor[];
@@ -321,9 +437,14 @@ export interface EngineResult {
   modelReport: ModelReport;
   files: FileReport[];
   /** Which files arrived and which are missing. When ok is false, nobody is ranked. */
-  fileCheck?: { ok: boolean; missingRequired: string[]; summary: string; cautions: string[] };
+  fileCheck: FileCheckReport;
+  /** Every note about the files and the ranking, in plain sentences. */
   warnings: string[];
   latestGiftDate: IsoDate | null;
+  /** The files as the back end read them. The screen uses these and does not read the files itself. */
+  data: DonorData;
+  /** Tables whose donor ID, gift date or amount column was not recognised: ask which column is which. */
+  needsColumns: ColumnQuestion[];
 }
 
 /** One card on the Thank first list. Not scored; shown first. */
@@ -365,6 +486,12 @@ export interface CallLists {
   gaveThisYearCount?: number;
   /** Every scored donor, best first, for sorting and for the column totals. */
   all: RankedDonor[];
+  /** The date the lists are for, and whether it is today. Python back end only. */
+  asOfIsToday?: boolean;
+  /** Notes from the ranking (the back end puts them in EngineResult.warnings too). Python back end only. */
+  warnings?: string[];
+  /** Why there is no group rate, when there is none. Python back end only. */
+  chanceStatus?: ChanceStatus;
   /** The formula in words, and the weights used. Python back end only. */
   formula?: string;
   weights?: CategoryWeights;

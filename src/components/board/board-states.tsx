@@ -32,8 +32,8 @@ export function BoardSkeleton() {
   );
 }
 
-/** Shown when no donor file is loaded, or when loading failed. */
-export function BoardMessage({ kind, detail, onLoadSample }: { kind: "empty" | "error"; detail?: string | null; onLoadSample: () => void }) {
+/** Shown when no export is loaded, or when loading failed. "Try again" asks the engine again from the start. */
+export function BoardMessage({ kind, detail, onLoadSample, onRetry }: { kind: "empty" | "error"; detail?: string | null; onLoadSample: () => void; onRetry: () => void }) {
   const error = kind === "error";
   return (
     <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-foreground/20 bg-muted/40 p-8">
@@ -41,13 +41,13 @@ export function BoardMessage({ kind, detail, onLoadSample }: { kind: "empty" | "
         <span className="flex size-10 items-center justify-center rounded-full bg-card ring-1 ring-border">
           {error ? <TriangleAlert className="size-5 text-amber-700 dark:text-amber-300" /> : <FolderOpen className="size-5 text-foreground/70" />}
         </span>
-        <h2 className="text-base font-semibold">{error ? "The donor files could not be loaded" : "No donors loaded yet"}</h2>
+        <h2 className="text-base font-semibold">{error ? "The list could not be shown" : "No donors loaded yet"}</h2>
         <p className="text-sm leading-6 text-muted-foreground">
           {error
-            ? (detail ?? "Something went wrong while reading the files.")
-            : "Drop your donor, gift and contact files anywhere on this page. The board fills in with who to contact first, and why."}
+            ? (detail ?? "Something went wrong while reading the export.")
+            : "Drop your Raiser's Edge export anywhere on this page. The board fills in with who to contact first, and why."}
         </p>
-        <Button variant="outline" size="lg" onClick={onLoadSample}>
+        <Button variant="outline" size="lg" onClick={error ? onRetry : onLoadSample}>
           {error ? "Try again" : "Load the sample data"}
         </Button>
       </div>

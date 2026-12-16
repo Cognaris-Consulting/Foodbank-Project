@@ -7,6 +7,7 @@ import { Clock, Mail, Phone, Send, TriangleAlert, UserRound, Users } from "lucid
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { TOUCH_LABEL, isDonatedStep, scoreBreakdown, stepColor, type BoardCard, type TouchKind } from "./pipeline";
+import { expectedDollarsText, groupRateText } from "./wording";
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number }>;
 
@@ -48,10 +49,10 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
   const { score, parts, formula } = scoreBreakdown(card.ranked);
   // Ordered by expected dollars: the bar and the figure show expected dollars, the formula's pieces stay below.
   const byExpected = card.orderedBy === "expected_value";
-  const measure = byExpected ? card.expectedValue : score;
-  const width = topScore > 0 ? Math.max(6, Math.round((measure / topScore) * 100)) : 0;
+  const measure = byExpected ? (card.expectedValue ?? 0) : score;
+  const width = topScore > 0 && measure > 0 ? Math.max(6, Math.round((measure / topScore) * 100)) : 0;
   const title = byExpected
-    ? `Expected ${dollars(card.expectedValue)}: chance of giving times the likely gift. Formula score ${score} (${formula}). Open the card to see why.`
+    ? `Expected ${expectedDollarsText(card.expectedValue)}: how often donors like this gave, times the likely gift. Formula score ${score} (${formula}). Open the card to see why.`
     : `Score ${score}: ${formula}. ${parts.map((p) => `${p.label} ${p.text}`).join(", ")}. Open the card to see why.`;
   return (
     <div className="mt-2" title={title}>
@@ -66,7 +67,7 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
           />
         </div>
         {byExpected ? (
-          <span className="text-right text-xs font-semibold whitespace-nowrap tabular-nums">Expected {dollars(card.expectedValue)}</span>
+          <span className="text-right text-xs font-semibold whitespace-nowrap tabular-nums">Expected {expectedDollarsText(card.expectedValue)}</span>
         ) : (
           <span className="w-7 text-right text-xs font-semibold tabular-nums">{score}</span>
         )}
@@ -158,15 +159,13 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
             </Tag>
           </span>
         )}
-        {card.chance && (
-          <span
-            className="ml-auto text-xs whitespace-nowrap text-muted-foreground"
-            title={`Chance of giving by June: ${card.chance.percent}% (${card.chance.similarCount} similar donors last year). ${card.chance.basis}`}
-          >
-            <span className="font-semibold text-foreground tabular-nums">{card.chance.percent}%</span> chance
-          </span>
-        )}
       </div>
+      {/* What donors like this one did: a group rate with its window and its count, never a chance for this donor. */}
+      {card.ranked && !donated && (
+        <p className="mt-2 line-clamp-2 text-[11px] leading-[15px] text-muted-foreground" title={card.chance ? `Similar means: ${card.chance.basis}. A count of what happened, not a promise about this donor.` : "There is not yet enough gift history to count how donors like this one gave."}>
+          {card.chance ? groupRateText(card.chance) : `Donors like this: ${groupRateText(null).toLowerCase()}`}
+        </p>
+      )}
     </div>
   );
 }

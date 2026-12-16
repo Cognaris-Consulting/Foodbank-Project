@@ -16,11 +16,15 @@ Build on the kind of computer you want the app for: a Mac build runs only on Mac
 Everything the tool remembers (the activity log, labels, settings, who is assigned to whom, and a copy of the export files loaded last) is kept in one folder:
 
 - **Mac:** `~/Library/Application Support/Donor Tool` (in Finder: Go menu, hold Option, Library, then Application Support, then Donor Tool)
-- **Windows:** `%APPDATA%\Donor Tool` (type that into the File Explorer address bar)
+- **Windows:** `%LOCALAPPDATA%\Donor Tool` (type that into the File Explorer address bar). This is the Local folder, not Roaming, so on a work network the donor data is never copied to a server or to other PCs.
 
 The folder also has a small `donor-tool.log`, which is useful if the app ever fails to start. Deleting or replacing the app does not touch this folder.
 
 This folder holds donor names and gift history. Keep it on the laptop, and treat any copy of it the same way you treat the export files.
+
+## Moving from the version run from source
+
+If staff already used the tool run from source (with `npm run dev`), their log, labels, settings and assignments are in the project's `backend` folder. To bring them into the app, start it the first time with `--import-from` and that folder (for example `"Donor Tool.app/Contents/MacOS/Donor Tool" --import-from ~/path/to/Foodbank-Project/backend`), or set `DONOR_TOOL_IMPORT_FROM` to it; the files are copied only while the app's data folder has none of its own, so nothing already there is replaced.
 
 ## Backing it up, or moving to a new laptop
 
@@ -40,7 +44,9 @@ Every laptop that runs the app has its own data. If two staff members each use t
 
 ## For developers
 
-- Entry point: `backend/app_main.py`. Options: `--browser` (use the web browser instead of a window), `--no-window` (serve only and print the address), `--port N`, `--self-test` (check every part loads, show nothing).
-- It listens on 127.0.0.1 only, port 8000, or the first free one from 8001 to 8010. If a copy is already open, a second double-click shows that one instead of starting another.
+- Entry point: `backend/app_main.py`. Options: `--browser` (use the web browser instead of a window), `--no-window` (serve only and print the address), `--port N`, `--self-test` (check every part loads, show nothing; a Windows build has no console, so it writes its results to `donor-tool-self-test.log` in the data folder), `--import-from FOLDER` (see above).
+- It listens on 127.0.0.1 only, port 8000, or the first free one from 8001 to 8010. Only one copy runs at a time. On a Mac, double-clicking the app while it is open just brings its window forward. On Windows, a second launch brings the open window forward if it can and then quits; it never opens a second window, because two windows would save over each other's work.
+- It answers only its own page. A request that another website makes the browser send is refused (403), and the installed app does not accept the development screen on port 3000 either.
+- When the window closes, the app waits up to 1.5 seconds for saves still on their way before it stops. If a change cannot be saved, the board shows a warning ("Your changes are not being saved") until a later change gets through.
 - `DONOR_TOOL_DATA_DIR` points it at another data folder (handy for testing with a clean slate).
 - Packaging: `packaging/donor-tool.spec` (PyInstaller), `packaging/requirements-app.txt` (build tools only).
