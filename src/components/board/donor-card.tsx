@@ -43,7 +43,7 @@ function Amount({ card }: { card: BoardCard }) {
 }
 
 /** The formula's score as a bar, with the pieces behind it, so the order of the list explains itself. */
-function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
+function ScoreMeter({ card, topScore, still }: { card: BoardCard; topScore: number; still: boolean }) {
   if (!card.ranked || card.rank === null) return null;
   const { score, parts, formula } = scoreBreakdown(card.ranked);
   // Ordered by expected dollars: the bar and the figure show expected dollars, the formula's pieces stay below.
@@ -56,11 +56,11 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
   return (
     <div className="mt-2" title={title}>
       <div className="flex items-center gap-2">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
           <motion.div
             className="h-full rounded-full"
             style={{ background: `linear-gradient(90deg, color-mix(in oklab, ${stepColor(card.step)} 55%, var(--card)), ${stepColor(card.step)})` }}
-            initial={{ width: 0 }}
+            initial={still ? false : { width: 0 }}
             animate={{ width: `${width}%` }}
             transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           />
@@ -91,17 +91,20 @@ function overdueStyle(heat: number): CSSProperties {
   };
 }
 
-/** What a card looks like. Used on the board and for the copy that follows the pointer while dragging. */
-export function CardFace({ card, topCount, topScore = 0, lifted = false }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean }) {
+/**
+ * What a card looks like. Used on the board and for the copy that follows the pointer while dragging.
+ * `lifted` gives it the shadow of a card in the air. `still` draws the score bar at full length straight away.
+ */
+export function CardFace({ card, topCount, topScore = 0, lifted = false, still = false }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean; still?: boolean }) {
   const donated = isDonatedStep(card.step);
   const top = card.rank !== null && card.rank <= topCount;
   return (
     <div
-      style={card.overdue ? overdueStyle(card.overdue.heat) : undefined}
+      style={{ "--step": stepColor(card.step), ...(card.overdue ? overdueStyle(card.overdue.heat) : null) } as CSSProperties}
       className={cn(
-        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 pb-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
-        "group-hover/donor:-translate-y-0.5 group-hover/donor:border-foreground/20 group-hover/donor:shadow-[0_8px_20px_-8px_rgb(0_0_0/0.18)]",
-        lifted && "scale-[1.03] rotate-[1.5deg] border-foreground/20 shadow-[0_22px_44px_-12px_rgb(0_0_0/0.32)]",
+        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 pb-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
+        "group-hover/donor:-translate-y-0.5 group-hover/donor:border-[color-mix(in_oklab,var(--step)_45%,var(--border))] group-hover/donor:shadow-[0_12px_26px_-10px_color-mix(in_oklab,var(--step)_55%,transparent),0_2px_6px_-2px_rgb(0_0_0/0.08)]",
+        lifted && "border-[color-mix(in_oklab,var(--step)_50%,var(--border))] shadow-[0_24px_48px_-12px_color-mix(in_oklab,var(--step)_45%,transparent),0_10px_24px_-10px_rgb(0_0_0/0.3)]",
       )}
     >
       <div className="flex items-center gap-2">
@@ -109,8 +112,16 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
           <span
             className={cn(
               "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums",
-              top ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
+              top ? "text-white" : "bg-muted text-muted-foreground",
             )}
+            style={
+              top
+                ? {
+                    background: "linear-gradient(135deg, var(--step), color-mix(in oklab, var(--step) 70%, black))",
+                    boxShadow: "0 2px 8px -2px color-mix(in oklab, var(--step) 70%, transparent)",
+                  }
+                : undefined
+            }
             aria-label={`Rank ${card.rank}`}
           >
             {card.rank}
@@ -122,7 +133,7 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
         <Amount card={card} />
       </div>
       <p className={cn("mt-1.5 line-clamp-2 text-[13px] leading-[18px]", donated ? "font-medium text-leaf-ink" : "text-foreground/75")}>{card.statusLine}</p>
-      <ScoreMeter card={card} topScore={topScore} />
+      <ScoreMeter card={card} topScore={topScore} still={still} />
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {card.bigGift && (
           <Tag tone="good" icon={Phone} title="A gift at or above the thank-you call threshold in Settings">
@@ -176,11 +187,17 @@ export const DonorCard = memo(function DonorCard({
   card,
   topCount,
   topScore,
+  dim = false,
+  landed = false,
   onOpen,
 }: {
   card: BoardCard;
   topCount: number;
   topScore: number;
+  /** Faded: its copy is in the air, or still on the way to this place. */
+  dim?: boolean;
+  /** Just dropped into this column: a ring in the column's colour pulses once around it. */
+  landed?: boolean;
   onOpen: (key: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: card.key, data: { constituentId: card.constituentId, step: card.step } });
@@ -189,6 +206,7 @@ export const DonorCard = memo(function DonorCard({
       ref={setNodeRef}
       {...listeners}
       {...attributes}
+      data-card={card.key}
       role="button"
       tabIndex={0}
       aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} ${card.overdue ? card.overdue.label + ". " : ""}${card.owner ? `Assigned to ${card.owner}. ` : ""}Open to log what happened.`}
@@ -200,11 +218,21 @@ export const DonorCard = memo(function DonorCard({
         }
       }}
       className={cn(
-        "group/donor cursor-pointer touch-manipulation rounded-xl outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-2 focus-visible:ring-offset-muted",
-        isDragging && "opacity-30",
+        "group/donor relative cursor-pointer touch-manipulation rounded-xl outline-none transition-opacity duration-200 select-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-2 focus-visible:ring-offset-muted",
+        (isDragging || dim) && "opacity-30",
       )}
     >
       <CardFace card={card} topCount={topCount} topScore={topScore} />
+      {landed && (
+        <motion.span
+          aria-hidden
+          initial={{ opacity: 0.95, scale: 1 }}
+          animate={{ opacity: 0, scale: 1.045 }}
+          transition={{ duration: 0.65, ease: "easeOut" }}
+          style={{ "--step": stepColor(card.step) } as CSSProperties}
+          className="pointer-events-none absolute inset-0 rounded-xl shadow-[0_0_0_2px_var(--step),0_0_22px_2px_color-mix(in_oklab,var(--step)_55%,transparent)]"
+        />
+      )}
     </div>
   );
 });
