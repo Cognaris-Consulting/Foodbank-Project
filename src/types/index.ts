@@ -24,8 +24,12 @@ export interface Donor {
   /** null = the export did not say. Unknown never counts against a donor. */
   has_email: boolean | null;
   has_phone: boolean | null;
-  /** A blank or unreadable value is read as true, so nobody is asked by mistake. */
-  do_not_solicit: boolean;
+  /** true = do not ask for money. null (back end only) = the export left it blank: listed, with a warning to check. */
+  do_not_solicit: boolean | null;
+  /** From the export's solicit codes (back end only). "No phone calls" also clears the phone. */
+  do_not_call?: boolean | null;
+  do_not_email?: boolean | null;
+  do_not_mail?: boolean | null;
   assigned_to: string | null;
   monthly_status: MonthlyStatus | null;
   monthly_amount: number | null;
@@ -38,7 +42,8 @@ export interface Donor {
   email?: string | null;
 }
 
-export type GiftKind = "one_time" | "recurring" | "event" | "sponsorship" | "grant" | "in_kind" | "other";
+/** pledge, write_off and refund come from the back end's reader only. None of the three is money received. */
+export type GiftKind = "one_time" | "recurring" | "event" | "sponsorship" | "grant" | "in_kind" | "pledge" | "write_off" | "refund" | "other";
 
 export interface Gift {
   gift_id: string;
@@ -47,8 +52,13 @@ export interface Gift {
   /** Dollars. 0 for in-kind gifts: they count as engagement, not value. */
   amount: number;
   payment_method: string;
-  appeal_code: string | null;
-  fund: string | null;
+  /** The payment method sorted into a fixed set, e.g. "card", "stock" (back end only). */
+  method?: string | null;
+  /** false for a pledge, a write-off or an in-kind gift (back end only). Missing means it counts. */
+  counts_as_money?: boolean;
+  /** Not every export has these columns. */
+  appeal_code?: string | null;
+  fund?: string | null;
   /** The export's text, e.g. "In-kind food drive: 1578 lb". */
   gift_type: string;
   /** gift_type sorted into a fixed set. */
@@ -56,7 +66,7 @@ export interface Gift {
   /** Pounds, for food drive gifts. */
   in_kind_pounds: number | null;
   acknowledged: boolean;
-  acknowledged_on: IsoDate | null;
+  acknowledged_on?: IsoDate | null;
 }
 
 export interface Contact {
@@ -65,6 +75,10 @@ export interface Contact {
   staff_role: string;
   contact_type: string;
   outcome: string;
+  /** contact_type sorted into a fixed set: call, meeting, tour, email, mail, event or other (back end only). */
+  contact_kind?: string | null;
+  /** Did the contact reach the donor? null = the export did not say (back end only). */
+  reached?: boolean | null;
 }
 
 export type HomeValueBand = "under_200k" | "200k_400k" | "400k_700k" | "700k_1m" | "1m_2m" | "2m_plus";
@@ -97,6 +111,32 @@ export interface FileReport {
   skipped: number;
   /** Columns that were in the file and not kept. */
   droppedColumns: string[];
+  /** Which heading was read as which field, e.g. { gift_date: "Gift Date" } (back end only). */
+  columns?: Record<string, string>;
+  /** A one-file export: the donors were read from the gift rows too (back end only). */
+  alsoDonors?: boolean;
+}
+
+/**
+ * A table whose donor ID, gift date or gift amount column could not be recognised. The screen asks which
+ * column is which and saves the answer with PUT /column-map. Back end only.
+ */
+export interface ColumnQuestion {
+  fileName: string;
+  /** Identifies this export's set of headings. Sent back with the answer. */
+  signature: string;
+  /** The file's own headings, in order. */
+  headings: string[];
+  /** The first few rows, as text, in the same order as the headings. */
+  sampleRows: string[][];
+  /** The fields that could not be found, e.g. ["gift_date", "amount"]. */
+  missing: string[];
+  /** Plain names for those fields, e.g. { amount: "Gift amount" }. */
+  labels: Record<string, string>;
+  /** The optional fields the back end offers beside the missing ones (gift tables). */
+  optional?: string[];
+  /** The back end's best guess for each field: { field: heading }. */
+  guesses: Record<string, string>;
 }
 
 /** Everything read from the dropped files. */
@@ -110,6 +150,10 @@ export interface DonorData {
   files: FileReport[];
   /** Plain sentences to show the person who dropped the files. */
   warnings: string[];
+  /** Words the reader did not know, by what they are: { gift_type: { "Cash Gift": 12 } }. Back end only. */
+  unrecognised?: Record<string, Record<string, number>>;
+  /** Tables it could not read without help. Back end only. */
+  columnQuestions?: ColumnQuestion[];
 }
 
 // -------------------------------------------------------------------- settings
@@ -118,8 +162,14 @@ export type RiskSituation = "card_failed" | "lapsed_two_years" | "lapsed_one_yea
 
 /** Every weight is a slider. Defaults: DEFAULT_SETTINGS in src/lib/logic. */
 export interface Settings {
-  /** Fixed "as of" date. Never the computer's clock. */
-  asOf: IsoDate;
+  /**
+   * The date the list is worked out for. "today" (the normal case) means the computer's date. A fixed date
+   * shows the list as it was on that day ("Show the list as of" in Settings).
+   */
+  asOf: IsoDate | "today";
+  /** true when staff picked the fixed date themselves. A fixed date saved without it came from an older
+   *  version, which set the date by itself, and is read as "today". */
+  asOfSetByHand?: boolean;
   risk: Record<RiskSituation, number>;
   /** Most the capacity factors can add, e.g. 0.5 = +50%. */
   capacityBoostCap: number;
@@ -181,8 +231,19 @@ export interface CategoryScore {
 
 export type ListName = "thank_first" | "this_week" | "for_director" | "gave_this_year";
 /** Why a donor is listed. "gave_this_year": they have given this year and, after a rest, could be asked again. */
-export type Situation = RiskSituation | "gave_this_year" | "lapsed_longer";
+/** "promised" (back end only): listed only because the donor said they would give and the follow-up date has come. */
+export type Situation = RiskSituation | "gave_this_year" | "lapsed_longer" | "promised";
 export type NextStep = "call" | "email" | "card";
+
+/** The suggested next step for one donor, worked out from the contacts and the activity log (back end only). */
+export interface NextStepDetail {
+  /** "wait": nothing to do yet (for example, waiting on a promise). */
+  action: NextStep | "wait";
+  /** One line, e.g. "Call again: one voicemail so far". */
+  text: string;
+  /** Why, in a sentence. Not on short rows (lists.all, everyoneElse): it comes with GET /donor/{id}. */
+  why?: string;
+}
 export type FactorGroup = "capacity" | "connection" | "momentum";
 
 /** One thing that moved a donor's score, in words staff can read. */
@@ -196,14 +257,40 @@ export interface FactorNote {
   invented: boolean;
 }
 
-/** "Chance of giving by June: 69% (45 similar donors last year)". */
+/**
+ * What a group of similar donors did: "About 2 in 3 donors like this gave in the following 12 months (34 donors)".
+ * A group rate, never a prediction about one donor. Always shown with its window and its count.
+ */
 export interface Chance {
   /** 0 to 100, whole number. */
   percent: number;
-  /** How many similar donors last year the share is based on. Always show it. */
+  /** How many similar donors the share is based on. Always show it. */
   similarCount: number;
   /** Which donors counted as similar, in words. */
   basis: string;
+  /** How many of them gave (back end only). */
+  gaveCount?: number;
+  /** "about 2 in 3", "fewer than 1 in 20", "nearly all" (back end only). */
+  inWords?: string;
+  /** A 95% range, sent when the group is small (under 100 donors). null otherwise. Back end only. */
+  lowPercent?: number | null;
+  highPercent?: number | null;
+  /** "the following 12 months" (back end only). */
+  window?: string;
+  /** The date the group was counted from (back end only). */
+  lookBackDate?: IsoDate;
+  /** The back end's own full sentence. */
+  text?: string;
+}
+
+/** Why there is no group rate for anyone, when there is none. Back end only. */
+export interface ChanceStatus {
+  available: boolean;
+  why: string | null;
+  lookBackDate: IsoDate;
+  windowEnd: IsoDate;
+  window: string;
+  minimumGroup: number;
 }
 
 /** A starting point for a conversation, not a prediction. */
@@ -222,9 +309,9 @@ export interface RankedDonor {
   kind: DonorKind;
   /** 1 = first. Rank within the list it was built for. */
   rank: number;
-  /** The rank is by this. Python back end: Likelihood (chance to give) x Size (gift size, in dollars) / 100. Browser fallback: the earlier formula. */
+  /** The rank is by this. Python back end: Giving signals (Likelihood) x Gift size / 100. Browser fallback: the earlier formula. */
   priority: number;
-  /** Will they give? 0 to 100. Python back end only. */
+  /** "Giving signals": a weighted score from 0 to 100, not a percentage. Python back end only. */
   likelihood?: number;
   /** How much? 0 to 100. Python back end only. */
   size?: number;
@@ -232,21 +319,24 @@ export interface RankedDonor {
   categories?: Record<CategoryKey, CategoryScore>;
   /** Plain facts about the donor, worked out from the loaded files: label and value. Python back end only. */
   facts?: { label: string; value: string }[];
-  /** Median of their past one-time gifts, rounded. null when they have none. Python back end only. */
+  /** Median of their past one-time gifts (or all money gifts), rounded. null when unknown. Python back end only. */
   likelyGift?: number | null;
+  /** "one-time gifts" or "all money gifts". Python back end only. */
+  likelyGiftBasis?: string | null;
   /** Average given per fiscal year in the years they gave; monthly x 12 if higher. */
   yearlyValue: number;
   /** Where yearlyValue ranks among donors of the same kind, 0 to 100. */
   sizeAmongSimilar: number;
   situation: Situation;
+  /** The old card view's figures. The back end still sends them; they do not affect its rank. */
   riskWeight: number;
   capacityBoost: number;
   connectionBoost: number;
   factors: FactorNote[];
   /** null when there is no group of similar donors to count. */
   chance: Chance | null;
-  /** yearlyValue x chance. 0 when chance is null. */
-  expectedValue: number;
+  /** The group rate x the likely gift, in dollars. null (shown as "unknown", never $0) when either is unknown. */
+  expectedValue: number | null;
   /** One line: "Year-end giver, nothing yet this year". */
   reason: string;
   nextStep: NextStep;
@@ -260,25 +350,111 @@ export interface RankedDonor {
   lastContactDate: IsoDate | null;
   lastContactType: string | null;
   isNewDonor: boolean;
+  /** The quiet period after a contact ends on this date (back end only). */
+  quietUntil?: IsoDate | null;
+  /** Marked do not solicit, listed only to fix a failed card: do not ask for money (back end only). */
+  doNotAsk?: boolean;
+  /** The do-not-solicit cell was blank: check the record before asking (back end only). */
+  solicitUnknown?: boolean;
   /** Predictions from the Python engine. Absent when the engine is not running or has no history for this donor. */
   model?: ModelPrediction | null;
   /** From the donor file when it has the values. Python back end only. Never in the file for Claude. */
   phone?: string | null;
   email?: string | null;
+  /** The suggested next step, with why (back end only). */
+  nextStepDetail?: NextStepDetail | null;
+  /** Up to three sentences to use on the call (back end only). Empty: nothing to show. Not on short rows: it
+   *  comes with GET /donor/{id} when the card is opened. */
+  talkingPoints?: string[];
+  /** true: they said they would give, the follow-up date has come and no gift yet. Shown first in To contact. */
+  promiseDue?: boolean;
+  /** The day they said they would give, and the day to follow up. null when there is no open promise. */
+  promisedOn?: IsoDate | null;
+  followUpOn?: IsoDate | null;
+  /** true on a short row: facts, factors and the scoring items come from GET /donor/{id} when the card is opened. */
+  detailOmitted?: boolean;
 }
 
-/** What the Python engine's models say about one donor. Learned from the loaded gift history. */
+/** A donor waiting on a promise: before the follow-up date they are off To contact (lists.waiting, back end only). */
+export interface WaitingOnPromise {
+  constituent_id: string;
+  display_name: string;
+  constituent_type: ConstituentType;
+  promisedOn: IsoDate;
+  followUpOn: IsoDate;
+  /** Where the promise was recorded: logged on this board, or in the export's contact log. */
+  source: "board" | "export";
+  /** "Said on Nov 1, 2026 they would give; follow up on Nov 20, 2026." */
+  text: string;
+  nextStepDetail?: NextStepDetail | null;
+}
+
+/** One gift that arrived since the last import (back end only). */
+export interface NewGift {
+  constituent_id: string;
+  display_name: string | null;
+  gift_id: string;
+  gift_date: IsoDate;
+  amount: number;
+  firstSeen: IsoDate;
+  forCeo: boolean;
+  thanked: boolean;
+  wasContacted: boolean;
+}
+
+/** The new gifts in one sentence, with the counts behind it (back end only). null for the sample. */
+export interface NewGiftsSummary {
+  count: number;
+  total: number;
+  forCeo: number;
+  since: IsoDate | null;
+  bigGiftAmount: number;
+  /** Gifts first seen at an earlier import and still not thanked (not counted in count, total or forCeo). */
+  earlierCount?: number;
+  earlierTotal?: number;
+  /** "2 new gifts since yesterday, $1,550 in all, 1 for a thank-you call from the CEO, plus 1 earlier gift still to thank." */
+  text: string;
+}
+
+/** One donor with new gifts, for a card in the Donated column even if they were never contacted (back end only). */
+export interface NewGiftDonor {
+  constituent_id: string;
+  display_name: string | null;
+  constituent_type: ConstituentType;
+  kind: DonorKind;
+  phone: string | null;
+  email: string | null;
+  hasPhone: boolean | null;
+  hasEmail: boolean | null;
+  /** The latest new gift. */
+  giftDate: IsoDate;
+  /** Their new gifts added up. */
+  givenSince: number;
+  giftCount: number;
+  /** At or above the thank-you call amount: the CEO calls. */
+  bigGift: boolean;
+  /** Every one of their new gifts has been thanked. */
+  thanked: boolean;
+  wasContacted: boolean;
+  doNotSolicit: boolean | null;
+}
+
+/** The model's group for a donor: high = top tenth of today's donors, medium = the next 30%, low = the rest. */
+export type ModelBand = "high" | "medium" | "low";
+
+/** What the Python engine's model says about one donor. A rank and a band, never shown as a percentage. */
 export interface ModelPrediction {
-  /** Chance of a gift in the next 60 days, 0 to 100. */
-  chance60Pct: number;
-  /** Chance the donor has not stopped giving for good, 0 to 100. null when that model did not fit. */
-  stillActivePct: number | null;
+  band: ModelBand;
+  /** 1 = the donor the model thinks most likely to give in the next 60 days. */
+  rank: number;
+  /** How many donors were ranked. */
+  rankOf: number;
+  /** The back end's adjusted percentage, or null. The screen never shows it: use the band. */
+  chance60Pct?: number | null;
   /** Likely gift in the next 60 days if they give: low, likely, high. A range, not a promise. */
   giftLow?: number;
   giftLikely?: number;
   giftHigh?: number;
-  /** chance x likely gift, in dollars. */
-  expected60?: number;
 }
 
 /** How the model did when tested against the same date last year. Show it; never hide it. */
@@ -306,24 +482,69 @@ export interface ModelReport {
   why?: string;
   horizonDays?: number;
   trainingExamples?: number;
+  trainingDonors?: number;
+  /** What it learned from, in words. */
+  learnedFrom?: string;
+  usesContacts?: boolean;
+  contactsLogged?: number;
+  /** How it did when tested, in one plain sentence, e.g. "tested on 10 dates: better than a simple rule". */
+  verdict?: string;
+  /** The numbers behind the verdict, in words. */
+  verdictDetail?: string;
+  testedDates?: number;
+  /** "high = the top tenth of today's donors ...". */
+  bandsExplained?: string;
+  /** Whether the back end thinks its percentage is good enough to show. The screen shows bands either way. */
+  percentShown?: boolean;
+  percentWhy?: string;
+  whatMatteredMost?: string[];
+  scoredDonors?: number;
+  /** The most recent test date, in the older shape. */
   backTest?: ModelBackTest | null;
   backTestWhy?: string;
-  stillActiveModel?: boolean;
+}
+
+/** Which files arrived and which are missing. */
+export interface FileCheckReport {
+  ok: boolean;
+  missingRequired: string[];
+  summary: string;
+  cautions: string[];
+  items?: { kind: string; label: string; needed: "required" | "recommended" | "optional"; found: boolean; rows: number; skipped: number; fileName: string | null; note: string }[];
 }
 
 /** The full answer from the Python engine. `lists` has the same shape as the browser's own logic returns. */
 export interface EngineResult {
   engine: { name: string; version: string };
+  /** The date the lists were worked out for (today, unless a fixed date was asked for). */
+  asOf: IsoDate;
+  asOfIsToday: boolean;
   lists: CallLists;
-  /** Every donor with a reason to contact, with nobody left out for a recent contact. For cards past the first column. */
-  everyone: RankedDonor[];
+  /** Older back ends: every donor with a reason to contact, with nobody left out for a recent contact. */
+  everyone?: RankedDonor[];
+  /** Short rows for the donors left off lists.all only for the quiet period (or waiting on a promise). lists.all plus
+   *  these is everyone with a reason to contact. For cards past the first column. */
+  everyoneElse?: RankedDonor[];
+  /** Gifts since the last import, largest first (back end only). */
+  newGifts?: NewGift[];
+  newGiftsSummary?: NewGiftsSummary | null;
+  /** One row per donor with new gifts, largest first, for the Donated column. */
+  newGiftDonors?: NewGiftDonor[];
+  /** A new export failed its check, and the files loaded before are still in use. */
+  keptEarlierFiles?: boolean;
   tracking: TrackingCount[];
   modelReport: ModelReport;
   files: FileReport[];
   /** Which files arrived and which are missing. When ok is false, nobody is ranked. */
-  fileCheck?: { ok: boolean; missingRequired: string[]; summary: string; cautions: string[] };
+  fileCheck: FileCheckReport;
+  /** Every note about the files and the ranking, in plain sentences. */
   warnings: string[];
   latestGiftDate: IsoDate | null;
+  /** The files as the back end read them. The screen uses these and does not read the files itself. Not sent by
+   *  /rank (the files do not change with the settings): keep the copy from the load (see withEngineData). */
+  data: DonorData;
+  /** Tables whose donor ID, gift date or amount column was not recognised: ask which column is which. */
+  needsColumns: ColumnQuestion[];
 }
 
 /** One card on the Thank first list. Not scored; shown first. */
@@ -352,6 +573,8 @@ export interface LeftOut {
   /** Gave within the rest period (six months), so not asked again yet. */
   gaveRecently?: number;
   noSituation: number;
+  /** Waiting on a promise until its follow-up date (back end only). */
+  waitingOnPromise?: number;
 }
 
 export interface CallLists {
@@ -365,6 +588,14 @@ export interface CallLists {
   gaveThisYearCount?: number;
   /** Every scored donor, best first, for sorting and for the column totals. */
   all: RankedDonor[];
+  /** Donors waiting on a promise, soonest follow-up first (back end only). */
+  waiting?: WaitingOnPromise[];
+  /** The date the lists are for, and whether it is today. Python back end only. */
+  asOfIsToday?: boolean;
+  /** Notes from the ranking (the back end puts them in EngineResult.warnings too). Python back end only. */
+  warnings?: string[];
+  /** Why there is no group rate, when there is none. Python back end only. */
+  chanceStatus?: ChanceStatus;
   /** The formula in words, and the weights used. Python back end only. */
   formula?: string;
   weights?: CategoryWeights;
@@ -384,6 +615,8 @@ export interface TrackingCount {
 
 export type Channel = "called" | "emailed" | "mailed";
 export type CallResult = "no_answer" | "left_voicemail" | "spoke";
+/** What can be logged: a call's result, or "promised" (the donor said they will give later). */
+export type LogResult = CallResult | "promised";
 
 /** One logged move or contact. Kept in the browser only. */
 export interface Activity {
@@ -393,7 +626,9 @@ export interface Activity {
   /** The column the card is in after this activity. */
   step: string;
   channel: Channel | null;
-  result: CallResult | null;
+  result: LogResult | null;
+  /** With result "promised": the day to follow up. Without it the back end uses 30 days after the contact. */
+  follow_up_on?: IsoDate | null;
   notes: string;
 }
 

@@ -29,7 +29,12 @@ said = " ".join(bad.warnings).lower()
 
 
 def total(data, cid):
-    return round(sum(g["amount"] for g in data.gifts if g["constituent_id"].strip().upper() == cid), 2)
+    """Gifts received. A refund row is kept apart (kind "refund", negative amount) and is not a gift."""
+    return round(sum(g["amount"] for g in data.gifts if g["constituent_id"].strip().upper() == cid and g.get("kind") != "refund"), 2)
+
+
+def refunded(data, cid):
+    return round(sum(g["amount"] for g in data.gifts if g["constituent_id"].strip().upper() == cid and g.get("kind") == "refund"), 2)
 
 
 def same(cid):
@@ -63,7 +68,10 @@ CHECKS = [
     ("15   Same gift twice: counted once", lambda: same("T0005")),
     ("16   Same gift ID, two amounts: warns", lambda: same("T0010") and "gift" in said and ("more than once" in said or "disagree" in said or "twice" in said)),
     ("17-20 Impossible or blank dates and amounts: left out", lambda: same("T0013") and same("T0015") and "could not be read" in said),
-    ("21   Refund: not counted as a gift", lambda: same("T0016")),
+    # The rule changed in December 2026: a refund is kept as a negative "refund" row and taken off the donor's
+    # giving (netted), never counted as a gift, and the warnings say so.
+    ("21   Refund: not counted as a gift, taken off giving, said", lambda: same("T0016") and refunded(bad, "T0016") == -100.0
+     and refunded(good, "T0016") == 0 and "refund" in said),
     ("22   Gift dated 2062: left out", lambda: same("T0017") and bad.latest_gift_date == good.latest_gift_date),
     ("23-24 Gift with no known donor: left out", lambda: "not in the donor file" in said),
     ("25   Blank 'acknowledged': not listed as needing thanks", lambda: all(t["constituent_id"] != "T0021" for t in bad_lists["thankFirst"])),

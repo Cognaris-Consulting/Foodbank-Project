@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronDown, Clock, Copy, Mail, Phone, PhoneCall, PhoneMissed, Send, TriangleAlert, UserRound, Voicemail, X } from "lucide-react";
-import { animate, motion, useReducedMotion } from "motion/react";
-import type { CallResult, Channel, RankedDonor } from "@/types";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type RefObject, type CSSProperties, type ReactNode } from "react";
+import { ArrowRight, CalendarClock, Check, ChevronDown, Clock, Copy, Gift, Mail, MessageCircle, Phone, TriangleAlert, Undo2, UserRound, X } from "lucide-react";
+import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
+import type { Channel, IsoDate, LogResult, ModelReport, RankedDonor } from "@/types";
 import { dollars } from "@/lib/logic";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -11,30 +11,27 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
-import { NOBODY, STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry, type ScorePart } from "./pipeline";
+import { NOBODY, STEP_DONATED, STEP_THANKED, dayMonth, isDonatedStep, promiseDates, scoreBreakdown, stepColor, stepLabel, type BoardCard, type HistoryEntry, type ScorePart } from "./pipeline";
+import { NO_GROUP_RATE, expectedDollarsText, groupRateText, inWords, modelBandText, modelVerdictText } from "./wording";
+import { withDetail } from "./engine-answer";
+import { LOG_OPTIONS, NEXT_STEP_ICON, logOption, type LogKey } from "./log-choices";
 
-interface Outcome {
-  key: string;
-  channel: Channel;
-  result: CallResult | null;
+/** One click on "What happened?" (or on a card's small buttons). */
+export interface LogChoice {
+  key: LogKey;
+  channel: Channel | null;
+  result: LogResult | null;
+  notes: string;
+  /** "spoke by phone", for the toast. */
   label: string;
-  icon: ComponentType<{ className?: string }>;
+  /** With "Will give later": the day to follow up. */
+  followUpOn?: IsoDate | null;
 }
 
-/** The five things that can have happened, straight from the plan. */
-const OUTCOMES: Outcome[] = [
-  { key: "no_answer", channel: "called", result: "no_answer", label: "Called: no answer", icon: PhoneMissed },
-  { key: "left_voicemail", channel: "called", result: "left_voicemail", label: "Called: left voicemail", icon: Voicemail },
-  { key: "spoke", channel: "called", result: "spoke", label: "Called: spoke", icon: PhoneCall },
-  { key: "emailed", channel: "emailed", result: null, label: "Emailed", icon: Mail },
-  { key: "mailed", channel: "mailed", result: null, label: "Mailed a card or letter", icon: Send },
-];
-
-export interface LogChoice {
-  channel: Channel;
-  result: CallResult | null;
-  notes: string;
-  label: string;
+/** The choice for a log key, with notes. */
+export function logChoice(key: LogKey, notes = "", followUpOn: IsoDate | null = null): LogChoice {
+  const o = logOption(key);
+  return { key, channel: o.channel, result: o.result, notes, label: o.logged, ...(followUpOn ? { followUpOn } : {}) };
 }
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -163,15 +160,22 @@ function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; ra
         <div className="flex items-start justify-between gap-4">
           <div>
             <Heading>{`#${rank} by expected dollars`}</Heading>
-            <p className="mt-1 text-xs text-muted-foreground">Ordered by expected dollars: chance of giving × {giftLabel}, highest first.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Ordered by expected dollars: how often donors like this gave × {giftLabel}, highest first. Unknown goes last.</p>
           </div>
           <ScoreBadge label="expected">
-            <CountUp value={ranked.expectedValue} format={dollars} delay={0.3} />
+            {/* Unknown stays a word; a known figure counts up, rounded the same way as everywhere else. */}
+            {ranked.expectedValue === null || !Number.isFinite(ranked.expectedValue) ? expectedDollarsText(ranked.expectedValue) : <CountUp value={ranked.expectedValue} format={expectedDollarsText} delay={0.3} />}
           </ScoreBadge>
         </div>
         <p className="mt-3.5 text-[13px] tabular-nums">
-          <span className="font-semibold">{ranked.chance ? `${ranked.chance.percent}%` : "No chance figure"}</span> chance × <span className="font-semibold">{dollars(gift)}</span> {giftLabel} ={" "}
-          <span className="font-semibold">{dollars(ranked.expectedValue)}</span>
+          {ranked.chance ? (
+            <>
+              <span className="font-semibold">{capitalised(ranked.chance.inWords ?? inWords(ranked.chance.percent))}</span> donors like this gave × <span className="font-semibold">{dollars(gift)}</span> {giftLabel} ≈{" "}
+              <span className="font-semibold">{expectedDollarsText(ranked.expectedValue)}</span>
+            </>
+          ) : (
+            <>Expected dollars are unknown: {NO_GROUP_RATE.toLowerCase()} to count how donors like this gave. They go to the end of the list.</>
+          )}
         </p>
         <p className="mt-3.5 text-xs text-muted-foreground">
           Formula score {score} ({formula}), shown for comparison. It does not set this order.
@@ -192,6 +196,25 @@ function RankWhy({ ranked, rank, byExpected = false }: { ranked: RankedDonor; ra
         </ScoreBadge>
       </div>
       <PartBars parts={parts} />
+    </div>
+  );
+}
+
+const capitalised = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+
+/** What the prediction model says: its band and how it did when tested. Never a percentage. Shown for interest. */
+function ModelNote({ ranked, report }: { ranked: RankedDonor; report: ModelReport | null }) {
+  if (!report) return null;
+  const band = ranked.model ? modelBandText(ranked.model.band) : null;
+  return (
+    <div className="mt-3 rounded-lg border border-border px-3 py-2 text-[13px]">
+      <p className="font-medium text-foreground/80">
+        Prediction model{band ? <span className="ml-2 font-normal text-muted-foreground">{band.label} group</span> : null}
+      </p>
+      <p className="mt-1 text-xs leading-4 text-muted-foreground">
+        {band ? `${band.sentence} ` : report.available ? "The model has no history to go on for this donor. " : ""}
+        {modelVerdictText(report)} It is shown for interest and does not set the order.
+      </p>
     </div>
   );
 }
@@ -362,6 +385,106 @@ function HistoryRow({ entry, asOf, last, order }: { entry: HistoryEntry; asOf: s
   );
 }
 
+/** The suggested next step with why, and "For the call": what to bring up. At the top of the profile. */
+function NextStepPanel({ ranked, donated }: { ranked: RankedDonor; donated: boolean }) {
+  const next = donated ? null : (ranked.nextStepDetail ?? null);
+  const points = (ranked.talkingPoints ?? []).filter((p) => p.trim());
+  if (!next && points.length === 0) return null;
+  const Icon = next ? NEXT_STEP_ICON[next.action] : null;
+  return (
+    <div className="rounded-2xl border border-[color-mix(in_oklab,var(--ac)_24%,var(--border))] p-4" style={{ background: `linear-gradient(160deg, ${tint(10)}, transparent 65%)` }}>
+      {next && Icon && (
+        <div className="flex items-start gap-3">
+          <motion.span
+            aria-hidden
+            initial={{ scale: 0.6, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 380, damping: 20, delay: 0.12 }}
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-white shadow-[0_8px_16px_-8px_var(--ac)]"
+            style={{ background: "linear-gradient(140deg, color-mix(in oklab, var(--ac) 75%, white), var(--ac))" }}
+          >
+            <Icon className="size-4" />
+          </motion.span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Next step</p>
+            <p className="text-[15px] leading-6 font-semibold tracking-[-0.01em]">{next.text}</p>
+            {next.why && <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{next.why}</p>}
+          </div>
+        </div>
+      )}
+      {points.length > 0 && (
+        <div className={cn(next && "mt-3.5 border-t border-[color-mix(in_oklab,var(--ac)_16%,var(--border))] pt-3")}>
+          <Heading>For the call</Heading>
+          <ul className="mt-2 grid gap-1.5">
+            {points.map((point, i) => (
+              <motion.li
+                key={point}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.3, ease: EASE, delay: 0.15 + i * 0.05 }}
+                className="flex items-start gap-2 text-[13px] leading-5"
+              >
+                <MessageCircle aria-hidden className="mt-[3px] size-3.5 shrink-0" style={{ color: "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }} />
+                {point}
+              </motion.li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Will give later": when to follow up. Three quick dates, or a date picked by hand. */
+function PromisePicker({ today, onPick, onCancel }: { today: IsoDate; onPick: (date: IsoDate) => void; onCancel: () => void }) {
+  const [picked, setPicked] = useState("");
+  const choices = promiseDates(today);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(picked) && picked > today;
+  const chip =
+    "flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium outline-none transition-[border-color,box-shadow,translate] duration-200 hover:-translate-y-px hover:border-[color-mix(in_oklab,var(--ac)_55%,var(--border))] hover:shadow-[0_8px_16px_-10px_var(--ac)] focus-visible:ring-2 focus-visible:ring-foreground/60";
+  return (
+    <motion.div
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: "auto", opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: 0.25, ease: EASE }}
+      className="overflow-hidden"
+    >
+      <div role="group" aria-label="When to follow up" className="mt-2 rounded-xl p-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ac)_20%,transparent)]" style={{ background: tint(6) }}>
+        <p className="text-[13px] font-medium">They will give later. When should we follow up?</p>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {choices.map((c) => (
+            <button key={c.key} type="button" className={chip} onClick={() => onPick(c.date)}>
+              {c.label}
+              <span className="text-muted-foreground tabular-nums">{dayMonth(c.date, today)}</span>
+            </button>
+          ))}
+          <span className="flex items-center gap-1.5">
+            <label htmlFor="promise-date" className="text-xs text-muted-foreground">
+              or pick a date
+            </label>
+            <input
+              id="promise-date"
+              type="date"
+              min={today}
+              value={picked}
+              onChange={(event) => setPicked(event.target.value)}
+              className="h-8 rounded-full border border-border bg-card px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-foreground/60"
+            />
+            <Button type="button" variant="outline" size="sm" disabled={!valid} onClick={() => valid && onPick(picked)}>
+              Log
+            </Button>
+          </span>
+          <button type="button" onClick={onCancel} className="ml-auto text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground/60">
+            Cancel
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs text-muted-foreground">The card waits in Responded and comes back to the top of To contact on that day if no gift has come.</p>
+      </div>
+    </motion.div>
+  );
+}
+
 function CardDialogBody({
   card,
   steps,
@@ -371,10 +494,24 @@ function CardDialogBody({
   assignees,
   onAssign,
   onLog,
+  onEditNotes,
+  onUndo,
+  loadDetail,
   onMove,
   onClose,
   scroller,
+  modelReport,
+  noRateWhy,
 }: {
+  /** Fetches the opened donor's full detail (facts, factors, scoring items). The lists carry short rows. */
+  loadDetail?: (constituentId: string) => Promise<RankedDonor | null>;
+  /** Changes the notes of an entry already logged. */
+  onEditNotes: (activityId: string, notes: string) => void;
+  onUndo: (activityId: string) => void;
+  /** What the prediction model reported, for its band and verdict. null when the engine is not running. */
+  modelReport: ModelReport | null;
+  /** Why there is no group rate for anyone, when the back end says. */
+  noRateWhy: string | null;
   /** The scrolling part. It takes the focus when the profile opens, so it always opens at the top. */
   scroller: RefObject<HTMLDivElement | null>;
   card: BoardCard;
@@ -384,16 +521,63 @@ function CardDialogBody({
   onToggleLabel: (constituentId: string, label: string) => void;
   assignees: string[];
   onAssign: (constituentId: string, name: string | null, exportOwner: string | null) => void;
-  onLog: (card: BoardCard, choice: LogChoice) => void;
+  /** Logs at once. Returns the new entry's ID, so the notes box can add to it. */
+  onLog: (card: BoardCard, choice: LogChoice) => string | null;
   onMove: (card: BoardCard, step: string) => void;
   onClose: () => void;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [newLabel, setNewLabel] = useState("");
-  const outcome = OUTCOMES.find((o) => o.key === picked) ?? null;
+  const [promiseOpen, setPromiseOpen] = useState(false);
+  // The entry just logged here. The notes box then edits it, so a note never makes a second entry.
+  const [logged, setLogged] = useState<{ id: string; key: LogKey; label: string } | null>(null);
+  // Undone (from the toast or here): the box goes back to notes for the next log.
+  const active = logged && card.history.some((e) => e.activityId === logged.id) ? logged : null;
   const donated = isDonatedStep(card.step);
-  const ranked = card.ranked;
+
+  // The lists carry short rows: the facts, factors and scoring items come when the card is opened.
+  const [detail, setDetail] = useState<RankedDonor | null>(null);
+  const needsDetail = card.ranked?.detailOmitted === true;
+  useEffect(() => {
+    if (!needsDetail || !loadDetail) return;
+    let live = true;
+    loadDetail(card.constituentId).then((row) => {
+      if (live) setDetail(row);
+    });
+    return () => {
+      live = false;
+    };
+  }, [card.constituentId, needsDetail, loadDetail]);
+  const ranked = card.ranked ? withDetail(card.ranked, detail) : null;
+
+  // Notes typed after a log are saved to that entry once typing pauses, and when the profile closes.
+  const pendingNote = useRef<{ id: string; notes: string } | null>(null);
+  const editNotes = useRef(onEditNotes);
+  useEffect(() => {
+    editNotes.current = onEditNotes;
+  }, [onEditNotes]);
+  const flushNote = useCallback(() => {
+    const pending = pendingNote.current;
+    pendingNote.current = null;
+    if (pending) editNotes.current(pending.id, pending.notes);
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    pendingNote.current = { id: active.id, notes };
+    const timer = setTimeout(flushNote, 600);
+    return () => clearTimeout(timer);
+  }, [notes, active, flushNote]);
+  useEffect(() => flushNote, [flushNote]);
+
+  const log = (key: LogKey, followUpOn: IsoDate | null = null) => {
+    flushNote();
+    // Notes typed before the first click go with it; after that, each click is a new entry with a fresh notes box.
+    const id = onLog(card, logChoice(key, active ? "" : notes, followUpOn));
+    setPromiseOpen(false);
+    if (!id) return;
+    if (active) setNotes("");
+    setLogged({ id, key, label: logOption(key).logged });
+  };
 
   const factors = ranked?.factors ?? [];
   const history = card.history.slice(0, 8);
@@ -439,6 +623,19 @@ function CardDialogBody({
               Rank #{card.rank}
             </span>
           )}
+          {card.promise && (
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-[color-mix(in_oklab,#8257e5_13%,var(--card))] px-2.5 text-xs font-medium text-[color-mix(in_oklab,#8257e5_70%,var(--foreground))]">
+              <CalendarClock className="size-3" />
+              {card.promise.due ? `Promised on ${dayMonth(card.promise.promisedOn, asOf)}: no gift yet` : `Will give: follow up ${dayMonth(card.promise.followUpOn, asOf)}`}
+            </span>
+          )}
+          {card.newGift && (
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-leaf/10 px-2.5 text-xs font-medium text-leaf-ink">
+              <Gift className="size-3" />
+              New gift {dollars(card.newGift.amount)} on {dayMonth(card.newGift.date, asOf)}
+              {card.newGift.forCeo && " · thank-you call from the CEO"}
+            </span>
+          )}
           {card.overdue && (
             <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-brand/10 px-2.5 text-xs font-medium text-brand-ink">
               <Clock className="size-3" />
@@ -451,6 +648,11 @@ function CardDialogBody({
       </header>
 
       <div ref={scroller} tabIndex={-1} className="relative flex max-h-[calc(100dvh-16.5rem)] flex-col gap-6 overflow-y-auto px-6 py-5 outline-none">
+        {ranked && (ranked.nextStepDetail || (ranked.talkingPoints ?? []).length > 0) && (
+          <Rise order={0}>
+            <NextStepPanel ranked={ranked} donated={donated} />
+          </Rise>
+        )}
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 [&>[data-plain]]:bg-muted/50">
           <Fact order={0} strong label="Yearly value" value={card.yearlyValue === null ? "Unknown" : dollars(card.yearlyValue)} dollarsUp={card.yearlyValue} note="Average per fiscal year" />
           {donated ? (
@@ -459,8 +661,12 @@ function CardDialogBody({
             <Fact
               order={1}
               label="Donors like this"
-              value={card.chance ? `${Math.round(card.chance.percent / 10)} in 10 gave by June` : "Not enough to count"}
-              note={card.chance ? `Counted from ${card.chance.similarCount} similar donors last year. Not a prediction about this donor` : "Fewer than 20 similar donors last year"}
+              value={card.chance ? capitalised(card.chance.inWords ?? inWords(card.chance.percent)) : NO_GROUP_RATE}
+              note={
+                card.chance
+                  ? `${groupRateText(card.chance)}. A count of what happened, not a prediction about this donor.`
+                  : (noRateWhy ?? "Too few similar donors to count from.")
+              }
             />
           )}
           {ranked?.suggestedAsk && <Fact order={2} label="Past gifts suggest asking" value={`${dollars(ranked.suggestedAsk.low)} to ${dollars(ranked.suggestedAsk.high)}`} note={ranked.suggestedAsk.basis} />}
@@ -509,13 +715,12 @@ function CardDialogBody({
                   How this donor was ranked
                   {ranked.likelihood !== undefined && ranked.size !== undefined && (
                     <span className="ml-2 font-normal text-muted-foreground">
-                      Chance to give: {ranked.likelihood} of 100 · Gift size: {ranked.size} of 100
+                      Giving signals: {ranked.likelihood} of 100 · Gift size: {ranked.size} of 100
                     </span>
                   )}
                 </summary>
                 <p className="mt-2 text-xs leading-4 text-muted-foreground">
-                  Each line is scored 0 to 100 from the export. &quot;Unknown&quot; is left out and never counts against a donor. Lines marked invented come from a made-up capacity file used for the demo.
-                  {ranked.model && ` A separate prediction gives a ${ranked.model.chance60Pct}% chance of a gift in the next 60 days; it is shown for interest and is not used for the ranking.`}
+                  Each line is scored 0 to 100 from the export. Giving signals is a score, not a percentage. &quot;Unknown&quot; is left out and never counts against a donor. Lines marked invented come from a made-up capacity file used for the demo.
                 </p>
               <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                 {(Object.values(ranked.categories) as NonNullable<typeof ranked.categories>[keyof NonNullable<typeof ranked.categories>][]).map((category) => (
@@ -540,6 +745,7 @@ function CardDialogBody({
               </div>
               </details>
             )}
+            {!donated && <ModelNote ranked={ranked} report={modelReport} />}
             {ranked.facts && ranked.facts.length > 0 && (
               <details className="mt-3 rounded-xl border border-border px-3 py-2 text-[13px] transition-colors hover:border-[color-mix(in_oklab,var(--ac)_35%,var(--border))]" open>
                 <summary className="cursor-pointer font-medium text-foreground/80 outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60">
@@ -578,38 +784,53 @@ function CardDialogBody({
         )}
 
         <Rise order={3}>
-          <Heading>What happened?</Heading>
-          <div className="mt-2.5 grid grid-cols-6 gap-2" role="group" aria-label="What happened">
-            {OUTCOMES.map((o, i) => (
-              <motion.button
-                key={o.key}
-                type="button"
-                aria-pressed={picked === o.key}
-                onClick={() => setPicked(picked === o.key ? null : o.key)}
-                whileTap={{ scale: 0.96 }}
-                style={picked === o.key ? { background: "var(--ac)", borderColor: "var(--ac)", boxShadow: "0 8px 18px -10px var(--ac)" } : undefined}
-                className={cn(
-                  "flex h-12 items-center gap-2.5 rounded-xl border px-2.5 text-[13px] font-medium transition-[background-color,border-color,color,box-shadow,translate] duration-200 outline-none hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-1",
-                  i < 3 ? "col-span-2" : "col-span-3",
-                  picked === o.key ? "text-white" : "border-border bg-card hover:border-[color-mix(in_oklab,var(--ac)_50%,var(--border))] hover:shadow-[0_10px_22px_-12px_var(--ac)]",
-                )}
-              >
-                <motion.span
-                  animate={picked === o.key ? { scale: [1, 1.28, 1], rotate: [0, -12, 0] } : { scale: 1, rotate: 0 }}
-                  transition={{ duration: 0.4, ease: EASE }}
-                  className="flex size-7 shrink-0 items-center justify-center rounded-lg"
-                  style={{ background: picked === o.key ? "rgb(255 255 255 / 0.2)" : tint(11), color: picked === o.key ? "white" : "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}
+          <Heading aside={<span className="text-xs text-muted-foreground">One click logs it, dated today</span>}>What happened?</Heading>
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="What happened? One click logs it">
+            {LOG_OPTIONS.map((o) => {
+              const done = active?.key === o.key;
+              const open = o.key === "promised" && promiseOpen;
+              const lit = done || open;
+              return (
+                <motion.button
+                  key={o.key}
+                  type="button"
+                  aria-expanded={o.key === "promised" ? promiseOpen : undefined}
+                  aria-label={o.key === "promised" ? "Will give later: choose when to follow up" : `Log: ${o.logged}`}
+                  onClick={() => (o.key === "promised" ? setPromiseOpen(!promiseOpen) : log(o.key))}
+                  whileTap={{ scale: 0.96 }}
+                  style={lit ? { background: "var(--ac)", borderColor: "var(--ac)", boxShadow: "0 8px 18px -10px var(--ac)" } : undefined}
+                  className={cn(
+                    "flex h-12 items-center gap-2.5 rounded-xl border px-2.5 text-[13px] font-medium transition-[background-color,border-color,color,box-shadow,translate] duration-200 outline-none hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-1",
+                    lit ? "text-white" : "border-border bg-card hover:border-[color-mix(in_oklab,var(--ac)_50%,var(--border))] hover:shadow-[0_10px_22px_-12px_var(--ac)]",
+                  )}
                 >
-                  <o.icon className="size-3.5" />
-                </motion.span>
-                <span className="truncate">{o.label}</span>
-              </motion.button>
-            ))}
+                  <motion.span
+                    animate={done ? { scale: [1, 1.28, 1], rotate: [0, -12, 0] } : { scale: 1, rotate: 0 }}
+                    transition={{ duration: 0.4, ease: EASE }}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-lg"
+                    style={{ background: lit ? "rgb(255 255 255 / 0.2)" : tint(11), color: lit ? "white" : "color-mix(in oklab, var(--ac) 70%, var(--foreground))" }}
+                  >
+                    {done ? <Check className="size-3.5" /> : <o.icon className="size-3.5" />}
+                  </motion.span>
+                  <span className="truncate">{o.label}</span>
+                </motion.button>
+              );
+            })}
           </div>
+          <AnimatePresence initial={false}>{promiseOpen && <PromisePicker today={asOf} onPick={(date) => log("promised", date)} onCancel={() => setPromiseOpen(false)} />}</AnimatePresence>
           <label htmlFor="notes" className="sr-only">
-            Notes
+            {active ? `Notes on the entry just logged: ${active.label}` : "Notes for the next thing you log"}
           </label>
-          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes (optional). What did they say?" className="mt-2 min-h-[72px] rounded-xl bg-card focus-visible:border-[color-mix(in_oklab,var(--ac)_60%,var(--border))] focus-visible:ring-[color-mix(in_oklab,var(--ac)_25%,transparent)]" />
+          {/* 2000 characters at most: the limit the saved log keeps. */}
+          <Textarea
+            id="notes"
+            value={notes}
+            maxLength={2000}
+            onChange={(event) => setNotes(event.target.value.slice(0, 2000))}
+            onBlur={() => flushNote()}
+            placeholder={active ? "Add a note to what you just logged. What did they say?" : "Notes (optional). Type first, or after you click: they go with what you log."}
+            className="mt-2 min-h-[72px] rounded-xl bg-card focus-visible:border-[color-mix(in_oklab,var(--ac)_60%,var(--border))] focus-visible:ring-[color-mix(in_oklab,var(--ac)_25%,transparent)]"
+          />
         </Rise>
 
         <Rise order={5}>
@@ -699,37 +920,40 @@ function CardDialogBody({
       </div>
 
       <footer className="flex items-center justify-between gap-3 border-t border-[color-mix(in_oklab,var(--ac)_16%,var(--border))] px-6 py-3.5" style={{ background: `linear-gradient(0deg, ${tint(7)}, ${tint(2)}), color-mix(in oklab, var(--muted) 40%, transparent)` }}>
-        <motion.p key={outcome?.key ?? "nothing"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }} className="min-w-0 truncate text-xs text-muted-foreground">
-          {outcome ? (
+        <motion.p key={active?.id ?? "nothing"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }} role="status" className="min-w-0 truncate text-xs text-muted-foreground">
+          {active ? (
             <>
-              Will log <span className="font-medium text-foreground">{outcome.label.toLowerCase()}</span> with today&apos;s date ({dayMonth(asOf, asOf)}).
+              Logged <span className="font-medium text-foreground">{active.label}</span> today ({dayMonth(asOf, asOf)}). Notes you type are added to it.
             </>
           ) : (
-            "Pick what happened above, then save. Nothing is sent to the donor."
+            "Click what happened: it is logged at once. Nothing is sent to the donor."
           )}
         </motion.p>
         <div className="flex shrink-0 gap-2">
-          <Button variant="outline" size="lg" onClick={onClose}>
-            Cancel
-          </Button>
-          <motion.div key={outcome ? "ready" : "idle"} initial={outcome ? { scale: 0.9 } : false} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 420, damping: 14 }}>
+          {active && (
             <Button
+              variant="outline"
               size="lg"
-              disabled={!outcome}
-              style={outcome ? { background: "var(--ac)", color: "white", boxShadow: "0 10px 22px -10px var(--ac)" } : undefined}
-              className="transition-[background-color,box-shadow,transform] active:scale-95"
-              onClick={() => outcome && onLog(card, { channel: outcome.channel, result: outcome.result, notes, label: outcome.label })}
+              onClick={() => {
+                pendingNote.current = null;
+                onUndo(active.id);
+                setLogged(null);
+              }}
             >
-              Save
+              <Undo2 />
+              Undo
             </Button>
-          </motion.div>
+          )}
+          <Button size="lg" style={{ background: "var(--ac)", color: "white", boxShadow: "0 10px 22px -10px var(--ac)" }} className="transition-[background-color,box-shadow,transform] active:scale-95" onClick={onClose}>
+            Done
+          </Button>
         </div>
       </footer>
     </>
   );
 }
 
-/** Opens when a card is clicked: the donor, why now, the five log buttons, and notes. */
+/** Opens when a card is clicked: the donor, the next step, what to say, the one-click log buttons, and notes. */
 export function CardDialog({
   card,
   steps,
@@ -739,9 +963,19 @@ export function CardDialog({
   assignees,
   onAssign,
   onLog,
+  onEditNotes,
+  onUndo,
+  loadDetail,
   onMove,
   onClose,
+  modelReport = null,
+  noRateWhy = null,
 }: {
+  onEditNotes: (activityId: string, notes: string) => void;
+  onUndo: (activityId: string) => void;
+  loadDetail?: (constituentId: string) => Promise<RankedDonor | null>;
+  modelReport?: ModelReport | null;
+  noRateWhy?: string | null;
   card: BoardCard | null;
   steps: string[];
   asOf: string;
@@ -749,7 +983,7 @@ export function CardDialog({
   onToggleLabel: (constituentId: string, label: string) => void;
   assignees: string[];
   onAssign: (constituentId: string, name: string | null, exportOwner: string | null) => void;
-  onLog: (card: BoardCard, choice: LogChoice) => void;
+  onLog: (card: BoardCard, choice: LogChoice) => string | null;
   onMove: (card: BoardCard, step: string) => void;
   onClose: () => void;
 }) {
@@ -763,7 +997,7 @@ export function CardDialog({
     <Dialog open={card !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className="gap-0 overflow-hidden rounded-2xl p-0 shadow-[0_0_0_1px_color-mix(in_oklab,var(--ac)_24%,transparent),0_36px_80px_-28px_color-mix(in_oklab,var(--ac)_55%,transparent),0_14px_36px_-18px_rgb(0_0_0/0.35)] ring-0 data-open:duration-300 data-open:ease-[cubic-bezier(0.3,1.35,0.6,1)] data-open:zoom-in-90 data-open:slide-in-from-bottom-3 sm:max-w-[680px]" initialFocus={scroller} style={{ "--ac": shown ? stepColor(shown.step) : "#3b6fe0" } as CSSProperties}>
-        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} assignees={assignees} onAssign={onAssign} onLog={onLog} onMove={onMove} onClose={onClose} scroller={scroller} />}
+        {shown && <CardDialogBody key={shown.key} card={shown} steps={steps} asOf={asOf} allLabels={allLabels} onToggleLabel={onToggleLabel} assignees={assignees} onAssign={onAssign} onLog={onLog} onEditNotes={onEditNotes} onUndo={onUndo} loadDetail={loadDetail} onMove={onMove} onClose={onClose} scroller={scroller} modelReport={modelReport} noRateWhy={noRateWhy} />}
       </DialogContent>
     </Dialog>
   );

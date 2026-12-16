@@ -51,8 +51,21 @@ CLAUDE.local.md
 .venv/
 backend/out/
 backend/activity-log.json
+backend/gifts-seen.json
+backend/column-map.json
 backend/claude-codes.json
 backend/labels.json
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# the desktop app: what the build makes, and what the tool saves when run from the source folder
+/dist-app/
+/build-app/
+backend/settings.json
+backend/assignments.json
+backend/last-files/
+backend/*.tmp
+backend/**/*.tmp
+backend/donor-tool.log
+backend/donor-tool.old.log

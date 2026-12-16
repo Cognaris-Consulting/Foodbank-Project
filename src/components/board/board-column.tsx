@@ -3,13 +3,14 @@
 import { useState, type CSSProperties } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, CircleCheck, Search } from "lucide-react";
+import { ArrowDown, CircleCheck, HeartHandshake, Search } from "lucide-react";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { AnimatedNumber } from "./animated-number";
 import { DonorCard } from "./donor-card";
-import { STEP_THANKED, isDonatedStep, stepColor, stepLabel, type BoardColumn as Column } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, isDonatedStep, stepColor, stepLabel, type BoardCard, type BoardColumn as Column } from "./pipeline";
+import type { LogKey } from "./log-choices";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 /** Cards drawn at a time. The column count and totals always cover every card, drawn or not. */
@@ -20,7 +21,7 @@ const STEP_CAPTION: Record<string, string> = {
   "To contact": "Start here, from the top",
   Contacted: "You reached out. Waiting to hear back",
   Responded: "They answered. Follow up",
-  Donated: "Gave after you reached out. Thank them",
+  Donated: "New gifts, and gifts after you reached out. Thank them",
   Thanked: "Gave, and has been thanked. Left alone for six months",
 };
 
@@ -80,10 +81,15 @@ function EmptyColumn({ first, donated, thanked, filtered, onClearFilters }: { fi
   );
 }
 
+/** How many cards in a column still wait for a thank-you (Donated only). */
+export function toThankCount(column: Pick<Column, "step" | "cards">): number {
+  return column.step === STEP_DONATED ? column.cards.filter((c) => c.awaitingThanks).length : 0;
+}
+
 /** The measure the longest score bar in a column stands for: the top card's score, or its expected dollars. */
 export function columnTopScore(column: Column): number {
   const byExpected = column.order === "expected_value";
-  return column.cards.reduce((best, c) => Math.max(best, c.rank !== null && c.ranked ? (byExpected ? c.expectedValue : Math.round(c.ranked.priority)) : 0), 0);
+  return column.cards.reduce((best, c) => Math.max(best, c.rank !== null && c.ranked ? (byExpected ? (c.expectedValue ?? 0) : Math.round(c.ranked.priority)) : 0), 0);
 }
 
 export function BoardColumn({
@@ -94,7 +100,9 @@ export function BoardColumn({
   dragging,
   heldKey,
   landedKey,
+  asOf,
   onOpen,
+  onQuickLog,
   onClearFilters,
 }: {
   column: Column;
@@ -107,7 +115,11 @@ export function BoardColumn({
   heldKey: string | null;
   /** The card that has just been dropped into a new column. */
   landedKey: string | null;
+  /** Today, for the dates on the cards. */
+  asOf?: string;
   onOpen: (key: string) => void;
+  /** One-click logging from a card's face. */
+  onQuickLog?: (card: BoardCard, key: LogKey) => void;
   onClearFilters: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `step:${column.step}`, data: { step: column.step } });
@@ -122,6 +134,7 @@ export function BoardColumn({
   // The bar is measured against the top card in the order shown: the formula's score, or expected dollars.
   const topScore = columnTopScore(column);
   const caption = first && byExpected ? "Ordered by expected dollars, from the top" : STEP_CAPTION[column.step];
+  const toThank = toThankCount(column);
 
   // The line sits under the last top-ranked card, and only when it separates something.
   const above = cards.filter((c) => c.rank !== null && c.rank <= topCount).length;
@@ -131,7 +144,7 @@ export function BoardColumn({
     <section
       ref={setNodeRef}
       data-step={column.step}
-      aria-label={`${column.step}: ${cards.length} ${cards.length === 1 ? "donor" : "donors"}`}
+      aria-label={`${stepLabel(column.step)}: ${cards.length} ${cards.length === 1 ? "donor" : "donors"}${toThankCount(column) > 0 ? `, ${toThankCount(column)} waiting for a thank-you` : ""}`}
       // While a card is in the air, every column it can land in shows its colour; the one under the pointer glows.
       style={
         {
@@ -154,9 +167,18 @@ export function BoardColumn({
       <header className="flex items-center gap-2 px-3.5 pt-3.5 pb-2.5">
         <StepDot color={color} />
         <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">{stepLabel(column.step)}</h2>
-        <AnimatedNumber value={cards.length} className="ml-auto rounded-full bg-[color-mix(in_oklab,var(--step)_15%,var(--card))] px-2 py-0.5 text-xs font-semibold text-[color-mix(in_oklab,var(--step)_58%,var(--foreground))] tabular-nums shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--step)_22%,transparent)]" />
+        {toThank > 0 && (
+          <span
+            className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--step)_12%,var(--card))] px-2 py-0.5 text-[11px] font-semibold text-[color-mix(in_oklab,var(--step)_62%,var(--foreground))]"
+            title={`${toThank} ${toThank === 1 ? "donor is" : "donors are"} waiting for a thank-you`}
+          >
+            <HeartHandshake aria-hidden className="size-3" />
+            <span className="tabular-nums">{toThank}</span> to thank
+          </span>
+        )}
+        <AnimatedNumber value={cards.length} className={cn(toThank > 0 ? "" : "ml-auto", " rounded-full bg-[color-mix(in_oklab,var(--step)_15%,var(--card))] px-2 py-0.5 text-xs font-semibold text-[color-mix(in_oklab,var(--step)_58%,var(--foreground))] tabular-nums shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--step)_22%,transparent)]")} />
       </header>
-      {caption && <p className="-mt-1.5 truncate px-3.5 pb-2 text-xs text-muted-foreground" title={byExpected && first ? "Chance of giving times the likely gift, highest first. Change it in Settings, under What matters most?" : caption}>{caption}</p>}
+      {caption && <p className="-mt-1.5 truncate px-3.5 pb-2 text-xs text-muted-foreground" title={byExpected && first ? "How often donors like this gave, times the likely gift, highest first. Unknown goes last. Change it in Settings, under What matters most?" : caption}>{caption}</p>}
 
       {/* Cards glide to their new place. */}
       <motion.div layoutScroll className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
@@ -193,7 +215,7 @@ export function BoardColumn({
                     exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.14 } }}
                     transition={{ type: "spring", stiffness: 420, damping: 36 }}
                   >
-                    <DonorCard card={card} topCount={topCount} topScore={topScore} dim={card.key === heldKey} landed={card.key === landedKey} onOpen={onOpen} />
+                    <DonorCard card={card} topCount={topCount} topScore={topScore} dim={card.key === heldKey} landed={card.key === landedKey} asOf={asOf} onOpen={onOpen} onQuickLog={onQuickLog} />
                   </motion.li>
                 );
                 if (!showLine || i !== above - 1) return [item];

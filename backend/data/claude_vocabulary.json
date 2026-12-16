@@ -24,7 +24,8 @@
     "Gave this fiscal year; could be asked again",
     "Gave before, but not in the last two fiscal years",
     "Thank only: do not ask for money",
-    "Gift not thanked yet"
+    "Gift not thanked yet",
+    "Said they would give; no gift yet"
   ],
   "checkStatus": [
     "check status"
@@ -116,6 +117,8 @@
     "Monthly card failed ({dollars} a month).",
     "Last monthly gift {date}.",
     "Last monthly gift not on file.",
+    "Said on {date} they would give; no gift yet.",
+    "Said on {date} they would give; follow up on {date}.",
     "First gift: {dollars} on {date}.",
     "First gift this season: {dollars} on {date}.",
     "Welcome and thank them; no ask for six months.",

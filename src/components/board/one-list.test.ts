@@ -91,7 +91,7 @@ describe("the board", () => {
 
   test("the count and totals cover every card, not only the 50 drawn", () => {
     const yearly = first.cards.reduce((sum, c) => sum + (c.yearlyValue ?? 0), 0);
-    const expectedValue = first.cards.reduce((sum, c) => sum + c.expectedValue, 0);
+    const expectedValue = first.cards.reduce((sum, c) => sum + (c.expectedValue ?? 0), 0);
     expect(first.totals.yearlyValue).toBe(yearly);
     expect(first.totals.expectedValue).toBeCloseTo(expectedValue);
     expect(waitingCount(model).waiting).toBe(first.cards.length);
@@ -271,7 +271,8 @@ describe("Highest return per call: To contact ordered by expected dollars", () =
     expect(cards.length).toBeGreaterThan(50);
     for (let i = 1; i < cards.length; i++) {
       const [a, b] = [cards[i - 1].ranked!, cards[i].ranked!];
-      expect(b.expectedValue).toBeLessThanOrEqual(a.expectedValue);
+      // Unknown expected dollars (null) go last, never counted as $0.
+      expect(b.expectedValue ?? -1).toBeLessThanOrEqual(a.expectedValue ?? -1);
       if (b.expectedValue === a.expectedValue) expect(b.priority).toBeLessThanOrEqual(a.priority);
     }
     expect(cards.map((c) => c.rank)).toEqual(cards.map((_, i) => i + 1));

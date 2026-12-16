@@ -2,20 +2,14 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { CalendarDays, Check, ClipboardList, Gift, RotateCcw, Scale, SlidersHorizontal, Tag, Target, X, type LucideIcon } from "lucide-react";
-import type { CategoryKey, CategoryWeights, LeftOut, RiskSituation, Settings } from "@/types";
+import { CalendarDays, Check, ClipboardList, Columns3, Gift, RotateCcw, Scale, SlidersHorizontal, Tag, Target, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import type { CategoryKey, CategoryWeights, LeftOut, Settings } from "@/types";
 import { DEFAULT_SETTINGS, DEFAULT_WEIGHTS, dollars } from "@/lib/logic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { highestReturnPatch, presetPatch } from "./pipeline";
-
-const RISK_SLIDERS: { key: RiskSituation; label: string }[] = [
-  { key: "lapsed_two_years", label: "Gave the last two years, not yet this year" },
-  { key: "lapsed_one_year", label: "Gave last year only, not yet this year" },
-  { key: "first_gift_this_season", label: "First gift this season" },
-];
 
 const WEIGHT_SLIDERS: { key: CategoryKey; group: "Likelihood" | "Size"; label: string; hint: string }[] = [
   { key: "givingHabit", group: "Likelihood", label: "Giving habit", hint: "How recently and how often they give, years in a row, giving up or down." },
@@ -42,7 +36,7 @@ const sameWeights = (a: CategoryWeights, b: CategoryWeights) => WEIGHT_SLIDERS.e
  * The fifth choice. It does not touch the weights: it orders To contact by expected dollars (chance of giving x likely
  * gift) instead of by the formula's priority. Picking any of the four above turns it off.
  */
-const HIGHEST_RETURN = { id: "highest_return", label: "Highest return per call", description: "Chance of giving times the likely gift. Biggest expected dollars first." };
+const HIGHEST_RETURN = { id: "highest_return", label: "Highest return per call", description: "How often donors like this gave, times the likely gift. Biggest expected dollars first." };
 
 function PriorityChoice({
   weights,
@@ -88,10 +82,13 @@ function PriorityChoice({
           <span className="absolute right-2.5 bottom-2.5">
             <HelpTip icon={Target} title={HIGHEST_RETURN.label}>
               <p>
-                Orders To contact by <Key>expected dollars</Key>: the chance of giving times the likely gift, highest first. It does not change the
-                five weights. Pick any choice above to go back.
+                Orders To contact by <Key>expected dollars</Key>: how often donors like this gave, times the likely gift, highest first. It does not
+                change the five weights. Pick any choice above to go back.
               </p>
-              <p>The chance is what similar donors did last year, not a prediction about one person. Large donors will tend to stay at the top.</p>
+              <p>
+                It counts what similar donors did, not a prediction about one person. When there is not enough history to count from, expected dollars are
+                unknown and those donors go to the end. Large donors will tend to stay at the top.
+              </p>
             </HelpTip>
           </span>
         </div>
@@ -100,9 +97,6 @@ function PriorityChoice({
     </div>
   );
 }
-
-const weight = (value: number) => value.toFixed(2);
-const percent = (value: number) => `up to +${Math.round(value * 100)}%`;
 
 function SliderRow({
   label,
@@ -191,7 +185,19 @@ export function SettingsSheet({
   labels,
   onRemoveLabel,
   onClearActivities,
+  onChooseColumnsAgain,
+  sliderWarning,
+  listDate,
+  today,
+  onListDate,
 }: {
+  /** The engine's warning that more than half the donors score 0 under these sliders, or null. */
+  sliderWarning: string | null;
+  /** The date the list is for, and today's date. */
+  listDate: string;
+  today: string;
+  /** Picks a date for the list, or "today". */
+  onListDate: (date: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   settings: Settings;
@@ -205,15 +211,15 @@ export function SettingsSheet({
   labels: string[];
   onRemoveLabel: (label: string) => void;
   onClearActivities: () => void;
+  /** "Choose the columns again": forgets the saved column choices and reads the export again. Absent: not offered. */
+  onChooseColumnsAgain?: () => void;
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
 
   const weights = { ...DEFAULT_WEIGHTS, ...(settings.weights ?? {}) };
   const formulaChanged =
     WEIGHT_SLIDERS.some(({ key }) => weights[key] !== DEFAULT_WEIGHTS[key]) ||
-    (Object.keys(DEFAULT_SETTINGS.risk) as RiskSituation[]).some((key) => settings.risk[key] !== DEFAULT_SETTINGS.risk[key]) ||
-    settings.capacityBoostCap !== DEFAULT_SETTINGS.capacityBoostCap ||
-    settings.connectionBoostCap !== DEFAULT_SETTINGS.connectionBoostCap ||
+    settings.orderBy === "expected_value" ||
     settings.listSize !== DEFAULT_SETTINGS.listSize ||
     settings.quietDays !== DEFAULT_SETTINGS.quietDays;
 
@@ -242,7 +248,7 @@ export function SettingsSheet({
             </SectionTitle>
             <SliderRow
               label="Leave donors alone after a call, meeting or tour"
-              hint="Anyone reached within this many days is left off the list. Thank-you cards do not count."
+              hint="Anyone reached within this many days, as logged on this board, is left off the list. Thank-you cards do not count."
               value={settings.quietDays}
               min={0}
               max={90}
@@ -293,7 +299,7 @@ export function SettingsSheet({
                   <p>
                     <Key>Highest return per call</Key> leaves the weights alone and orders the list by expected dollars instead.
                   </p>
-                  {!engineOn && <p>The Python back end is not running, so the first four only take effect once it is. Highest return per call works either way.</p>}
+                  {!engineOn && <p>The full engine is not running, so the first four only take effect once it is. Highest return per call works either way.</p>}
                 </HelpTip>
               }
             >
@@ -314,23 +320,15 @@ export function SettingsSheet({
               <SectionTitle
                 help={
                   <HelpTip icon={Scale} title="The formula">
-                    {engineOn ? (
-                      <>
-                        <p>
-                          <Key>Score = Chance to give × Gift size ÷ 100.</Key>
-                        </p>
-                        <p>
-                          Likelihood is &quot;will they give?&quot; and Size is &quot;how much?&quot;, each from 0 to 100. A weight is how much a category
-                          counts inside its value.
-                        </p>
-                        <p>The starting numbers are placeholders until the food bank says which signals it trusts. Reset puts them back.</p>
-                      </>
-                    ) : (
-                      <>
-                        <p>The Python back end is not running, so this is the browser&apos;s own formula.</p>
-                        <p>Risk is how much a situation counts, from 0 to 1. Reset puts every number back.</p>
-                      </>
-                    )}
+                    <p>
+                      <Key>Score = Giving signals × Gift size ÷ 100.</Key>
+                    </p>
+                    <p>
+                      Giving signals is &quot;are there signs they will give?&quot; and Gift size is &quot;how much?&quot;, each a score from 0 to 100,
+                      not a percentage. A weight is how much a category counts inside its score.
+                    </p>
+                    <p>The starting numbers are placeholders until the food bank says which signals it trusts. Reset puts them back.</p>
+                    {!engineOn && <p>The full engine is not running, so these sliders take effect once it is.</p>}
                   </HelpTip>
                 }
               >
@@ -341,45 +339,19 @@ export function SettingsSheet({
                 Reset
               </Button>
             </div>
-            {engineOn ? (
-              <>
-                <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
-                  <span className="font-semibold">Score</span> = Chance to give × Gift size ÷ 100
-                </p>
-                {WEIGHT_SLIDERS.map(({ key, group, label, hint }) => (
-                  <SliderRow key={key} label={`${group === "Likelihood" ? "Chance to give" : "Gift size"}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
-                ))}
-              </>
-            ) : (
-              <>
-                <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
-                  <span className="font-semibold">Priority</span> = size among similar donors × risk × (1 + capacity + connection)
-                </p>              </>
+            <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-5">
+              <span className="font-semibold">Score</span> = Giving signals × Gift size ÷ 100
+            </p>
+            {!engineOn && <p className="text-xs leading-4 text-muted-foreground">The full engine is not running, so these sliders take effect once it is.</p>}
+            {sliderWarning && (
+              <p role="status" className="flex items-start gap-2 rounded-md bg-amber-100 px-2.5 py-2 text-[13px] leading-5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                {sliderWarning}
+              </p>
             )}
-
-            {!engineOn && RISK_SLIDERS.map(({ key, label }) => (
-              <SliderRow key={key} label={`Risk: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} value={settings.risk[key]} min={0} max={1} step={0.05} format={weight} onChange={(value) => onChange({ risk: { ...settings.risk, [key]: value } })} />
+            {WEIGHT_SLIDERS.map(({ key, group, label, hint }) => (
+              <SliderRow key={key} label={`${group === "Likelihood" ? "Giving signals" : "Gift size"}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`} hint={hint} value={weights[key]} min={0} max={100} step={5} format={(value) => String(value)} onChange={(value) => onChange({ weights: { ...weights, [key]: value } })} />
             ))}
-            {!engineOn && <SliderRow
-              label="Capacity weight"
-              hint="The most that signs of capacity can add: gifts from stock or a donor-advised fund, home value, foundation assets."
-              value={settings.capacityBoostCap}
-              min={0}
-              max={1}
-              step={0.05}
-              format={percent}
-              onChange={(value) => onChange({ capacityBoostCap: value })}
-            />}
-            {!engineOn && <SliderRow
-              label="Connection weight"
-              hint="The most that connection can add: volunteering, events, a warehouse tour, a good conversation."
-              value={settings.connectionBoostCap}
-              min={0}
-              max={1}
-              step={0.05}
-              format={percent}
-              onChange={(value) => onChange({ connectionBoostCap: value })}
-            />}
           </section>
           </details>
 
@@ -417,16 +389,24 @@ export function SettingsSheet({
               help={
                 <HelpTip icon={CalendarDays} title="Show the list as of">
                   <p>
-                    <Key>Pick any date, past or future.</Key> See who would have been on the list then, or plan ahead.
+                    <Key>The list is for today.</Key> Pick an earlier date to see who would have been on the list then.
                   </p>
-                  <p>The tool counts from this date, not the computer&apos;s clock, so the same files always give the same list.</p>
-                  <p>It moves forward by itself when you drop a newer export.</p>
+                  <p>While it shows another date, a banner on the board says so. Back to today puts it back.</p>
                 </HelpTip>
               }
             >
               Show the list as of
             </SectionTitle>
-            <Input type="date" aria-label="Show the list as of" value={settings.asOf} className="h-9 w-44" onChange={(event) => event.target.value && onChange({ asOf: event.target.value })} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Input type="date" aria-label="Show the list as of" value={listDate} max={today} className="h-9 w-44" onChange={(event) => event.target.value && onListDate(event.target.value)} />
+              {listDate !== today ? (
+                <Button variant="outline" size="lg" onClick={() => onListDate("today")}>
+                  Back to today
+                </Button>
+              ) : (
+                <span className="text-[13px] text-muted-foreground">Today</span>
+              )}
+            </div>
           </section>
 
           <section className="grid gap-3">
@@ -471,6 +451,26 @@ export function SettingsSheet({
               </Button>
             )}
           </section>
+
+          {onChooseColumnsAgain && (
+            <section className="grid gap-3">
+              <SectionTitle
+                help={
+                  <HelpTip icon={Columns3} title="Which column is which">
+                    <p>
+                      When the tool could not tell which column of an export held what, you chose the columns, and it remembers that choice for
+                      exports with the same headings. If a choice was wrong (a ZIP code taken for the gift date, say), choose again here.
+                    </p>
+                  </HelpTip>
+                }
+              >
+                Export columns
+              </SectionTitle>
+              <Button variant="outline" size="lg" className="w-fit" onClick={onChooseColumnsAgain}>
+                Choose the columns again
+              </Button>
+            </section>
+          )}
         </div>
       </SheetContent>
     </Sheet>

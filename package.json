@@ -5,8 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:app": "node scripts/build-app-screen.mjs",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --ignore-pattern \"dist-app/**\"",
     "test": "vitest run"
   },
   "dependencies": {

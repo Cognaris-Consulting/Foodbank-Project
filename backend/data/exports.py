@@ -109,7 +109,7 @@ def _listed(lists: dict) -> list[tuple[str, dict]]:
 def this_week_file(lists: dict, fmt: str = "csv", codes: dict[str, str] | None = None) -> dict:
     codes = codes or claude_codes(lists)
     header = ["list", "rank", "constituent_id", "display_name", "donor_type", "next_step", "reason", "priority", "likelihood", "size",
-              "yearly_value", "chance_of_giving_by_june_pct", "similar_donors_last_year", "likely_gift", "expected_value",
+              "yearly_value", "chance_of_giving_within_12_months_pct", "similar_donors_last_year", "likely_gift", "expected_value",
               "suggested_ask_low", "suggested_ask_high", "suggested_ask_basis", "check_status", "last_gift_date", "last_gift_amount",
               "last_contact_date", "last_contact_type", "code_in_file_for_claude",
               # Left blank for the person working the list: nothing goes out until someone decides.
@@ -156,12 +156,12 @@ VOCAB = json.loads((Path(__file__).resolve().parent / "claude_vocabulary.json").
 # The only columns that may go to Claude. Adding one here is a privacy decision, not a formatting one.
 # The food bank's rule: names, addresses and contact details stay out; "work on donor IDs and giving patterns".
 CLAUDE_COLUMNS = ["constituent_id", "list", "rank", "donor_kind", "situation", "next_step", "reason", "priority", "likelihood", "size",
-                  "yearly_value", "likely_gift", "suggested_ask_low", "suggested_ask_high", "chance_of_giving_by_june_pct",
+                  "yearly_value", "likely_gift", "suggested_ask_low", "suggested_ask_high", "chance_of_giving_within_12_months_pct",
                   "similar_donors_last_year", "expected_value", "years_given_in_a_row", "last_gift_date", "last_gift_amount",
                   "last_contact_date", "last_contact_type", "connections", "check_status"]
 # The stricter version: a random code in place of the ID, and bands in place of exact values and dates.
 CLAUDE_COLUMNS_DEIDENTIFIED = ["donor_code", "list", "rank", "donor_kind", "situation", "next_step", "priority_band", "likelihood_band",
-                               "size_band", "yearly_value_band", "likely_gift_band", "chance_of_giving_by_june_pct",
+                               "size_band", "yearly_value_band", "likely_gift_band", "chance_of_giving_within_12_months_pct",
                                "years_given_in_a_row", "connections", "check_status"]
 # What each column may hold. A column missing here cannot be written.
 _KIND = {
@@ -169,7 +169,7 @@ _KIND = {
     "next_step": "nextStep", "reason": "reason", "last_contact_type": "contact_type", "connections": "connections",
     "check_status": "checkStatus", "last_gift_date": "date", "last_contact_date": "date",
     **{c: "number" for c in ("rank", "priority", "likelihood", "size", "yearly_value", "likely_gift", "suggested_ask_low",
-                             "suggested_ask_high", "chance_of_giving_by_june_pct", "similar_donors_last_year", "expected_value",
+                             "suggested_ask_high", "chance_of_giving_within_12_months_pct", "similar_donors_last_year", "expected_value",
                              "years_given_in_a_row", "last_gift_amount")},
     **{c: "band" for c in ("priority_band", "likelihood_band", "size_band", "yearly_value_band", "likely_gift_band")},
 }
@@ -180,6 +180,8 @@ SITUATION_LABEL = {
     "first_gift_this_season": "First gift this season",
     "gave_this_year": "Gave this fiscal year; could be asked again",
     "lapsed_longer": "Gave before, but not in the last two fiscal years",
+    # On the list only because a promise's follow-up date has come (they had no other reason to be listed).
+    "promised": "Said they would give; no gift yet",
 }
 _WORD = re.compile(r"[a-z]+(?:['-][a-z]+)*")
 
@@ -286,7 +288,9 @@ def _input_strings(donors: list[dict], lists: dict | None) -> set[str]:
         rows += list(lists.get("thankFirst", [])) + [r for _, r in _listed(lists)]
     for row in rows:
         for key, value in row.items():
-            if key not in ("factors", "reason", "nextStep", "kind", "situation", "categories"):
+            # The tool's own sentences are skipped (talkingPoints and nextStepDetail too: any export words in them,
+            # such as an event's name, are already taken from the donor rows above).
+            if key not in ("factors", "reason", "nextStep", "kind", "situation", "categories", "talkingPoints", "nextStepDetail"):
                 add(value)
     return found
 

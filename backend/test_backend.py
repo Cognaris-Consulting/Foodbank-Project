@@ -13,6 +13,10 @@ from logic.formula import build_call_lists, tracking_counts
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "public" / "sample"
+# "Today" is the computer's date now, so every test that checks numbers stands on one fixed day: the day the
+# sample's expectations were worked out for.
+AS_OF = "2026-12-11"
+PIN = {"asOf": AS_OF}
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +26,7 @@ def data():
 
 @pytest.fixture(scope="module")
 def result(data):
-    return analyze(data)
+    return analyze(data, PIN)
 
 
 def test_reads_the_sample(data):
@@ -35,11 +39,17 @@ def test_reads_the_sample(data):
 
 def test_two_value_formula(data):
     """Likelihood and Size are 0 to 100, built from categories, and priority is their product over 100."""
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     assert lists["formula"] == "Priority = Likelihood x Size / 100"
     # Everyone who has ever given and is not resting, not do-not-solicit and not just contacted.
-    assert len(lists["all"]) == 604 and len(lists["thisWeek"]) == 20
-    assert lists["leftOut"] == {"doNotSolicit": 33, "contactedRecently": 5, "gaveRecently": 9, "noSituation": 255}
+    # Seven donors said "will give at year end" in the past year with no gift since: they wait on the promise until
+    # Dec 15 (lists.waiting), so 5 leave the list (604 -> 599) and 2 who were also quiet leave contactedRecently.
+    assert len(lists["all"]) == 599 and len(lists["thisWeek"]) == 20
+    # A letter or email now starts the quiet period too (only calls, meetings and tours did), so the sample's 46
+    # recent thank-you cards count 39 more donors as "contacted recently". Those 39 had already given this year,
+    # so they were off the lists before as well (noSituation 255 -> 216); the lists themselves are unchanged.
+    assert lists["leftOut"] == {"doNotSolicit": 33, "contactedRecently": 42, "gaveRecently": 9, "noSituation": 216,
+                                "waitingOnPromise": 7}
     for r in lists["all"]:
         assert 0 <= r["likelihood"] <= 100 and 0 <= r["size"] <= 100
         assert r["priority"] == pytest.approx(r["likelihood"] * r["size"] / 100, abs=0.051)
@@ -59,8 +69,8 @@ def test_blank_capacity_does_not_punish_a_donor(data):
     """A donor with no capacity row keeps a Size from past giving alone."""
     stripped = read_files([])
     stripped.donors, stripped.gifts, stripped.contacts, stripped.capacity = data.donors, data.gifts, data.contacts, []
-    with_file = {r["constituent_id"]: r for r in build_call_lists(data)["all"]}
-    without = {r["constituent_id"]: r for r in build_call_lists(stripped)["all"]}
+    with_file = {r["constituent_id"]: r for r in build_call_lists(data, PIN)["all"]}
+    without = {r["constituent_id"]: r for r in build_call_lists(stripped, PIN)["all"]}
     assert set(with_file) == set(without)
     for r in without.values():
         assert all(not i["invented"] for i in r["categories"]["capacity"]["items"])
@@ -68,30 +78,33 @@ def test_blank_capacity_does_not_punish_a_donor(data):
 
 
 def test_weights_are_sliders(data):
-    base = build_call_lists(data)
-    timing_only = build_call_lists(data, {"weights": {"givingHabit": 0, "connection": 0, "timing": 100}})
+    base = build_call_lists(data, PIN)
+    timing_only = build_call_lists(data, {**PIN, "weights": {"givingHabit": 0, "connection": 0, "timing": 100}})
     for r in timing_only["all"]:
         assert r["likelihood"] == (r["categories"]["timing"]["score"] or 0)
     assert [r["constituent_id"] for r in timing_only["all"]] != [r["constituent_id"] for r in base["all"]]
     # Turning a weight to zero for a category never raises an error and never drops a donor.
-    assert len(build_call_lists(data, {"weights": {"capacity": 0}})["all"]) == len(base["all"])
+    assert len(build_call_lists(data, {**PIN, "weights": {"capacity": 0}})["all"]) == len(base["all"])
 
 
 def test_chance_always_shows_enough_similar_donors(data):
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     with_chance = [r for r in lists["all"] if r["chance"]]
     assert len(with_chance) > 300
     for r in with_chance:
-        assert r["chance"]["similarCount"] >= 20 and 0 <= r["chance"]["percent"] <= 100
+        # At least 50 similar donors behind every figure (was 20), and a range when there are under 100.
+        assert r["chance"]["similarCount"] >= 50 and 0 <= r["chance"]["percent"] <= 100
+        assert (r["chance"]["lowPercent"] is not None) == (r["chance"]["similarCount"] < 100)
         if r["likelyGift"] is not None and r["situation"] != "first_gift_this_season":
             assert r["expectedValue"] == round(r["likelyGift"] * r["chance"]["percent"] / 100 + 1e-9) or abs(
                 r["expectedValue"] - r["likelyGift"] * r["chance"]["percent"] / 100) <= 0.5
         if r["situation"] == "first_gift_this_season":
-            assert r["expectedValue"] == 0 and r["suggestedAsk"] is None  # a new donor is welcomed, not asked
+            # A new donor is welcomed, not asked: no expected dollars at all (blank, never $0), and no ask.
+            assert r["expectedValue"] is None and r["suggestedAsk"] is None
 
 
 def test_lists_follow_the_rules(data):
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     assert sum(r["isNewDonor"] for r in lists["thisWeek"]) >= 2
     assert sum(r["kind"] == "organization" for r in lists["thisWeek"]) >= 3
     donors = {d["constituent_id"]: d for d in data.donors}
@@ -104,7 +117,7 @@ def test_lists_follow_the_rules(data):
     assert flagged["checkStatus"] is True and flagged["reason"].startswith("Check status")
     shuffled = read_files([])
     shuffled.donors, shuffled.gifts, shuffled.contacts, shuffled.capacity = data.donors[::-1], data.gifts[::-1], data.contacts[::-1], data.capacity
-    assert [r["constituent_id"] for r in build_call_lists(shuffled)["thisWeek"]] == [r["constituent_id"] for r in lists["thisWeek"]]
+    assert [r["constituent_id"] for r in build_call_lists(shuffled, PIN)["thisWeek"]] == [r["constituent_id"] for r in lists["thisWeek"]]
 
 
 def test_do_not_solicit_and_recent_contacts_never_appear(data, result):
@@ -119,20 +132,23 @@ def test_model_predictions_are_sane(result):
     assert report["available"] is True
     back = report["backTest"]
     assert back["donors"] > 500 and 0 < back["gaveWithin60Days"] < back["donors"]
-    # The model has to beat the simple rule it is compared against, or it is not worth showing.
-    assert back["top20WhoGave"] > back["top20ByMostRecentGiftWhoGave"]
-    assert back["top20WhoGave"] / 20 > back["shareWhoGavePct"] / 100
+    # The model reworked (test_models.py tests it in depth): skill is judged on many dates against the stronger
+    # simple rule, not on one top-20 count, and the verdict is one of four plain sentences.
+    assert report["verdict"] == "not enough history to test" or report["verdict"].startswith("tested on ")
+    assert report["testedDates"] >= 3 and report["backTestSummary"]["allDonors"]
     with_model = [r for r in result["lists"]["all"] if r["model"]]
     assert len(with_model) > 300
     for r in with_model:
         m = r["model"]
-        assert 0 <= m["chance60Pct"] <= 100
+        assert m["band"] in ("high", "medium", "low") and 1 <= m["rank"] <= m["rankOf"]
+        # A percentage only when it passed its accuracy check on the test dates (on the sample it does not).
+        assert m["chance60Pct"] is None if not report["percentShown"] else 0 <= m["chance60Pct"] <= 100
         assert m["giftLow"] <= m["giftLikely"] <= m["giftHigh"]
-        assert m["stillActivePct"] is None or 0 <= m["stillActivePct"] <= 100
+        assert "stillActivePct" not in m
 
 
 def test_model_is_repeatable(data):
-    a, b = analyze(data), analyze(data)
+    a, b = analyze(data, PIN), analyze(data, PIN)
     assert [r["model"] for r in a["lists"]["all"]] == [r["model"] for r in b["lists"]["all"]]
 
 
@@ -140,7 +156,7 @@ def test_too_little_history_says_so_plainly(data):
     recent = [g for g in data.gifts if g["gift_date"] >= "2026-09-01"]
     small = read_files([])
     small.donors, small.gifts, small.contacts = data.donors, recent, data.contacts
-    out = analyze(small)
+    out = analyze(small, PIN)
     assert out["modelReport"]["available"] is False and "history" in out["modelReport"]["why"]
     assert out["lists"]["all"] is not None  # the formula still works without the model
 
@@ -178,15 +194,17 @@ def test_service_runs_locally_and_does_not_leak():
     client = TestClient(app)
     assert client.get("/health").json()["ok"] is True
     files = [("files", (p.name, p.read_bytes(), "text/csv")) for p in sorted(SAMPLE.glob("*.csv"))]
-    response = client.post("/analyze", files=files, data={"settings": json.dumps({"listSize": 10}), "model": "false"})
+    response = client.post("/analyze", files=files, data={"settings": json.dumps({"listSize": 10, **PIN}), "model": "false"})
     assert response.status_code == 200
     body = response.json()
     assert len(body["lists"]["thisWeek"]) == 10
     assert all("likelihood" in r and "size" in r for r in body["lists"]["thisWeek"])
-    # "everyone" leaves nobody out for a recent contact, so the board can show cards in Contacted and Responded.
+    # The answer no longer repeats lists.all as "everyone": everyoneElse carries only the donors left off for a
+    # recent contact, so the board can still show their cards in Contacted and Responded.
+    assert "everyone" not in body
     listed = {r["constituent_id"] for r in body["lists"]["all"]}
-    everyone = {r["constituent_id"] for r in body["everyone"]}
-    assert listed < everyone and 0 < len(everyone) - len(listed) <= body["lists"]["leftOut"]["contactedRecently"]
+    others = {r["constituent_id"] for r in body["everyoneElse"]}
+    assert not (listed & others) and 0 < len(others) <= body["lists"]["leftOut"]["contactedRecently"]
     assert body["modelReport"]["available"] is False
     # A bad request gets a plain message, never file contents or a stack trace.
     bad = client.post("/analyze", files=files[:1], data={"settings": "{not json"})
@@ -214,7 +232,7 @@ def test_file_for_claude_keeps_ids_and_real_values_but_never_names(data):
 
     from data import exports
 
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     built = exports.file_for_claude(lists, data.donors)
     assert built["hasNames"] is False and built["fileName"].endswith("no-names.csv")
     text = built["content"].decode("utf-8")
@@ -241,7 +259,7 @@ def test_deidentified_file_for_claude_uses_random_codes_and_bands(data, tmp_path
 
     from data import claude_codes, exports
 
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     ids = ([t["constituent_id"] for t in lists["thankFirst"]] + [r["constituent_id"] for r in lists["all"]]
            + [r["constituent_id"] for r in lists["gaveThisYear"]])
     codes = claude_codes.codes_for(ids, tmp_path / "codes.json")
@@ -269,7 +287,7 @@ def test_deidentified_file_for_claude_uses_random_codes_and_bands(data, tmp_path
 def test_file_for_claude_refuses_to_build_with_a_name_in_it(data):
     from data import exports
 
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     first = lists["all"][0]
     leaky = {**lists, "all": [{**first, "factors": [{"group": "connection", "label": first["display_name"], "boost": 0.1, "invented": False}]}]
              + lists["all"][1:]}
@@ -287,7 +305,7 @@ def test_staff_files_as_csv_and_excel(data):
 
     from data import exports
 
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     as_csv = exports.this_week_file(lists, "csv")
     assert as_csv["hasNames"] and "CONTAINS-NAMES" in as_csv["fileName"]
     rows = list(csv.reader(io.StringIO(as_csv["content"].decode("utf-8"))))
@@ -315,7 +333,9 @@ def test_activity_log_checks_what_it_saves(tmp_path):
     saved = activity_log.add({"constituent_id": "C104201", "date": "2026-12-12", "step": "Contacted", "channel": "called",
                               "result": "left_voicemail", "notes": "Call back Tuesday"}, path)
     assert saved["id"] and activity_log.load(path) == [saved]
-    for bad in ({"constituent_id": "../x", "date": "2026-12-12", "step": "Contacted"},
+    # Any ID the reader accepts is now accepted ("../x" too: an ID is never used as a file name); a control
+    # character is still refused.
+    for bad in ({"constituent_id": "C\x01", "date": "2026-12-12", "step": "Contacted"},
                 {"constituent_id": "C1", "date": "12/12/2026", "step": "Contacted"},
                 {"constituent_id": "C1", "date": "2026-12-12", "step": "Contacted", "channel": "fax"},
                 {"constituent_id": "C1", "date": "2026-12-12", "step": "Contacted", "notes": "x" * 3000}):
@@ -365,7 +385,7 @@ def test_export_and_activity_calls(tmp_path, monkeypatch):
     whole = [{"id": "a1", "constituent_id": "C106405", "date": "2026-11-02", "step": "Responded", "channel": None, "result": None, "notes": ""}]
     assert client.put("/activities", json=whole).json() == {"saved": 1}
     assert [x["id"] for x in client.get("/activities").json()["activities"]] == ["a1"]
-    assert client.put("/activities", json=[{"constituent_id": "../x", "date": "2026-11-02", "step": "x"}]).status_code == 400
+    assert client.put("/activities", json=[{"constituent_id": "C\x01", "date": "2026-11-02", "step": "x"}]).status_code == 400
     assert len(client.get("/activities").json()["activities"]) == 1  # a bad log replaces nothing
     assert client.delete("/activities").json() == {"cleared": 1}
 
@@ -393,7 +413,11 @@ def test_rerank_is_fast_and_keeps_the_model():
     odd = client.post("/rank", json={"weights": "nonsense", "listSize": "many", "asOf": "12/11/2026"})
     assert odd.status_code == 200
     assert odd.json()["lists"]["weights"] == {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40}
-    assert odd.json()["lists"]["asOf"] == "2026-12-11" and len(odd.json()["lists"]["thisWeek"]) == 20
+    # A date that cannot be read means today (it used to mean the fixed demo date), with a plain warning.
+    from logic.formula import today_iso
+
+    assert odd.json()["lists"]["asOf"] == today_iso() and len(odd.json()["lists"]["thisWeek"]) == 20
+    assert any("could not be read" in w for w in odd.json()["warnings"])
 
 
 def test_two_requests_at_once_both_answer():
@@ -416,7 +440,7 @@ def test_two_requests_at_once_both_answer():
 
 def test_six_months_rest_after_a_gift(data):
     """After a gift a donor is left alone for six months: not asked, and not put back on a list."""
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     last_gift = {}
     for g in data.gifts:
         if g["amount"] > 0 and g["kind"] != "in_kind":
@@ -432,7 +456,7 @@ def test_six_months_rest_after_a_gift(data):
     # Nobody who gave this fiscal year has had six months' rest by December, so that list is empty for now...
     assert lists["gaveThisYear"] == [] and lists["gaveThisYearCount"] == 0
     # ...and fills once they have. With a shorter rest the same donors come back, best first, never by mistake.
-    sooner = build_call_lists(data, {"restDaysAfterGift": 30})
+    sooner = build_call_lists(data, {**PIN, "restDaysAfterGift": 30})
     again = sooner["gaveThisYear"]
     assert 0 < len(again) == sooner["gaveThisYearCount"]  # the whole list, not the first 20
     donors = {d["constituent_id"]: d for d in data.donors}
@@ -445,7 +469,7 @@ def test_six_months_rest_after_a_gift(data):
         assert r["reason"].startswith("Gave $") and "second gift" in r["reason"]
         assert r["chance"] is None or r["chance"]["similarCount"] >= 20
     assert [r["priority"] for r in again] == sorted((r["priority"] for r in again), reverse=True)
-    assert build_call_lists(data, {"restDaysAfterGift": 90})["gaveThisYearCount"] < sooner["gaveThisYearCount"]
+    assert build_call_lists(data, {**PIN, "restDaysAfterGift": 90})["gaveThisYearCount"] < sooner["gaveThisYearCount"]
     from data import exports
 
     assert b"Gave this year" in exports.this_week_file(sooner)["content"]
@@ -491,7 +515,7 @@ def test_ranked_donors_carry_phone_and_email(data, result):
 def test_file_for_claude_never_holds_phone_or_email(data):
     from data import exports
 
-    lists = build_call_lists(data)
+    lists = build_call_lists(data, PIN)
     assert any(d["phone"] for d in data.donors) and any(d["email"] for d in data.donors)  # the sample has them to leak
     for detail in ("full", "deidentified"):
         text = exports.file_for_claude(lists, data.donors, detail)["content"].decode("utf-8")
@@ -527,8 +551,9 @@ def test_state_survives_a_page_refresh(tmp_path, monkeypatch):
     assert after["activities"][0]["step"] == "Thanked"
     assert after["labels"] == saved
     assert client.put("/labels", json={"all": ["x" * 40], "byDonor": {}}).status_code == 400
-    assert client.put("/labels", json={"all": ["ok"], "byDonor": {"../x": ["ok"]}}).status_code == 400
     assert client.get("/labels").json() == saved  # a bad save replaces nothing
+    # One unusable donor ID is left out rather than stopping the whole save (the hardening rule).
+    assert "C\x01" not in client.put("/labels", json={"all": ["ok"], "byDonor": {"C\x01": ["ok"]}}).json()["byDonor"]
 
 
 def test_missing_files_are_called_out(data):
@@ -544,9 +569,14 @@ def test_missing_files_are_called_out(data):
 
     no_gifts = check_files(only("p2_constituents.csv", "p2_contact_log.csv"))
     assert no_gifts["ok"] is False and no_gifts["missingRequired"] == ["Gifts"] and "Gifts MISSING" in no_gifts["summary"]
-    assert check_files(only("p2_gifts.csv"))["missingRequired"] == ["Donors"]
+    # A gift file alone still lists its donors, by ID (no name is known), so nothing is missing.
+    gifts_only = only("p2_gifts.csv")
+    assert check_files(gifts_only)["missingRequired"] == [] and gifts_only.donors
+    assert {d["display_name"] for d in gifts_only.donors} == {""}
     no_contacts = check_files(only("p2_constituents.csv", "p2_gifts.csv"))
-    assert no_contacts["ok"] is True and "contact log is missing" in " ".join(no_contacts["cautions"])
+    # A one-file export has no contact log, so a missing one is normal now: no caution (the board's own activity
+    # log is the contact history).
+    assert no_contacts["ok"] is True and "contact log" not in " ".join(no_contacts["cautions"]).lower()
     # The engine still answers, with nobody ranked and the check saying why.
     out = analyze(only("p2_constituents.csv", "p2_contact_log.csv"), with_model=False)
     assert out["fileCheck"]["ok"] is False and out["lists"]["thisWeek"] == [] and out["lists"]["all"] == [] and out["everyone"] == []
@@ -565,7 +595,7 @@ def test_fixes_from_the_algorithm_audit():
              "G3,A2,2024-02-29,300,Check,One-time,yes\nG4,A2,2026-02-10,400,Check,One-time,yes\n"
              "G5,A3,2024-03-01,250,Check,One-time,yes\n")
     data = data_from(donors, gifts)
-    rows = {r["constituent_id"]: r for r in build_call_lists(data)["all"]}
+    rows = {r["constituent_id"]: r for r in build_call_lists(data, PIN)["all"]}
 
     # A new donor's reason pairs the first gift's amount with the first gift's date, and carries no ask.
     assert rows["A1"]["reason"].startswith("First gift: $40 on Oct 5, 2026.") and rows["A1"]["suggestedAsk"] is None
@@ -579,11 +609,11 @@ def test_fixes_from_the_algorithm_audit():
         for cat in r["categories"].values():
             assert all(i["score"] is None or 0 <= i["score"] <= 100 for i in cat["items"])
     # A blank "acknowledged" is unknown, and unknown is never "not thanked".
-    assert build_call_lists(data)["thankFirst"] == []
+    assert build_call_lists(data, PIN)["thankFirst"] == []
 
     # A gift file with no "acknowledged" column says so, and does not flood Thank first.
     no_ack = data_from(donors, gifts.replace(",acknowledged", "").replace(",yes\n", "\n").replace(",\n", "\n"))
-    assert build_call_lists(no_ack)["thankFirst"] == [] and any("acknowledged" in w for w in no_ack.warnings)
+    assert build_call_lists(no_ack, PIN)["thankFirst"] == [] and any("acknowledged" in w for w in no_ack.warnings)
 
     # The same gift file dropped twice counts every gift once.
     twice = read_files([("d.csv", donors.encode()), ("g.csv", gifts.encode()), ("g-again.csv", gifts.encode())])
@@ -603,7 +633,7 @@ def test_size_is_scored_in_dollars(data):
     assert [amount_score(v) for v in (100, 1_000, 10_000)] == [18, 49, 79]
     assert amount_score(2_000) - amount_score(1_000) == pytest.approx(amount_score(20_000) - amount_score(10_000), abs=1)  # a doubling is a doubling
 
-    ranked = build_call_lists(data)["all"]
+    ranked = build_call_lists(data, PIN)["all"]
     usual = lambda r: next(i["score"] for i in r["categories"]["pastGiving"]["items"] if i["label"] == "Given in a usual year")  # noqa: E731
     by_dollars = sorted(ranked, key=lambda r: r["yearlyValue"])
     assert all(usual(a) <= usual(b) + 1 for a, b in zip(by_dollars, by_dollars[1:]))  # more dollars never scores lower
@@ -617,7 +647,7 @@ def test_size_is_scored_in_dollars(data):
 
 def test_every_listed_donor_carries_plain_facts(data):
     """Facts come only from the loaded files, are plain text, and never include a name, address or contact detail."""
-    for r in build_call_lists(data)["all"]:
+    for r in build_call_lists(data, PIN)["all"]:
         facts = r["facts"]
         labels = [f["label"] for f in facts]
         assert len(facts) >= 8 and len(labels) == len(set(labels))
@@ -631,7 +661,7 @@ def test_every_listed_donor_carries_plain_facts(data):
 def test_one_capacity_sign_does_not_show_a_full_bar(data):
     """One yes-or-no sign out of five reads 60 or 40, never 100 or 0, and the label says how much is known."""
     seen = 0
-    for r in build_call_lists(data)["all"]:
+    for r in build_call_lists(data, PIN)["all"]:
         cap = r["categories"]["capacity"]
         if cap["score"] is None or cap["coverage"] >= 1:
             continue
