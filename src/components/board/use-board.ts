@@ -12,9 +12,10 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import type { Activity, CallResult, Channel, ColumnQuestion, DonorData, EngineResult, Settings } from "@/types";
+import type { Activity, Channel, ColumnQuestion, DonorData, EngineResult, IsoDate, LogResult, RankedDonor, Settings } from "@/types";
 import {
   chooseSaved,
+  engineDonor,
   engineLoad,
   engineRerank,
   engineSample,
@@ -44,13 +45,11 @@ import {
   NO_FILTERS,
   NOBODY,
   assigneesOf,
-  STEP_DONATED,
-  STEP_THANKED,
-  isDonatedStep,
-  stepAfterContact,
+  stepAfterLog,
   waitingCount,
   type BoardFilters,
 } from "./pipeline";
+import { everyoneOf, withEngineData } from "./engine-answer";
 import { listDateOf, savedAsOf, todayIso } from "./wording";
 
 const ACTIVITY_KEY = "donors-to-call.activities.v1";
@@ -113,7 +112,9 @@ function asAssignments(value: unknown): Assignments | null {
 /** What the Python back end needs from the settings. asOf is "today" unless staff picked a date. */
 function forEngine(settings: Settings): Partial<Settings> {
   const { asOf, quietDays, thankMinAmount, thankAfterDays, listSize, topCount, organizationSlots, newDonorSlots } = settings;
-  return { asOf, quietDays, thankMinAmount, thankAfterDays, listSize, topCount, organizationSlots, newDonorSlots, weights: { ...DEFAULT_WEIGHTS, ...(settings.weights ?? {}) } };
+  // The thank-you call amount decides which new gifts are for the CEO.
+  const bigGiftAmount = settings.bigGiftAmount ?? DEFAULT_SETTINGS.bigGiftAmount;
+  return { asOf, quietDays, thankMinAmount, thankAfterDays, listSize, topCount, organizationSlots, newDonorSlots, bigGiftAmount, weights: { ...DEFAULT_WEIGHTS, ...(settings.weights ?? {}) } };
 }
 
 /** "off" = not running (run from source, the browser's own formula is used). "scoring" = waiting for its answer. */
@@ -158,9 +159,12 @@ function newActivityId(): string {
 }
 
 export interface LogInput {
-  channel: Channel;
-  result: CallResult | null;
+  /** null with result "promised": the donor said they will give, however that was heard. */
+  channel: Channel | null;
+  result: LogResult | null;
   notes: string;
+  /** With result "promised": the day to follow up. */
+  followUpOn?: IsoDate | null;
 }
 
 /** An export the back end could not read without help: the files, and its questions. */
@@ -307,7 +311,17 @@ export function useBoard() {
   );
 
   /** Shows the back end's answer: its data and its lists. `rankedPayload` is the settings it was ranked with. */
-  const showEngine = useCallback((result: EngineResult, from: DataSource, rankedPayload: string) => {
+  const showEngine = useCallback((answer: EngineResult, from: DataSource, rankedPayload: string) => {
+    // Keeps the files as read from the answer before when this one has none, and makes the short rows safe to use.
+    const result = withEngineData(answer, engineRef.current);
+    if (!result) {
+      engineRef.current = null;
+      setEngine(null);
+      setError(ENGINE_NOT_ANSWERING);
+      setStatus("error");
+      setEngineState("off");
+      return;
+    }
     engineRef.current = result;
     rankedWith.current = rankedPayload;
     setEngine(result);
@@ -352,9 +366,11 @@ export function useBoard() {
     setEngineState("scoring");
     engineRerank(JSON.parse(payload) as Partial<Settings>).then((result) => {
       if (mine !== engineAsk.current || loads !== loadCount.current) return;
-      if (result) {
-        engineRef.current = result;
-        setEngine(result);
+      // /rank does not send the files again: the ones already on screen are kept.
+      const ready = result ? withEngineData(result, engineRef.current) : null;
+      if (ready) {
+        engineRef.current = ready;
+        setEngine(ready);
       }
       setEngineState(engineRef.current ? "on" : "off");
     });
@@ -372,8 +388,10 @@ export function useBoard() {
       if (mine !== loadCount.current) return;
       if (first) {
         const payload = JSON.stringify(forEngine(settingsRef.current));
-        const ranked = (await engineRerank(JSON.parse(payload) as Partial<Settings>)) ?? first;
+        const again = await engineRerank(JSON.parse(payload) as Partial<Settings>);
         if (mine !== loadCount.current) return;
+        // The re-rank has no files in it: they come from the first answer.
+        const ranked = again ? (withEngineData(again, first) ?? first) : first;
         showEngine(ranked, "sample", ranked === first ? "" : payload);
         return;
       }
@@ -604,7 +622,7 @@ export function useBoard() {
 
   /** Reads a dropped export. Returns a sentence to show the person who dropped it. */
   const loadFiles = useCallback(
-    async (files: File[]): Promise<{ ok: boolean; message: string; warnings: string[] }> => {
+    async (files: File[]): Promise<{ ok: boolean; message: string; warnings: string[]; newGifts?: string | null }> => {
       try {
         await savedReady.current; // the saved settings and log are chosen first (see savedReady)
         const mine = ++loadCount.current; // a sample still loading must not overwrite these files
@@ -626,7 +644,7 @@ export function useBoard() {
           }
           setColumnAsk(null);
           showEngine(result, "files", payload);
-          return { ok: true, message: `Loaded. ${result.fileCheck.summary}`, warnings: result.warnings };
+          return { ok: true, message: `Loaded. ${result.fileCheck.summary}`, warnings: result.warnings, newGifts: result.newGiftsSummary?.text ?? null };
         }
         if (answer.kind === "refused") {
           settle();
@@ -657,7 +675,7 @@ export function useBoard() {
 
   /** "Use these columns": saves which column is which for each table asked about, then loads the export again. */
   const saveColumns = useCallback(
-    async (answers: { signature: string; mapping: Record<string, string> }[]): Promise<{ ok: boolean; message: string; warnings: string[]; columnsSaved: boolean }> => {
+    async (answers: { signature: string; mapping: Record<string, string> }[]): Promise<{ ok: boolean; message: string; warnings: string[]; columnsSaved: boolean; newGifts?: string | null }> => {
       const ask = columnAsk;
       if (!ask) return { ok: false, message: "There is nothing to save.", warnings: [], columnsSaved: false };
       for (const { signature, mapping } of answers) {
@@ -693,8 +711,8 @@ export function useBoard() {
     const dated = { ...liveSettings, asOf: listDate };
     // The back end's lists when it has answered; otherwise (run from source, back end off) the browser's own formula.
     const lists = engine?.lists ?? buildCallLists(data, dated);
-    const everyone = engine?.everyone ?? buildCallLists(data, { ...dated, quietDays: -1 }).all;
-    return buildModel({ data, lists, everyone, settings: dated, activities, labels: labels.byDonor, assignments });
+    const everyone = engine ? everyoneOf(engine) : buildCallLists(data, { ...dated, quietDays: -1 }).all;
+    return buildModel({ data, lists, everyone, settings: dated, activities, labels: labels.byDonor, assignments, newGiftDonors: engine?.newGiftDonors ?? [] });
   }, [data, liveSettings, listDate, activities, engine, labels, assignments]);
 
   const assignees = useMemo(() => (model ? assigneesOf(model) : { names: [], nobody: 0 }), [model]);
@@ -710,21 +728,23 @@ export function useBoard() {
     [model, settings.steps],
   );
 
-  /** Logs a call, an email or a card, dated today, and moves the card on if it should move. Returns the new step. */
+  /**
+   * Logs a call, an email, a card or a promise, dated today, and moves the card on if it should move (stepAfterLog).
+   * `currentStep` is the column the card is shown in (a new gift shows in Donated before anything is logged).
+   */
   const logContact = useCallback(
-    (constituentId: string, input: LogInput): { activity: Activity; moved: boolean } => {
-      const current = stepOf(constituentId);
-      // Someone who has given: reaching them is the thank-you, so the card moves on to Thanked.
-      // A call nobody answered thanks nobody, so the card stays where it is.
-      const reached = input.channel !== "called" || input.result !== "no_answer";
-      const step = isDonatedStep(current) ? (current === STEP_DONATED && reached ? STEP_THANKED : current) : stepAfterContact(settings.steps, current, input.result);
+    (constituentId: string, input: LogInput, currentStep?: string): { activity: Activity; moved: boolean } => {
+      const current = currentStep ?? stepOf(constituentId);
+      const promised = input.result === "promised";
+      const step = stepAfterLog(settings.steps, current, input.channel, input.result);
       const activity: Activity = {
         id: newActivityId(),
         constituent_id: constituentId,
         date: todayIso(),
         step,
         channel: input.channel,
-        result: input.channel === "called" ? input.result : null,
+        result: promised || input.channel === "called" ? input.result : null,
+        ...(promised && input.followUpOn ? { follow_up_on: input.followUpOn } : {}),
         notes: input.notes.trim().slice(0, MAX_NOTES),
       };
       changeActivities((log) => [...log, activity]);
@@ -735,8 +755,8 @@ export function useBoard() {
 
   /** Moves a card to another step by hand (dragged, or with the buttons in the pop-up), dated today. */
   const moveCard = useCallback(
-    (constituentId: string, step: string, notes = ""): Activity | null => {
-      if (stepOf(constituentId) === step) return null;
+    (constituentId: string, step: string, notes = "", currentStep?: string): Activity | null => {
+      if ((currentStep ?? stepOf(constituentId)) === step) return null;
       const activity: Activity = {
         id: newActivityId(),
         constituent_id: constituentId,
@@ -751,6 +771,18 @@ export function useBoard() {
     },
     [changeActivities, stepOf],
   );
+
+  /** Changes the notes on an entry already logged (the notes box after a one-click log), so no second entry is made. */
+  const editNotes = useCallback(
+    (activityId: string, notes: string) => {
+      const clean = notes.slice(0, MAX_NOTES);
+      changeActivities((log) => (log.some((a) => a.id === activityId && a.notes !== clean) ? log.map((a) => (a.id === activityId ? { ...a, notes: clean } : a)) : log));
+    },
+    [changeActivities],
+  );
+
+  /** Everything worked out for one donor, for an opened card (the lists carry short rows). null with the browser formula. */
+  const loadDetail = useCallback(async (constituentId: string): Promise<RankedDonor | null> => (engineRef.current ? engineDonor(constituentId) : null), []);
 
   const undoActivity = useCallback((activityId: string) => changeActivities((log) => log.filter((a) => a.id !== activityId)), [changeActivities]);
 
@@ -811,6 +843,10 @@ export function useBoard() {
     logContact,
     moveCard,
     undoActivity,
+    editNotes,
+    loadDetail,
+    /** The new gifts since the last import, in one sentence (back end only; null for the sample). */
+    newGiftsSummary: engine?.newGiftsSummary ?? null,
     clearActivities,
   };
 }

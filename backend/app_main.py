@@ -298,7 +298,7 @@ def self_test(store) -> int:
 
     wrong = 0
     gui = {"darwin": "webview.platforms.cocoa", "win32": "webview.platforms.edgechromium"}.get(sys.platform)
-    for name in ["api.app", "uvicorn", "webview", *([gui] if gui else []), "sklearn.ensemble", "lifetimes", "openpyxl",
+    for name in ["api.app", "uvicorn", "webview", *([gui] if gui else []), "sklearn.ensemble", "openpyxl",
                  "python_multipart"]:
         try:
             importlib.import_module(name)

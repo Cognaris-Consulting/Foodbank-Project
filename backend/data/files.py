@@ -481,6 +481,10 @@ def read_files(files: list[tuple[str, bytes]], column_maps: dict | None = None, 
                         # counted as "not thanked", or one missing column would put every gift on Thank first.
                         "acknowledged": (vocab.acknowledged(g("acknowledged")) if "acknowledged" in cols
                                          else True if to_iso_date(g("acknowledged_on")) else None) is not False,
+                        # True only when the export clearly says it was thanked (a blank or missing column is not
+                        # "thanked"). Used by the new-gifts list, which keeps a gift until it is thanked.
+                        "thanked_in_export": (vocab.acknowledged(g("acknowledged")) if "acknowledged" in cols
+                                              else None) is True or to_iso_date(g("acknowledged_on")) is not None,
                         "_fund": g("fund"),
                     })
                 elif kind == "contacts":

@@ -15,7 +15,9 @@ from . import store
 
 LOG_PATH = store.data_dir() / "activity-log.json"
 CHANNELS = ("called", "emailed", "mailed")
-RESULTS = ("no_answer", "left_voicemail", "spoke")
+# "promised": the donor said they will give. Send follow_up_on (YYYY-MM-DD) for when to check; without it the
+# ranking follows up 30 days after the contact. Until then the donor is off To contact (logic/outreach.py).
+RESULTS = ("no_answer", "left_voicemail", "spoke", "promised")
 MAX_NOTES = 2000
 MAX_ACTIVITIES = 50_000
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -54,7 +56,12 @@ def _checked(activity: dict, cut_notes: bool = False) -> dict:
     if channel is not None and channel not in CHANNELS:
         raise BadActivity("The channel must be called, emailed or mailed.")
     if result is not None and result not in RESULTS:
-        raise BadActivity("The result must be no_answer, left_voicemail or spoke.")
+        raise BadActivity("The result must be no_answer, left_voicemail, spoke or promised.")
+    follow_up = activity.get("follow_up_on")
+    if follow_up is not None and (not isinstance(follow_up, str) or not _ISO.match(follow_up)):
+        raise BadActivity("The follow-up date must look like 2027-01-15.")
+    if follow_up is not None and follow_up < date:
+        raise BadActivity("The follow-up date cannot be before the contact.")
     if not isinstance(notes, str):
         raise BadActivity("The notes could not be read.")
     if len(notes) > MAX_NOTES:
@@ -62,8 +69,11 @@ def _checked(activity: dict, cut_notes: bool = False) -> dict:
             raise BadActivity(f"The notes are too long. Keep them to {MAX_NOTES} characters.")
         notes = notes[:MAX_NOTES]
     given = activity.get("id")
-    return {"id": given if isinstance(given, str) and re.match(r"^[A-Za-z0-9_-]{1,64}$", given) else uuid.uuid4().hex,
-            "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel, "result": result, "notes": notes}
+    clean = {"id": given if isinstance(given, str) and re.match(r"^[A-Za-z0-9_-]{1,64}$", given) else uuid.uuid4().hex,
+             "constituent_id": cid, "date": date, "step": step.strip(), "channel": channel, "result": result, "notes": notes}
+    if follow_up is not None:
+        clean["follow_up_on"] = follow_up  # only present when given
+    return clean
 
 
 def add(activity: dict, path: Path = LOG_PATH) -> dict:
@@ -117,7 +127,9 @@ def with_gifts_since(activities: list[dict], gifts: list[dict]) -> list[dict]:
     This is what fills the Donated column by itself when a new export shows a gift."""
     by_donor: dict[str, list[tuple[str, float]]] = {}
     for g in gifts:
-        if g["amount"] > 0 and g["kind"] != "in_kind":
+        # Money received only: a pledge is a promise, and in-kind gifts, write-offs and refunds are not dollars given.
+        if g["amount"] > 0 and g.get("kind") not in ("in_kind", "pledge", "write_off", "refund") \
+                and g.get("counts_as_money", True) is not False:
             by_donor.setdefault(g["constituent_id"], []).append((g["gift_date"], g["amount"]))
     return [{**a, "givenSinceContact": sum(amount for date, amount in by_donor.get(a["constituent_id"], []) if date > a["date"])}
             for a in activities]

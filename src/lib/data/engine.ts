@@ -9,7 +9,7 @@
 //   const answer = await engineLoad(files, settings);
 //   if (answer.kind === "ok") show(answer.result.data, answer.result.lists);
 
-import type { Activity, DonorData, EngineResult, Settings } from "@/types";
+import type { Activity, DonorData, EngineResult, RankedDonor, Settings } from "@/types";
 
 /**
  * This computer only. Never a remote address: files with names in them are sent here.
@@ -150,6 +150,16 @@ export async function engineAnalyze(files: File[], settings?: Partial<Settings>)
  */
 export async function engineRerank(settings: Partial<Settings>): Promise<EngineResult | null> {
   return call("/rank", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) }, 30_000);
+}
+
+/**
+ * Everything worked out for one donor in the latest ranking (facts, factors, scoring items, the chance sentences),
+ * for an opened card: GET /donor/{id}. The lists carry short rows without these. Returns null when the engine is
+ * not running or the donor is on no list.
+ */
+export async function engineDonor(constituentId: string): Promise<RankedDonor | null> {
+  const answer = await json<{ row?: RankedDonor | null }>(`/donor/${encodeURIComponent(constituentId)}`, undefined, 15_000);
+  return answer?.row ?? null;
 }
 
 /** The same answer for the built-in sample files. Returns null if the engine is not running. */

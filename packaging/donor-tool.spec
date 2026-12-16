@@ -31,12 +31,8 @@ hidden = [
     "data.labels", "data.claude_codes", "logic.engine", "logic.models", "logic.formula", "logic.two_value",
     # FastAPI reads uploaded files with python-multipart and imports it by name at run time.
     "python_multipart", "multipart",
-    # The donor-lifetime model and what it needs. lifetimes.datasets is left out: it is sample data
-    # that needs setuptools and is never used here.
-    "lifetimes", "lifetimes.fitters", "lifetimes.fitters.beta_geo_fitter", "lifetimes.utils", "dill",
 ]
 hidden += collect_submodules("uvicorn")
-hidden += collect_submodules("autograd", filter=without_tests)
 # scikit-learn loads many compiled parts by name; take them all (without its tests) so no model is missing one.
 hidden += collect_submodules("sklearn", filter=without_tests)
 hidden += collect_submodules("openpyxl")
@@ -64,7 +60,7 @@ a = Analysis(
     runtime_hooks=[],
     # Not used by the tool; leaving them out keeps the app smaller.
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "_pytest", "httpx", "watchfiles", "PyInstaller",
-              "setuptools", "pip", "lifetimes.datasets", "lifetimes.plotting"],
+              "setuptools", "pip"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

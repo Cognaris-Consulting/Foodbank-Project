@@ -3,10 +3,11 @@
 import { memo, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { motion } from "motion/react";
-import { Clock, Mail, Phone, Send, TriangleAlert, UserRound, Users } from "lucide-react";
+import { CalendarClock, Clock, Gift, Mail, Phone, Send, TriangleAlert, UserRound, Users } from "lucide-react";
 import { dollars } from "@/lib/logic";
 import { cn } from "@/lib/utils";
-import { TOUCH_LABEL, isDonatedStep, scoreBreakdown, stepColor, type BoardCard, type TouchKind } from "./pipeline";
+import { STEP_DONATED, STEP_THANKED, TOUCH_LABEL, dayMonth, isDonatedStep, scoreBreakdown, stepColor, type BoardCard, type TouchKind } from "./pipeline";
+import { NEXT_STEP_ICON, QUICK_KEYS, QUICK_LABEL, logOption, type LogKey } from "./log-choices";
 import { expectedDollarsText, groupRateText } from "./wording";
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -21,6 +22,8 @@ const TAG_TONE = {
   /** A label staff made. */
   label: "bg-sky-100 dark:bg-sky-400/15 text-sky-900 dark:text-sky-200",
   late: "bg-brand/10 text-brand-ink",
+  /** A promise: in the Responded column's colour, where promises wait. */
+  promise: "bg-[color-mix(in_oklab,#8257e5_13%,var(--card))] text-[color-mix(in_oklab,#8257e5_70%,var(--foreground))]",
 } as const;
 
 export function Tag({ tone, icon: Icon, title, className, children }: { tone: keyof typeof TAG_TONE; icon?: IconType; title?: string; className?: string; children: ReactNode }) {
@@ -44,7 +47,7 @@ function Amount({ card }: { card: BoardCard }) {
 }
 
 /** The formula's score as a bar, with the pieces behind it, so the order of the list explains itself. */
-function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
+function ScoreMeter({ card, topScore, still }: { card: BoardCard; topScore: number; still: boolean }) {
   if (!card.ranked || card.rank === null) return null;
   const { score, parts, formula } = scoreBreakdown(card.ranked);
   // Ordered by expected dollars: the bar and the figure show expected dollars, the formula's pieces stay below.
@@ -57,11 +60,11 @@ function ScoreMeter({ card, topScore }: { card: BoardCard; topScore: number }) {
   return (
     <div className="mt-2" title={title}>
       <div className="flex items-center gap-2">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
           <motion.div
             className="h-full rounded-full"
             style={{ background: `linear-gradient(90deg, color-mix(in oklab, ${stepColor(card.step)} 55%, var(--card)), ${stepColor(card.step)})` }}
-            initial={{ width: 0 }}
+            initial={still ? false : { width: 0 }}
             animate={{ width: `${width}%` }}
             transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           />
@@ -92,17 +95,24 @@ function overdueStyle(heat: number): CSSProperties {
   };
 }
 
-/** What a card looks like. Used on the board and for the copy that follows the pointer while dragging. */
-export function CardFace({ card, topCount, topScore = 0, lifted = false }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean }) {
+/**
+ * What a card looks like. Used on the board and for the copy that follows the pointer while dragging.
+ * `lifted` gives it the shadow of a card in the air. `still` draws the score bar at full length straight away.
+ */
+export function CardFace({ card, topCount, topScore = 0, lifted = false, still = false, asOf }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean; still?: boolean; asOf?: string }) {
   const donated = isDonatedStep(card.step);
   const top = card.rank !== null && card.rank <= topCount;
+  // Dates on the card show the year only when it is not this year.
+  const day = (date: string) => dayMonth(date, asOf ?? date);
+  const next = !donated ? (card.ranked?.nextStepDetail ?? null) : null;
+  const NextIcon = next ? NEXT_STEP_ICON[next.action] : null;
   return (
     <div
-      style={card.overdue ? overdueStyle(card.overdue.heat) : undefined}
+      style={{ "--step": stepColor(card.step), ...(card.overdue ? overdueStyle(card.overdue.heat) : null) } as CSSProperties}
       className={cn(
-        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 pb-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
-        "group-hover/donor:-translate-y-0.5 group-hover/donor:border-foreground/20 group-hover/donor:shadow-[0_8px_20px_-8px_rgb(0_0_0/0.18)]",
-        lifted && "scale-[1.03] rotate-[1.5deg] border-foreground/20 shadow-[0_22px_44px_-12px_rgb(0_0_0/0.32)]",
+        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 pb-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
+        "group-hover/donor:-translate-y-0.5 group-hover/donor:border-[color-mix(in_oklab,var(--step)_45%,var(--border))] group-hover/donor:shadow-[0_12px_26px_-10px_color-mix(in_oklab,var(--step)_55%,transparent),0_2px_6px_-2px_rgb(0_0_0/0.08)]",
+        lifted && "border-[color-mix(in_oklab,var(--step)_50%,var(--border))] shadow-[0_24px_48px_-12px_color-mix(in_oklab,var(--step)_45%,transparent),0_10px_24px_-10px_rgb(0_0_0/0.3)]",
       )}
     >
       <div className="flex items-center gap-2">
@@ -110,8 +120,16 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
           <span
             className={cn(
               "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums",
-              top ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
+              top ? "text-white" : "bg-muted text-muted-foreground",
             )}
+            style={
+              top
+                ? {
+                    background: "linear-gradient(135deg, var(--step), color-mix(in oklab, var(--step) 70%, black))",
+                    boxShadow: "0 2px 8px -2px color-mix(in oklab, var(--step) 70%, transparent)",
+                  }
+                : undefined
+            }
             aria-label={`Rank ${card.rank}`}
           >
             {card.rank}
@@ -123,11 +141,35 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
         <Amount card={card} />
       </div>
       <p className={cn("mt-1.5 line-clamp-2 text-[13px] leading-[18px]", donated ? "font-medium text-leaf-ink" : "text-foreground/75")}>{card.statusLine}</p>
-      <ScoreMeter card={card} topScore={topScore} />
+      {next && NextIcon && (
+        // The suggested next step, in the column's colour, so the caller knows what to do before opening the card.
+        <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-medium text-[color-mix(in_oklab,var(--step)_62%,var(--foreground))]" title={`Next step: ${next.text}. ${next.why}`}>
+          <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded-[5px] bg-[color-mix(in_oklab,var(--step)_14%,var(--card))]">
+            <NextIcon className="size-2.5" />
+          </span>
+          <span className="truncate">{next.text}</span>
+        </p>
+      )}
+      <ScoreMeter card={card} topScore={topScore} still={still} />
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        {card.promise?.due && (
+          <Tag tone="promise" icon={CalendarClock} title={`They said on ${day(card.promise.promisedOn)} they would give, and no gift has come. Follow up now.`}>
+            Promised on {day(card.promise.promisedOn)}
+          </Tag>
+        )}
+        {card.promise && !card.promise.due && (
+          <Tag tone="promise" icon={CalendarClock} title={`They said on ${day(card.promise.promisedOn)} they would give. The card goes back to the top of To contact on ${day(card.promise.followUpOn)} if no gift has come.`}>
+            Will give: follow up {day(card.promise.followUpOn)}
+          </Tag>
+        )}
+        {card.newGift && (
+          <Tag tone="good" icon={Gift} title={card.newGift.count === 1 ? "A gift that arrived since the last export was loaded. Thank them." : `${card.newGift.count} gifts that arrived since the last export was loaded. Thank them.`}>
+            New gift {dollars(card.newGift.amount)} on {day(card.newGift.date)}
+          </Tag>
+        )}
         {card.bigGift && (
-          <Tag tone="good" icon={Phone} title="A gift at or above the thank-you call threshold in Settings">
-            CEO: call to thank
+          <Tag tone="good" icon={Phone} title="A gift at or above the thank-you call amount in Settings">
+            Thank-you call from the CEO
           </Tag>
         )}
         {card.overdue && (
@@ -170,27 +212,86 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false }: { car
   );
 }
 
+/** The three commonest results as small buttons on the card, shown on hover or focus. Outside the draggable part,
+ *  so pressing one never starts a drag. */
+function QuickLog({ card, onQuickLog }: { card: BoardCard; onQuickLog: (card: BoardCard, key: LogKey) => void }) {
+  const donated = card.step === STEP_DONATED;
+  return (
+    <div
+      role="group"
+      aria-label={`Log a call to ${card.name}`}
+      className={cn(
+        "absolute right-2 bottom-2 z-10 flex gap-1 rounded-lg bg-card/95 p-0.5 opacity-0 shadow-[0_6px_16px_-8px_color-mix(in_oklab,var(--step)_70%,transparent),0_0_0_1px_color-mix(in_oklab,var(--step)_22%,var(--border))] backdrop-blur-sm",
+        "pointer-events-none translate-y-1 transition-[opacity,transform] duration-200 ease-out",
+        "group-hover/donor:pointer-events-auto group-hover/donor:-translate-y-0.5 group-hover/donor:opacity-100 group-focus-within/donor:pointer-events-auto group-focus-within/donor:translate-y-0 group-focus-within/donor:opacity-100",
+      )}
+    >
+      {QUICK_KEYS.map((key) => {
+        const option = logOption(key);
+        const Icon = option.icon;
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-label={`Log for ${card.name}: ${option.logged}${donated && key === "spoke" ? ", which marks them thanked" : ""}`}
+            title={donated && key === "spoke" ? "Spoke: logs the call and marks them thanked" : `Log: ${option.logged}, dated today`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onQuickLog(card, key);
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-foreground/80 outline-none transition-colors hover:bg-[color-mix(in_oklab,var(--step)_14%,var(--card))] hover:text-[color-mix(in_oklab,var(--step)_70%,var(--foreground))] focus-visible:ring-2 focus-visible:ring-foreground/60"
+          >
+            <Icon className="size-3" />
+            {QUICK_LABEL[key]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** A card on the board: click (or Enter) opens it, dragging moves it to another step. */
 export const DonorCard = memo(function DonorCard({
   card,
   topCount,
   topScore,
+  dim = false,
+  landed = false,
+  asOf,
   onOpen,
+  onQuickLog,
 }: {
   card: BoardCard;
   topCount: number;
   topScore: number;
+  /** Faded: its copy is in the air, or still on the way to this place. */
+  dim?: boolean;
+  /** Just dropped into this column: a ring in the column's colour pulses once around it. */
+  landed?: boolean;
+  /** Today, for the dates on the card. */
+  asOf?: string;
   onOpen: (key: string) => void;
+  /** One-click logging from the card face. Not offered in "Donated, thanked". */
+  onQuickLog?: (card: BoardCard, key: LogKey) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: card.key, data: { constituentId: card.constituentId, step: card.step } });
+  const quick = onQuickLog && card.step !== STEP_THANKED && !isDragging && !dim;
+  const tags = [
+    card.promise?.due ? `Promised on ${card.promise.promisedOn}.` : card.promise ? `Will give, follow up ${card.promise.followUpOn}.` : "",
+    card.newGift ? `New gift ${dollars(card.newGift.amount)} on ${card.newGift.date}.` : "",
+    card.ranked?.nextStepDetail && !isDonatedStep(card.step) ? `Next step: ${card.ranked.nextStepDetail.text}.` : "",
+  ].filter(Boolean).join(" ");
   return (
+    <div className="group/donor relative" style={{ "--step": stepColor(card.step) } as CSSProperties}>
     <div
       ref={setNodeRef}
       {...listeners}
       {...attributes}
+      data-card={card.key}
       role="button"
       tabIndex={0}
-      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}${card.bigGift ? " CEO: call to thank." : ""} ${card.overdue ? card.overdue.label + ". " : ""}${card.owner ? `Assigned to ${card.owner}. ` : ""}Open to log what happened.`}
+      aria-label={`${card.name}, ${card.constituentId}. ${card.statusLine}. ${tags}${card.bigGift ? " Thank-you call from the CEO." : ""} ${card.overdue ? card.overdue.label + ". " : ""}${card.owner ? `Assigned to ${card.owner}. ` : ""}Open to log what happened.`}
       onClick={() => onOpen(card.key)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -199,11 +300,23 @@ export const DonorCard = memo(function DonorCard({
         }
       }}
       className={cn(
-        "group/donor cursor-pointer touch-manipulation rounded-xl outline-none select-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-2 focus-visible:ring-offset-muted",
-        isDragging && "opacity-30",
+        "relative cursor-pointer touch-manipulation rounded-xl outline-none transition-opacity duration-200 select-none focus-visible:ring-2 focus-visible:ring-foreground/60 focus-visible:ring-offset-2 focus-visible:ring-offset-muted",
+        (isDragging || dim) && "opacity-30",
       )}
     >
-      <CardFace card={card} topCount={topCount} topScore={topScore} />
+      <CardFace card={card} topCount={topCount} topScore={topScore} asOf={asOf} />
+      {landed && (
+        <motion.span
+          aria-hidden
+          initial={{ opacity: 0.95, scale: 1 }}
+          animate={{ opacity: 0, scale: 1.045 }}
+          transition={{ duration: 0.65, ease: "easeOut" }}
+          style={{ "--step": stepColor(card.step) } as CSSProperties}
+          className="pointer-events-none absolute inset-0 rounded-xl shadow-[0_0_0_2px_var(--step),0_0_22px_2px_color-mix(in_oklab,var(--step)_55%,transparent)]"
+        />
+      )}
+    </div>
+    {quick && <QuickLog card={card} onQuickLog={onQuickLog} />}
     </div>
   );
 });

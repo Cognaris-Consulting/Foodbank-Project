@@ -4,7 +4,7 @@ overwrite the real log, labels, settings or saved export files on this laptop.""
 import pytest
 
 from api import app as app_module
-from data import activity_log, labels, last_files, saved
+from data import activity_log, column_map, gifts_seen, labels, last_files, saved
 
 # Starlette's test client calls itself "testserver". Only the tests accept that name; the tool never does.
 app_module.ALLOWED_HOSTS.add("testserver")
@@ -25,3 +25,7 @@ def _own_saved_files(tmp_path, monkeypatch):
         monkeypatch.setattr(getattr(activity_log, name), "__defaults__", (tmp_path / "activity-log.json",))
     for name in ("load", "save", "ever_saved"):
         monkeypatch.setattr(getattr(labels, name), "__defaults__", (tmp_path / "labels.json",))
+    for name in ("load", "remember", "forget"):
+        monkeypatch.setattr(getattr(column_map, name), "__defaults__", (tmp_path / "column-map.json",))
+    for name in ("load", "record", "ever_saved"):
+        monkeypatch.setattr(getattr(gifts_seen, name), "__defaults__", (tmp_path / "gifts-seen.json",))

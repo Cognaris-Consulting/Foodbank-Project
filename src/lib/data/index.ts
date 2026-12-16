@@ -12,6 +12,7 @@ export {
   engineSaveColumnMap,
   filesForEngine,
   engineSample,
+  engineDonor,
   engineRerank,
   engineIsRunning,
   engineExportUrl,

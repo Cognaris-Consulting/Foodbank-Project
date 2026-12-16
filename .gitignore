@@ -51,6 +51,8 @@ CLAUDE.local.md
 .venv/
 backend/out/
 backend/activity-log.json
+backend/gifts-seen.json
+backend/column-map.json
 backend/claude-codes.json
 backend/labels.json
 __pycache__/

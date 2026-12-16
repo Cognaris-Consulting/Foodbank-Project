@@ -24,9 +24,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from data import activity_log, claude_codes, exports, labels as label_store, last_files, saved, store
-from data.files import DonorData, read_files, read_folder
-from logic.engine import ENGINE_VERSION, analyze, train
+from data import activity_log, claude_codes, column_map, exports, gifts_seen, labels as label_store, last_files, saved, store
+from data.files import DonorData, check_files, read_files, read_folder
+from logic.engine import ENGINE_VERSION, analyze, contact_history, donor_detail, for_screen, train
+from logic import formula
 from logic.formula import DEFAULT_SETTINGS, _clean_settings
 from logic.two_value import DEFAULT_WEIGHTS
 
@@ -41,14 +42,16 @@ SCREEN_DIR = store.screen_dir()
 # The installed app carries the sample inside its copy of the screen; the source folder has it in public/.
 SAMPLE_DIR = (SCREEN_DIR if store.is_app() and SCREEN_DIR else Path(__file__).resolve().parents[2] / "public") / "sample"
 # What the screen sends for a ranking (forEngine in use-board.ts). The saved settings hold more than this.
-RANKING_KEYS = ("asOf", "quietDays", "thankMinAmount", "thankAfterDays", "listSize", "topCount",
-                "organizationSlots", "newDonorSlots", "weights")
+RANKING_KEYS = ("asOf", "quietDays", "shortQuietDays", "thankMinAmount", "thankAfterDays", "thankWithinDays", "listSize",
+                "topCount", "organizationSlots", "newDonorSlots", "restDaysAfterGift", "orderBy", "weights", "bigGiftAmount")
 
 # The files most recently loaded, kept in memory so the Export menu and the Donated column can use them.
 # One person uses this at a time, on one laptop. A copy of real export files is also kept on disk
 # (data/last_files.py) so they come back after a restart; the sample never is.
 _loaded: dict = {"data": None, "lists": None, "trained": None, "trainedAsOf": None, "fingerprint": None,
-                 "result": None, "source": None}
+                 "result": None, "source": None, "settings": None, "activityVersion": None}
+# Goes up by one whenever the activity log changes, so a ranking made before a call was logged is redone.
+_activity = {"version": 0}
 # One piece of work at a time. A page can ask twice at once (a double click, a reload); the second waits its turn.
 _work = threading.Lock()
 _restored = threading.Event()
@@ -74,7 +77,8 @@ app = FastAPI(title="MCFB donor engine", version=ENGINE_VERSION, docs_url=None, 
 # stand-in name, "testserver", in conftest.py; the tool itself never accepts it.)
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 # The paths that read or change donor data. A request for one of them from another website is refused.
-_DATA_PATHS = ("/analyze", "/sample", "/rank", "/state", "/settings", "/assignments", "/labels", "/export", "/activities")
+_DATA_PATHS = ("/analyze", "/sample", "/rank", "/state", "/settings", "/assignments", "/labels", "/export", "/activities",
+               "/donor", "/column-map")
 
 
 def dev_origins() -> tuple[str, ...]:
@@ -167,17 +171,35 @@ async def _page_rules(request, call_next):
     return response
 
 
+def _rank(data: DonorData, settings: dict, trained: dict | None) -> dict:
+    """One ranking with the board's activity log as contact history, so a call logged today starts the quiet
+    period. Call with _work held."""
+    version = _activity["version"]
+    if "bigGiftAmount" not in settings:
+        # The screen may not send it with each ranking: the saved Settings value is used then (default $1,000).
+        kept = (saved.load_settings() or {}).get("bigGiftAmount")
+        settings = {**settings, **({"bigGiftAmount": kept} if kept is not None else {})}
+    # New gifts since the last import come from real export files only, never the sample.
+    store_now = gifts_seen.load() if _loaded["source"] == "files" else None
+    result = analyze(data, settings, with_model=False, trained=trained, activities=activity_log.load(), gifts_store=store_now)
+    _loaded.update({"lists": result["lists"], "result": result, "settings": dict(settings), "activityVersion": version})
+    return result
+
+
+def _train(data: DonorData, as_of: str) -> dict:
+    """The models, trained with the export's contact log and the board's activity log as contact history."""
+    return train(data, as_of, contacts=contact_history(data, activity_log.load()))
+
+
 def _analyze_and_remember(data: DonorData, settings: dict, with_model: bool, fingerprint: str) -> dict:
     """Trains the models once per set of files and as-of date, then keeps them for fast re-ranks."""
     as_of = _as_of(settings)
     with _work:
         same = _loaded["fingerprint"] == fingerprint and _loaded["trainedAsOf"] == as_of and _loaded["trained"] is not None
-        trained = _loaded["trained"] if same else train(data, as_of) if with_model else None
-        result = analyze(data, settings, with_model=False, trained=trained)
-        _loaded.update({"data": data, "lists": result["lists"], "trained": trained,
-                        "trainedAsOf": as_of if trained is not None else None, "fingerprint": fingerprint,
-                        "result": result, "source": "sample" if fingerprint == "sample" else "files"})
-    return result
+        trained = _loaded["trained"] if same else _train(data, as_of) if with_model else None
+        _loaded.update({"data": data, "trained": trained, "trainedAsOf": as_of if trained is not None else None,
+                        "fingerprint": fingerprint, "source": "sample" if fingerprint == "sample" else "files"})
+        return _rank(data, settings, trained)
 
 
 def _fingerprint(files: list[tuple[str, bytes]]) -> str:
@@ -205,7 +227,7 @@ def restore_last_files() -> bool:
         files, fingerprint = kept
         if _fingerprint(files) != fingerprint:
             return False  # the copy was changed or cut short: better an empty board than a wrong one
-        _analyze_and_remember(read_files(files), _ranking_settings(), True, fingerprint)
+        _analyze_and_remember(read_files(files, column_maps=column_map.load()), _ranking_settings(), True, fingerprint)
         return True
     except Exception:
         return False  # never stop the tool from opening
@@ -216,6 +238,7 @@ def restore_last_files() -> bool:
 def _need_loaded() -> tuple[DonorData, dict]:
     if _loaded["data"] is None:
         raise HTTPException(status_code=409, detail="Load the export files (or the sample) first.")
+    _current_result()  # brings the lists up to date with the activity log first
     return _loaded["data"], _loaded["lists"]
 
 
@@ -249,13 +272,27 @@ async def analyze_files(files: list[UploadFile] = File(...), settings: str | Non
         loaded.append((f.filename or "file", content))
     try:
         fingerprint = _fingerprint(loaded)
-        result = _analyze_and_remember(read_files(loaded), _settings(settings), model, fingerprint)
-        if result["fileCheck"]["ok"]:
-            try:
-                last_files.save(loaded, fingerprint)  # so the board comes back after a restart
-            except OSError:
-                result["warnings"].append("These files could not be saved on this computer, so they will need loading again after the tool is closed.")
-        return result
+        chosen = _settings(settings)
+        data = read_files(loaded, column_maps=column_map.load())
+        if not check_files(data)["ok"]:
+            # A file that fails the check (no gifts found, or columns to choose) never replaces files already
+            # loaded: the answer says what is wrong, and the board keeps what it had.
+            result = analyze(data, chosen, with_model=False, activities=activity_log.load())
+            result["keptEarlierFiles"] = _loaded["data"] is not None
+            if result["keptEarlierFiles"]:
+                result["warnings"].append("The files loaded before are still in use until these can be read.")
+            return for_screen(result, with_data=True)
+        try:
+            # Notes every money gift in these files, so the answer can say which gifts are new since the last import.
+            gifts_seen.record([gifts_seen.gift_key(g) for g in data.gifts if formula.is_money(g)], formula.today_iso())
+        except OSError:
+            pass  # the list of new gifts is then out of date, never wrong about the files themselves
+        result = _analyze_and_remember(data, chosen, model, fingerprint)
+        try:
+            last_files.save(loaded, fingerprint)  # so the board comes back after a restart
+        except OSError:
+            result["warnings"].append("These files could not be saved on this computer, so they will need loading again after the tool is closed.")
+        return for_screen(result, with_data=True)
     except HTTPException:
         raise
     except Exception:
@@ -268,7 +305,7 @@ def sample(model: bool = True) -> dict:
     """The same answer for the invented sample files that ship with the tool."""
     if not SAMPLE_DIR.is_dir():
         raise HTTPException(status_code=404, detail="The sample files are not here.")
-    return _analyze_and_remember(read_folder(SAMPLE_DIR), {}, model, "sample")
+    return for_screen(_analyze_and_remember(read_folder(SAMPLE_DIR), {}, model, "sample"), with_data=True)
 
 
 @app.post("/rank")
@@ -282,13 +319,54 @@ def rank(settings: dict = Body(default={})) -> dict:
     try:
         with _work:
             if _loaded["trained"] is not None and _loaded["trainedAsOf"] != as_of:
-                _loaded.update({"trained": train(data, as_of), "trainedAsOf": as_of})
-            result = analyze(data, settings, with_model=False, trained=_loaded["trained"])
-            _loaded["lists"] = result["lists"]
-            _loaded["result"] = result
+                _loaded.update({"trained": _train(data, as_of), "trainedAsOf": as_of})
+            result = _rank(data, settings, _loaded["trained"])
     except Exception:
         raise HTTPException(status_code=400, detail="Those settings could not be used.") from None
-    return result
+    # The files as read do not change with the settings, so they are not sent again (see /analyze and /state).
+    return for_screen(result, with_data=False)
+
+
+def _current_result() -> dict | None:
+    """The latest ranking, redone first if the activity log has changed since it was made."""
+    if _loaded["data"] is None or _loaded["result"] is None:
+        return None
+    if _loaded["activityVersion"] != _activity["version"]:
+        with _work:
+            if _loaded["activityVersion"] != _activity["version"]:
+                _rank(_loaded["data"], _loaded["settings"] or {}, _loaded["trained"])
+    return _loaded["result"]
+
+
+@app.get("/donor/{constituent_id}")
+def donor(constituent_id: str) -> dict:
+    """Everything worked out for one donor in the latest ranking, for an opened card: the full row (facts, factors,
+    each scoring item, the chance sentences) and any Thank first rows."""
+    if _loaded["data"] is None:
+        raise HTTPException(status_code=409, detail="Load the export files (or the sample) first.")
+    found = donor_detail(_current_result() or {"lists": {}}, constituent_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="That donor is not on any list right now.")
+    return found
+
+
+@app.get("/column-map")
+def get_column_map() -> dict:
+    """Every saved answer to "which column is which?": { heading signature: { field: heading } }."""
+    return {"columnMaps": column_map.load()}
+
+
+@app.put("/column-map")
+def put_column_map(body: dict = Body(...)) -> dict:
+    """Send { signature, mapping: { field: heading } } (the signature from needsColumns). Saved on this computer;
+    the same export, and next month's export with the same headings, is then read without asking. Send the
+    file to /analyze again afterwards."""
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="The column choices could not be read.")
+    try:
+        return {"columnMaps": column_map.remember(body.get("signature"), body.get("mapping"))}
+    except column_map.BadColumnMap as problem:
+        raise HTTPException(status_code=400, detail=str(problem)) from None
 
 
 @app.get("/state")
@@ -298,18 +376,18 @@ def state() -> dict:
     is restarted: at start-up the files loaded last are read back, and this call waits for that to finish."""
     restoring = _restore["started"] and not _restored.wait(timeout=STATE_WAIT_SECONDS)
     data = _loaded["data"]
-    loaded = not restoring and data is not None and _loaded["result"] is not None
+    current = None if restoring else _current_result()
+    loaded = not restoring and data is not None and current is not None
     return {
         "loaded": loaded,
         # True while the files loaded last are still being read back after a start: the screen keeps showing
         # that it is loading and asks again, instead of opening the sample over them.
         "restoring": restoring,
         "source": _loaded["source"] if loaded else None,
-        "data": {
-            "donors": data.donors, "gifts": data.gifts, "contacts": data.contacts, "capacity": data.capacity,
-            "latestGiftDate": data.latest_gift_date, "files": data.files, "warnings": data.warnings,
-        } if loaded else None,
-        "result": _loaded["result"] if loaded else None,
+        # The files as read (the same shape as "data" in the /analyze answer).
+        "data": current["data"] if loaded else None,
+        # The latest ranking, in the same shape as the /rank answer (no "data" inside: it is above).
+        "result": for_screen(current, with_data=False) if loaded else None,
         "activities": activity_log.load(),
         "labels": label_store.load(),
         # None until something has been saved: the screen then keeps its own defaults.
@@ -411,9 +489,11 @@ def list_activities() -> dict:
 def add_activity(activity: dict = Body(...)) -> dict:
     """Send { constituent_id, date, step, channel?, result?, notes? }. Returns it with its id."""
     try:
-        return activity_log.add(activity)
+        added = activity_log.add(activity)
     except activity_log.BadActivity as problem:
         raise HTTPException(status_code=400, detail=str(problem)) from None
+    _activity["version"] += 1  # the next /rank or /state uses it (a call logged today starts the quiet period)
+    return added
 
 
 @app.put("/activities")
@@ -422,16 +502,19 @@ def replace_activities(activities: list = Body(...)) -> dict:
     An entry that cannot be used is left out (and counted in "skipped") rather than stopping the save."""
     try:
         count = activity_log.replace_all(activities)
-        skipped = len(activities) - count
-        return {"saved": count, **({"skipped": skipped} if skipped else {})}
     except activity_log.BadActivity as problem:
         raise HTTPException(status_code=400, detail=str(problem)) from None
+    _activity["version"] += 1
+    skipped = len(activities) - count
+    return {"saved": count, **({"skipped": skipped} if skipped else {})}
 
 
 @app.delete("/activities")
 def clear_activities() -> dict:
     """For a "Clear saved activity" button. Export the activities first."""
-    return {"cleared": activity_log.clear()}
+    cleared = activity_log.clear()
+    _activity["version"] += 1
+    return {"cleared": cleared}
 
 
 # Last, so every call above wins over a file of the same name: the built screen, when there is one.

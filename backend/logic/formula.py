@@ -29,6 +29,9 @@ DEFAULT_SETTINGS = {
     "shortQuietDays": 7,
     "thankMinAmount": 100,
     "thankAfterDays": 5,
+    # Thank first lists only gifts from this many days back. Older unthanked gifts are counted, not listed:
+    # a gift from years ago that was never marked thanked is a records question, not a thank-you call.
+    "thankWithinDays": 90,
     "listSize": 20,
     "topCount": 10,  # how many cards the screen marks as "top"; passed through, not used for the ranking
     "organizationSlots": 3,
@@ -39,6 +42,8 @@ DEFAULT_SETTINGS = {
     "restDaysAfterGift": 183,
     # "priority" (Likelihood x Size, the default) or "expected_value" (chance x likely gift; unknowns last).
     "orderBy": "priority",
+    # A new gift this size or more is marked for a thank-you call from the CEO (newGifts, forCeo).
+    "bigGiftAmount": 1000,
     # The two-value formula's category weights. Each is a slider.
     "weights": {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40},
 }
@@ -53,7 +58,7 @@ MONTHLY_STILL_ARRIVING_DAYS = 45
 # Contacts that start a quiet period. Events and "other" (tasks, notes) do not: nobody asked the donor anything.
 OUTREACH_KINDS = ("call", "meeting", "tour", "email", "mail")
 # Outcome words that mean a good conversation (matched loosely, as whole words).
-GOOD_WORDS = ("good", "interested", "will give", "asked for", "positive", "pledged", "agreed", "updated", "wants")
+GOOD_WORDS = ("good", "interested", "will give", "asked for", "positive", "pledged", "agreed", "updated", "wants", "promised")
 # Gift kinds that are not money received: a food drive, a promise, a cancelled promise, money given back.
 NOT_MONEY_KINDS = ("in_kind", "pledge", "write_off", "refund")
 # Methods that suggest the means to give more, shown in plain words.
@@ -62,8 +67,9 @@ OLD_CAPACITY_TEXT = {"stock": "stock", "daf grant": "daf", "workplace giving": "
 # A chance is shown only from at least this many similar donors. Under SHOW_RANGE_BELOW a range comes with it.
 MIN_SIMILAR = 50
 SHOW_RANGE_BELOW = 100
-# The chance needs this much gift history before the look-back date (a year before today).
-CHANCE_HISTORY_DAYS = 730
+# The chance needs this much gift history before the look-back date (a year before today): one full year, so the
+# "gave last fiscal year or not" fact can be known on that date. With more history the figure rests on more.
+CHANCE_HISTORY_DAYS = 365
 LOOK_AHEAD_DAYS = 365
 NEW_DONOR_DAYS = 90
 FOLLOW_UP_DAYS = 60
@@ -359,11 +365,18 @@ class ChanceTable:
         if earliest is None:
             self.why = "There are no gifts in the files, so the chance of giving cannot be worked out."
         elif not self.available:
-            self.why = (f"The chance of giving cannot be worked out yet. It needs at least two years of gifts before "
+            self.why = (f"The chance of giving cannot be worked out yet. It needs at least one full year of gifts before "
                         f"{short_date(self.then)}, and the file starts {short_date(earliest)}.")
         else:
             self.why = None
+        # How much gift history the figure rests on, in plain words (said in every chance text).
+        self.history_years = round(days_between(earliest, self.then) / 365.25, 1) if self.available else None
+        self.history_text = (f"It rests on {self.history_years:g} years of gifts before that date."
+                             if self.history_years is not None else None)
         self.counts: list[dict[tuple, list[int]]] = [defaultdict(lambda: [0, 0]) for _ in range(6)]
+        # Donors in their first year of giving on the look-back date: the group a donor who had not yet given on
+        # that date is compared with. Never compared with donors who "had given before".
+        self.first_year = [0, 0]
         if not self.available:
             return
         gave_after = {g["constituent_id"] for g in money if self.then < g["gift_date"] <= as_of}
@@ -376,30 +389,43 @@ class ChanceTable:
                 cell = self.counts[level][key[:level]]
                 cell[0] += gave
                 cell[1] += 1
+            if days_between(s["firstCashDate"], self.then) < 365:
+                self.first_year[0] += gave
+                self.first_year[1] += 1
 
     def status(self) -> dict:
         return {"available": self.available, "why": self.why, "lookBackDate": self.then, "windowEnd": self.as_of,
-                "window": "the following 12 months", "minimumGroup": MIN_SIMILAR}
+                "window": "the following 12 months", "minimumGroup": MIN_SIMILAR, "historyYears": self.history_years}
+
+    def _figure(self, gave: int, total: int, basis: str, group: str) -> dict:
+        percent = js_round(100 * gave / total)
+        low, high = wilson(gave, total) if total < SHOW_RANGE_BELOW else (None, None)
+        words = in_words(100 * gave / total)
+        spread = f", likely between {low}% and {high}%" if low is not None else ""
+        return {
+            "percent": percent, "lowPercent": low, "highPercent": high, "similarCount": total, "gaveCount": gave,
+            "inWords": words, "basis": basis, "group": group, "lookBackDate": self.then, "window": "the following 12 months",
+            "historyYears": self.history_years,
+            "text": (f"{words[0].upper() + words[1:]} similar donors gave in the 12 months after {short_date(self.then)} "
+                     f"({gave} of {total}{spread}). Similar means: on that date they {basis}. {self.history_text} "
+                     "A count of what happened, not a promise about this donor."),
+        }
 
     def chance(self, s: dict, when: str) -> dict | None:
+        """The figure for one donor, or None. A donor who had not given by the look-back date is compared only with
+        donors who were in their first year of giving then ("new"), never with donors who had given before."""
         if not self.available or s["lastCash"] is None:
             return None
+        if s["firstCashDate"] > self.then:
+            gave, total = self.first_year
+            if total < MIN_SIMILAR:
+                return None
+            return self._figure(gave, total, "had made their first gift within the 12 months before", "new")
         key = giving_group(s, when)
         for level in _LEVELS:  # widen the group until there are enough similar donors to count
             gave, total = self.counts[level].get(key[:level], (0, 0))
             if total >= MIN_SIMILAR:
-                percent = js_round(100 * gave / total)
-                low, high = wilson(gave, total) if total < SHOW_RANGE_BELOW else (None, None)
-                words = in_words(100 * gave / total)
-                spread = f", likely between {low}% and {high}%" if low is not None else ""
-                basis = _basis(key, level)
-                return {
-                    "percent": percent, "lowPercent": low, "highPercent": high, "similarCount": total, "gaveCount": gave,
-                    "inWords": words, "basis": basis, "lookBackDate": self.then, "window": "the following 12 months",
-                    "text": (f"{words[0].upper() + words[1:]} similar donors gave in the 12 months after {short_date(self.then)} "
-                             f"({gave} of {total}{spread}). Similar means: on that date they {basis}. "
-                             "A count of what happened, not a promise about this donor."),
-                }
+                return self._figure(gave, total, _basis(key, level), "similar")
         return None
 
 
@@ -407,8 +433,9 @@ class ChanceTable:
 
 CHANNEL_KIND = {"called": "call", "emailed": "email", "mailed": "mail"}
 CHANNEL_TEXT = {"called": "Phone call", "emailed": "Email", "mailed": "Letter"}
-RESULT_REACHED = {"spoke": True, "no_answer": False, "left_voicemail": False}
-RESULT_TEXT = {"spoke": "Spoke", "no_answer": "No answer", "left_voicemail": "Left voicemail"}
+RESULT_REACHED = {"spoke": True, "no_answer": False, "left_voicemail": False, "promised": True}
+# "Promised a gift", not "will give": the export's "will give at year end" wording has its own follow-up date.
+RESULT_TEXT = {"spoke": "Spoke", "no_answer": "No answer", "left_voicemail": "Left voicemail", "promised": "Promised a gift"}
 
 
 def _normal_contact(c: dict) -> dict:
@@ -425,21 +452,30 @@ def contacts_from_activities(activities: list[dict] | None) -> list[dict]:
     The notes text is never used."""
     rows = []
     for a in activities or []:
-        if not isinstance(a, dict) or a.get("channel") not in CHANNEL_KIND:
+        if not isinstance(a, dict):
+            continue
+        promised = a.get("result") == "promised"
+        # A promise logged without a channel is still a promise (kept as an "other" contact: it starts no quiet period).
+        if a.get("channel") not in CHANNEL_KIND and not promised:
             continue
         when, cid = _iso_or_none(a.get("date")), a.get("constituent_id")
         if when is None or not isinstance(cid, str) or not cid.strip():
             continue
-        channel, result = a["channel"], a.get("result")
-        kind = CHANNEL_KIND[channel]
+        channel, result = a.get("channel"), a.get("result")
+        kind = CHANNEL_KIND.get(channel, "other")
         thanks = "thank" in str(a.get("step") or "").lower()
-        rows.append({
+        label = CHANNEL_TEXT.get(channel, "Promise")
+        row = {
             "date": when, "constituent_id": " ".join(cid.split()).upper(), "staff_role": "",
-            "contact_type": ("Thank-you " + CHANNEL_TEXT[channel].lower()) if thanks else CHANNEL_TEXT[channel],
+            "contact_type": ("Thank-you " + label.lower()) if thanks else label,
             "outcome": RESULT_TEXT.get(result, ""), "contact_kind": kind, "reached": RESULT_REACHED.get(result),
             # For the model: a thank-you is not outreach.
             "kind": f"thank-you {kind}" if thanks else kind, "source": "board",
-        })
+        }
+        if promised:
+            row["promise"] = True
+            row["follow_up_on"] = _iso_or_none(a.get("follow_up_on"))
+        rows.append(row)
     return rows
 
 
@@ -450,7 +486,9 @@ def merge_contacts(export_contacts: list[dict], activities: list[dict] | None) -
     seen: dict[tuple, int] = {}
     for c in export_contacts:
         row = {**_normal_contact(c), "source": c.get("source", "export")}
-        row.setdefault("kind", row["contact_kind"])
+        # For the model: a thank-you call or letter follows a gift and is not outreach.
+        thanks = any(w in str(c.get("contact_type") or "").lower() for w in ("thank", "acknowledg", "receipt"))
+        row.setdefault("kind", f"thank-you {row['contact_kind']}" if thanks else row["contact_kind"])
         seen.setdefault((row["constituent_id"], row["date"], row["contact_kind"]), len(merged))
         merged.append(row)
     for row in contacts_from_activities(activities):
@@ -458,6 +496,8 @@ def merge_contacts(export_contacts: list[dict], activities: list[dict] | None) -
         if at is not None:
             if merged[at]["reached"] is None and row["reached"] is not None:
                 merged[at] = {**merged[at], "reached": row["reached"]}
+            if row.get("promise"):  # the board's promise and its follow-up date are kept
+                merged[at] = {**merged[at], "promise": True, "follow_up_on": row["follow_up_on"]}
             continue
         seen[(row["constituent_id"], row["date"], row["contact_kind"])] = len(merged)
         merged.append(row)
@@ -726,26 +766,39 @@ def _is_directors(d: dict) -> bool:
 # -------------------------------------------------------------------- lists
 
 
-def build_thank_first(data: DonorData, settings: dict) -> list[dict]:
+def build_thank_first(data: DonorData, settings: dict, older: list | None = None) -> list[dict]:
+    """Gifts received from `thankAfterDays` to `thankWithinDays` days ago that are marked not thanked, newest first.
+    Pledges (promises), write-offs, refunds and recurring-gift schedule rows (read as pledges) are never listed.
+    `older`, if given, receives one entry per unthanked gift left out for being older than thankWithinDays."""
     as_of = settings["asOf"]
+    within = settings.get("thankWithinDays", DEFAULT_SETTINGS["thankWithinDays"])
     donors = {d["constituent_id"]: d for d in data.donors}
     items = []
     for g in data.gifts:
-        if g["acknowledged"] is not False or g["gift_date"] > as_of or g.get("kind") in ("refund", "write_off") or g["amount"] <= 0:
+        if g["acknowledged"] is not False or g["gift_date"] > as_of or g.get("kind") in ("refund", "write_off", "pledge") \
+                or (g["amount"] <= 0 and g.get("kind") != "in_kind"):  # an in-kind gift often has no dollar value
             continue
         donor = donors.get(g["constituent_id"])
         if donor is None:
             continue
-        food_drive = g["kind"] == "in_kind"
-        if not food_drive and g["amount"] < settings["thankMinAmount"]:
+        in_kind = g["kind"] == "in_kind"
+        if not in_kind and g["amount"] < settings["thankMinAmount"]:
             continue
         waiting = days_between(g["gift_date"], as_of)
         if waiting < settings["thankAfterDays"]:
             continue
-        if food_drive:
-            what = "Food drive" + (f" of {g['in_kind_pounds']:,} lb" if g["in_kind_pounds"] is not None else "")
+        if waiting > within:
+            if older is not None:
+                older.append(g["gift_id"])
+            continue
+        if in_kind:
+            # Only a gift the export calls a food drive is worded as one; any other in-kind gift is "In-kind gift".
+            food_drive = "food drive" in " ".join(str(g.get("gift_type") or "").lower().replace("-", " ").split())
+            what = ("Food drive" if food_drive else "In-kind gift") + (
+                f" of {g['in_kind_pounds']:,} lb" if g["in_kind_pounds"] is not None else
+                f" worth {dollars(g['amount'])}" if not food_drive and g["amount"] > 0 else "")
         else:
-            what = dollars(g["amount"]) + (" monthly gift" if g["kind"] == "recurring" else " pledge" if g["kind"] == "pledge" else " gift")
+            what = dollars(g["amount"]) + (" monthly gift" if g["kind"] == "recurring" else " gift")
         thank_only = donor["do_not_solicit"] is True
         items.append({
             "constituent_id": donor["constituent_id"], "display_name": donor["display_name"],
@@ -755,7 +808,7 @@ def build_thank_first(data: DonorData, settings: dict) -> list[dict]:
             "nextStep": next_step_for(donor), "thankOnly": thank_only,
             "phone": donor.get("phone"), "email": donor.get("email"),
         })
-    return sorted(items, key=lambda t: (-t["daysWaiting"], t["constituent_id"]))
+    return sorted(items, key=lambda t: (t["daysWaiting"], t["constituent_id"], t["gift_id"]))
 
 
 def _clean_settings(settings: dict | None, default_weights: dict, today: str | None = None) -> tuple[dict, dict]:
@@ -775,11 +828,15 @@ def _clean_settings(settings: dict | None, default_weights: dict, today: str | N
     merged["shortQuietDays"] = whole("shortQuietDays", -1, 3650)
     merged["restDaysAfterGift"] = whole("restDaysAfterGift", 0, 3650)
     merged["thankAfterDays"] = whole("thankAfterDays", 0, 365)
+    merged["thankWithinDays"] = whole("thankWithinDays", 1, 3650)
     merged["organizationSlots"] = whole("organizationSlots", 0, 500)
     merged["newDonorSlots"] = whole("newDonorSlots", 0, 500)
     amount = merged.get("thankMinAmount")
     if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount != amount or amount < 0:
         merged["thankMinAmount"] = DEFAULT_SETTINGS["thankMinAmount"]
+    big = merged.get("bigGiftAmount")
+    if isinstance(big, bool) or not isinstance(big, (int, float)) or big != big or big < 0 or big == float("inf"):
+        merged["bigGiftAmount"] = DEFAULT_SETTINGS["bigGiftAmount"]
     if merged.get("orderBy") not in ("priority", "expected_value"):
         merged["orderBy"] = "priority"
     as_of, is_today, warning = resolve_as_of(merged.get("asOf"), today)
@@ -803,10 +860,12 @@ def _clean_settings(settings: dict | None, default_weights: dict, today: str | N
 
 
 def _order_key(order_by: str):
+    # A promise whose follow-up date has come goes first, whatever the order: the donor said they would give.
     if order_by == "expected_value":
         # Unknown expected dollars go last, never counted as $0.
-        return lambda r: (r["expectedValue"] is None, -(r["expectedValue"] or 0), -r["priority"], -r["yearlyValue"], r["constituent_id"])
-    return lambda r: (-r["priority"], -r["yearlyValue"], r["constituent_id"])
+        return lambda r: (not r.get("promiseDue"), r["expectedValue"] is None, -(r["expectedValue"] or 0), -r["priority"],
+                          -r["yearlyValue"], r["constituent_id"])
+    return lambda r: (not r.get("promiseDue"), -r["priority"], -r["yearlyValue"], r["constituent_id"])
 
 
 def build_call_lists(data: DonorData, settings: dict | None = None, contacts: list[dict] | None = None,
@@ -855,9 +914,23 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
 
     chances = ChanceTable(ordered, as_of)
 
-    left_out = {"doNotSolicit": 0, "contactedRecently": 0, "gaveRecently": 0, "noSituation": 0}
+    # Each donor's contacts and money gifts, oldest first, for the next step, the talking points and promises.
+    from . import outreach
+    contacts_by: dict[str, list[dict]] = defaultdict(list)
+    for c in sorted((_normal_contact(c) for c in contact_rows if c["date"] <= as_of), key=lambda c: c["date"]):
+        contacts_by[c["constituent_id"]].append(c)
+    gifts_by: dict[str, list[dict]] = defaultdict(list)
+    for g in ordered:
+        if g["gift_date"] > as_of:
+            break
+        if is_money(g):
+            gifts_by[g["constituent_id"]].append(g)
+    promises = outreach.promises_by_donor([c for rows in contacts_by.values() for c in rows],
+                                          {cid: st["cashDates"] for cid, st in stats.items()}, as_of)
+
+    left_out = {"doNotSolicit": 0, "contactedRecently": 0, "gaveRecently": 0, "noSituation": 0, "waitingOnPromise": 0}
     solicit_unknown = 0
-    scored, quiet_rows, gave_this_year = [], [], []
+    scored, quiet_rows, gave_this_year, waiting = [], [], [], []
     fy_now = fiscal_year_of(as_of)
     rest_days = settings["restDaysAfterGift"]
 
@@ -868,6 +941,9 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
         likely = likely_gift_of(s)
         likely_shown = _round_ask(likely) if likely is not None else None
         asks = situation not in ("card_failed", "first_gift_this_season")
+        promise = promises.get(cid)
+        step = outreach.next_step_detail(d, contacts_by.get(cid, []), s["lastCash"]["date"] if s["lastCash"] else None,
+                                         promise, as_of)
         return {
             "constituent_id": cid, "display_name": d["display_name"], "constituent_type": d["constituent_type"],
             "phone": d.get("phone"), "email": d.get("email"), "kind": d["kind"], "rank": 0,
@@ -884,7 +960,15 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
             # Expected value = chance x the likely gift shown on the card. None (blank, not $0) when either is unknown,
             # and for a failed card or a new donor, who are not asked for money.
             "expectedValue": js_round(likely_shown * chance["percent"] / 100) if asks and chance and likely_shown is not None else None,
-            "reason": reason, "nextStep": next_step_for(d), "checkStatus": check_status,
+            # nextStep stays call, email or card (the screen's icon); nextStepDetail says what to do and why.
+            "reason": reason, "nextStep": step["action"] if step["action"] != "wait" else next_step_for(d),
+            "nextStepDetail": step,
+            "talkingPoints": outreach.talking_points(d, s, gifts_by.get(cid, []), contacts_by.get(cid, []), promise, as_of),
+            # An open promise: promiseDue is True once its follow-up date has come and no gift has arrived.
+            "promiseDue": bool(promise and promise["due"]),
+            "promisedOn": promise["promisedOn"] if promise else None,
+            "followUpOn": promise["followUpOn"] if promise else None,
+            "checkStatus": check_status,
             "suggestedAsk": suggested_ask(s, situation), "yearsInARow": years_in_a_row(s, as_of),
             "lastGiftDate": s["lastCash"]["date"] if s["lastCash"] else None,
             "lastGiftAmount": s["lastCash"]["amount"] if s["lastCash"] else None,
@@ -894,6 +978,22 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
             "isNewDonor": situation == "first_gift_this_season",
             "doNotAsk": False, "solicitUnknown": d["do_not_solicit"] is None,
         }
+
+    def scored_row(d: dict, s: dict, c: dict | None, situation: str, with_reason: bool, fix_only: bool) -> dict:
+        """A ranked row for a donor with a reason to contact (with_reason False: the caller sets the reason)."""
+        cid = d["constituent_id"]
+        lik_cats = tv.likelihood_categories(d, s, c, as_of)
+        size_cats = tv.size_categories(d, s, capacity.get(cid), {key: place(key, d["kind"], cid) for key in raw})
+        likelihood, size, priority = tv.combine(lik_cats, size_cats, weights)
+        still_arriving = s["lastRecurringDate"] is not None and days_between(s["lastRecurringDate"], as_of) <= MONTHLY_STILL_ARRIVING_DAYS
+        check_status = d["monthly_status"] in ("Card failed", "Ended by donor") and still_arriving
+        notes = _capacity_notes(s, capacity.get(cid), d) + _connection_notes(d, s, c, as_of)
+        reason = _reason(situation, d, s, as_of, check_status, notes) if with_reason else ""
+        if fix_only and with_reason:
+            reason += " Marked do not solicit: fix the card only, and do not ask for money."
+        row = row_for(d, s, c, situation, {**lik_cats, **size_cats}, likelihood, size, priority, reason, check_status, notes)
+        row["doNotAsk"] = fix_only
+        return row
 
     for d in data.donors:
         cid = d["constituent_id"]
@@ -906,7 +1006,32 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
         fix_only = (dns is True and situation == "card_failed"
                     and not all(d.get(k) is True for k in ("do_not_call", "do_not_email", "do_not_mail")))
         if dns is True and not fix_only:
-            left_out["doNotSolicit"] += 1
+            left_out["doNotSolicit"] += 1  # do not solicit wins over everything, a promise included
+            continue
+        promise = promises.get(cid)
+        if promise is not None and not promise["due"]:
+            # They said they would give: off To contact until the follow-up date, on the "waiting" list instead.
+            left_out["waitingOnPromise"] += 1
+            waiting.append({"constituent_id": cid, "display_name": d["display_name"], "constituent_type": d["constituent_type"],
+                            "promisedOn": promise["promisedOn"], "followUpOn": promise["followUpOn"], "source": promise["source"],
+                            "text": outreach.promise_text(promise) + "."})
+            if include_everyone:  # the board still shows their card in Contacted or Responded
+                row = scored_row(d, s, c, situation or "promised", False, fix_only)
+                row["reason"] = waiting[-1]["text"]
+                waiting[-1]["nextStepDetail"] = row["nextStepDetail"]
+                quiet_rows.append(row)
+            else:
+                waiting[-1]["nextStepDetail"] = outreach.next_step_detail(
+                    d, contacts_by.get(cid, []), s["lastCash"]["date"] if s["lastCash"] else None, promise, as_of)
+            continue
+        if promise is not None:
+            # The follow-up date has come and no gift: back at the top of To contact, quiet period or not.
+            row = scored_row(d, s, c, situation or "promised", False, fix_only)
+            row["reason"] = outreach.promise_text(promise) + "." + (
+                " Marked do not solicit: fix the card only, and do not ask for money." if fix_only else "")
+            row["doNotAsk"] = fix_only
+            solicit_unknown += dns is None
+            scored.append(row)
             continue
         quiet = bool(c and c["quietUntil"] and c["quietUntil"] >= as_of)
         if quiet:
@@ -943,17 +1068,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
                 left_out["gaveRecently"] += 1
             continue
 
-        lik_cats = tv.likelihood_categories(d, s, c, as_of)
-        size_cats = tv.size_categories(d, s, capacity.get(cid), {key: place(key, d["kind"], cid) for key in raw})
-        likelihood, size, priority = tv.combine(lik_cats, size_cats, weights)
-        still_arriving = s["lastRecurringDate"] is not None and days_between(s["lastRecurringDate"], as_of) <= MONTHLY_STILL_ARRIVING_DAYS
-        check_status = d["monthly_status"] in ("Card failed", "Ended by donor") and still_arriving
-        notes = _capacity_notes(s, capacity.get(cid), d) + _connection_notes(d, s, c, as_of)
-        reason = _reason(situation, d, s, as_of, check_status, notes)
-        if fix_only:
-            reason += " Marked do not solicit: fix the card only, and do not ask for money."
-        row = row_for(d, s, c, situation, {**lik_cats, **size_cats}, likelihood, size, priority, reason, check_status, notes)
-        row["doNotAsk"] = fix_only
+        row = scored_row(d, s, c, situation, True, fix_only)
         if quiet:
             quiet_rows.append(row)
         else:
@@ -979,6 +1094,7 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
                 picked.add(r["constituent_id"])
                 count -= 1
 
+    take([r for r in rest if r["promiseDue"]], settings["listSize"])  # promises due first
     take([r for r in rest if r["isNewDonor"]], settings["newDonorSlots"])
     take([r for r in rest if r["kind"] == "organization"], settings["organizationSlots"])
     take([r for r in rest if r["kind"] == "person"], settings["listSize"])
@@ -992,6 +1108,11 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
         warnings.append(f"{solicit_unknown:,} listed donor(s) have a blank do-not-solicit cell. They are listed; check "
                         "their record before asking for money.")
 
+    older_unthanked: list = []
+    thank_first = build_thank_first(data, settings, older_unthanked)
+    if older_unthanked:
+        warnings.append(f"{len(older_unthanked):,} gift(s) older than {settings['thankWithinDays']} days are still marked not "
+                        "thanked. They are left off Thank first; check them in Raiser's Edge.")
     result = {
         "asOf": as_of,
         "asOfIsToday": settings["asOfIsToday"],
@@ -999,7 +1120,9 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
         "formula": "Priority = Likelihood x Size / 100",
         "weights": weights,
         "chanceStatus": chances.status(),
-        "thankFirst": build_thank_first(data, settings),
+        "thankFirst": thank_first,
+        # Unthanked gifts older than thankWithinDays: counted, not listed.
+        "thankFirstOlderCount": len(older_unthanked),
         "thisWeek": ranked([r for r in rest if r["constituent_id"] in picked]),
         "forDirector": ranked(directors),
         # Donors who have given this year and have had a rest since: still possible donors, on their own list.
@@ -1007,6 +1130,8 @@ def build_call_lists(data: DonorData, settings: dict | None = None, contacts: li
         "gaveThisYearCount": len(gave_this_year),
         "all": ranked(scored),
         "leftOut": left_out,
+        # Donors who said they would give, left off To contact until their follow-up date. Soonest first.
+        "waiting": sorted(waiting, key=lambda w: (w["followUpOn"], w["constituent_id"])),
         "warnings": warnings,
     }
     if include_everyone:

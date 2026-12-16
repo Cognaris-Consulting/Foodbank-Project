@@ -22,8 +22,11 @@ import type {
   DonorData,
   Gift,
   IsoDate,
+  LogResult,
+  NewGiftDonor,
   RankedDonor,
   Settings,
+  WaitingOnPromise,
 } from "@/types";
 import { DEFAULT_SETTINGS, FOLLOW_UP_DAYS, dollars, isDirectors } from "@/lib/logic";
 import { addDays, daysBetween } from "@/lib/logic/dates";
@@ -135,7 +138,31 @@ export interface BoardCard {
   overdue: Overdue | null;
   /** "expected_value" when To contact is ordered by expected dollars and this card is on it. */
   orderedBy?: ListOrder;
+  /** They said they would give. `due`: the follow-up date has come and no gift yet (top of To contact). */
+  promise?: CardPromise | null;
+  /** Gifts that arrived since the last import and have not been thanked yet (top of Donated). */
+  newGift?: CardNewGift | null;
+  /** In Donated and not yet thanked: counted in the column's "to thank". */
+  awaitingThanks?: boolean;
 }
+
+export interface CardPromise {
+  promisedOn: IsoDate;
+  followUpOn: IsoDate;
+  due: boolean;
+}
+
+export interface CardNewGift {
+  /** Their new gifts added up. */
+  amount: number;
+  /** The latest new gift. */
+  date: IsoDate;
+  count: number;
+  forCeo: boolean;
+}
+
+/** A blank name shows the donor ID, so a card is never nameless. */
+export const nameOf = (name: string | null | undefined, constituentId: string) => (name ?? "").trim() || constituentId;
 
 /** How To contact is ordered: the formula's priority, or expected dollars (chance x likely gift). */
 export type ListOrder = "priority" | "expected_value";
@@ -253,7 +280,10 @@ const RESULT_DETAIL: Record<CallResult, string> = { no_answer: "no answer", left
 function entryFromActivity(a: Activity): HistoryEntry {
   let verb = `Moved to ${a.step}`;
   let detail = "";
-  if (a.channel === "called") {
+  if (a.result === "promised") {
+    verb = "Said they will give";
+    detail = a.follow_up_on ? `follow up ${dayMonth(a.follow_up_on, a.date)}` : "";
+  } else if (a.channel === "called") {
     verb = a.result === "spoke" ? "Spoke by phone" : "Called";
     detail = a.result ? RESULT_DETAIL[a.result] : "";
   } else if (a.channel === "emailed") verb = "Emailed";
@@ -267,7 +297,7 @@ function entryFromActivity(a: Activity): HistoryEntry {
     detail,
     notes: a.notes,
     by: null,
-    responded: a.result === "spoke",
+    responded: a.result === "spoke" || a.result === "promised",
     real: a.channel === "called",
     activityId: a.id,
   };
@@ -307,6 +337,8 @@ export interface BoardSource {
   labels?: Record<string, string[]>;
   /** Assignments made in this tool, by donor ID (null = nobody). Kept on this laptop only, never in the export files. */
   assignments?: Record<string, string | null>;
+  /** Donors with gifts since the last import, largest first (back end only). Shown at the top of Donated until thanked. */
+  newGiftDonors?: NewGiftDonor[];
 }
 
 export interface BoardModel {
@@ -317,6 +349,8 @@ export interface BoardModel {
   rankedById: Map<string, RankedDonor>;
   yearlyValueOf: (id: string) => number | null;
   source: BoardSource;
+  /** Worked out on first use (see promiseOf). */
+  latestActivity?: Map<string, Activity>;
 }
 
 /** Step to move to after a contact. Never moves a card backwards. */
@@ -327,8 +361,45 @@ export function stepAfterContact(steps: string[], current: string, result: CallR
   return to > at ? target : (steps[at] ?? target);
 }
 
+/**
+ * Step to move to after a one-click log. A card in Donated moves on to "Donated, thanked" when the donor was reached
+ * (reaching them is the thank-you); a call nobody answered, or a promise, leaves it where it is. "Will give later"
+ * puts anyone else in Responded. Never moves a card backwards.
+ */
+export function stepAfterLog(steps: string[], current: string, channel: Channel | null, result: LogResult | null): string {
+  if (isDonatedStep(current)) {
+    const reached = result !== "promised" && (channel !== "called" || result !== "no_answer");
+    return current === STEP_DONATED && reached && steps.includes(STEP_THANKED) ? STEP_THANKED : current;
+  }
+  return stepAfterContact(steps, current, result === "promised" ? "spoke" : (result as CallResult | null));
+}
+
+/** The choices under "Will give later": when to follow up. Each is after today. */
+export function promiseDates(today: IsoDate): { key: string; label: string; date: IsoDate }[] {
+  const year = Number(today.slice(0, 4));
+  // Year end: Dec 15, early enough to ask before the year closes. Past that, Dec 31; on Dec 31, next Dec 15.
+  const yearEnd = today < `${year}-12-15` ? `${year}-12-15` : today < `${year}-12-31` ? `${year}-12-31` : `${year + 1}-12-15`;
+  return [
+    { key: "2w", label: "In 2 weeks", date: addDays(today, 14) },
+    { key: "1m", label: "In a month", date: addMonth(today) },
+    { key: "ye", label: "At year end", date: yearEnd },
+  ];
+}
+
+/** The same day next month, or the month's last day when it has no such day (Jan 31 -> Feb 28). */
+function addMonth(date: IsoDate): IsoDate {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7));
+  const d = Number(date.slice(8, 10));
+  const ny = m === 12 ? y + 1 : y;
+  const nm = m === 12 ? 1 : m + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
 export function buildModel(source: BoardSource): BoardModel {
   const { data, everyone, settings, activities } = source;
+  const newGiftDate = new Map((source.newGiftDonors ?? []).map((g) => [g.constituent_id, g.giftDate]));
   const asOf = settings.asOf;
   const steps = settings.steps;
   const donorById = new Map(data.donors.map((d) => [d.constituent_id, d]));
@@ -439,7 +510,9 @@ export function buildModel(source: BoardSource): BoardModel {
       if (lastGift !== null && !keeps) step = STEP_DONATED;
       // Without a gift in this round a logged contact cannot put anyone in Donated or Thanked. A card staff
       // dragged there stays: they know of a gift the file does not hold yet.
-      if (lastGift === null && isDonatedStep(step) && lastTool.channel !== null) step = steps[0];
+      // A gift since the last import counts too: the file has it, even if no contact came before it.
+      const knownGift = newGiftDate.get(id);
+      if (lastGift === null && isDonatedStep(step) && lastTool.channel !== null && !(knownGift !== undefined && knownGift <= lastTool.date)) step = steps[0];
     } else if (lastGift !== null) {
       step = STEP_DONATED;
     } else if (quietExport.length > 0) {
@@ -517,7 +590,7 @@ function cardInProgress(model: BoardModel, id: string, p: Progress): BoardCard |
   return {
     key: id,
     constituentId: id,
-    name: donor.display_name,
+    name: nameOf(donor.display_name, id),
     type: donor.constituent_type,
     ...ownerOf(model, id),
     step: p.step,
@@ -547,7 +620,7 @@ function cardFromRanked(model: BoardModel, r: RankedDonor, rank: number | null, 
   return {
     key: r.constituent_id,
     constituentId: r.constituent_id,
-    name: r.display_name,
+    name: nameOf(r.display_name, r.constituent_id),
     type: r.constituent_type,
     ...ownerOf(model, r.constituent_id),
     step,
@@ -610,19 +683,31 @@ export function callList(model: Pick<BoardModel, "donorById">, lists: Pick<CallL
   const list = lists.all
     .filter((r) => !directorsById(model, r.constituent_id, r.constituent_type))
     .sort((a, b) => b.priority - a.priority || a.rank - b.rank);
-  return order === "expected_value" ? sortDonors(list, "expected_value") : list;
+  const ordered = order === "expected_value" ? sortDonors(list, "expected_value") : list;
+  // A promise whose follow-up date has come goes first, whatever the order: they said they would give.
+  return [...ordered.filter((r) => r.promiseDue), ...ordered.filter((r) => !r.promiseDue)];
+}
+
+/** A promise whose follow-up date has come takes the donor back to the top of To contact, unless staff have logged
+ *  something since the promise or the donor has given. */
+function promiseBack(model: BoardModel, id: string, p: Progress): boolean {
+  const r = model.rankedById.get(id);
+  if (!r?.promiseDue || isDonatedStep(p.step)) return false;
+  const since = r.promisedOn ?? "";
+  return !p.history.some((e) => e.source === "tool" && e.date > since);
 }
 
 /** Has this donor left the first column? */
 const inProgress = (model: BoardModel, id: string) => {
   const p = model.progress.get(id);
-  return p !== undefined && p.step !== model.source.settings.steps[0];
+  return p !== undefined && p.step !== model.source.settings.steps[0] && !promiseBack(model, id, p);
 };
 
 /** How many are still waiting in the first column, and how many have left it (reached, answered or gave). */
 export function waitingCount(model: BoardModel, owner = "all"): { waiting: number; reached: number } {
   const mine = (id: string) => owner === "all" || (ownerOf(model, id).owner ?? NOBODY) === owner;
-  const waiting = callList(model, model.source.lists).filter((r) => !inProgress(model, r.constituent_id) && mine(r.constituent_id)).length;
+  const fresh = newGiftsWaiting(model);
+  const waiting = callList(model, model.source.lists).filter((r) => !inProgress(model, r.constituent_id) && !fresh.has(r.constituent_id) && mine(r.constituent_id)).length;
   const reached = [...model.progress.keys()].filter((id) => inProgress(model, id) && !directorsById(model, id) && mine(id)).length;
   return { waiting, reached };
 }
@@ -674,10 +759,12 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
   // First column: the call list, highest priority first (or most expected dollars first, when chosen in Settings),
   // minus anyone already in progress. Ranked 1, 2, 3... as shown.
   const order: ListOrder = settings.orderBy === "expected_value" ? "expected_value" : "priority";
+  // New gifts since the last import, not yet thanked: in Donated, whether or not the donor was ever contacted.
+  const fresh = newGiftsWaiting(model);
   const seen = new Set<string>();
   let rank = 0;
   for (const r of callList(model, lists, order)) {
-    if (inProgress(model, r.constituent_id)) continue;
+    if (inProgress(model, r.constituent_id) || fresh.has(r.constituent_id)) continue;
     rank += 1;
     const card = cardFromRanked(model, r, rank, first);
     if (order === "expected_value") card.orderedBy = order;
@@ -698,21 +785,170 @@ export function buildColumns(model: BoardModel, filters: BoardFilters): BoardCol
     const right = b.lastActivityDate ?? "";
     return left > right ? -1 : left < right ? 1 : a.name.localeCompare(b.name);
   });
-  for (const card of moving) (byStep.get(card.step) ?? byStep.get(first)!).push(card);
+  for (const card of moving) {
+    if (fresh.has(card.key)) continue;
+    (byStep.get(card.step) ?? byStep.get(first)!).push(card);
+    seen.add(card.key);
+  }
 
-  // Donated: big gifts go to the top, largest first, for a thank-you call from the CEO. Everyone else keeps their order.
+  // Waiting on a promise from the export's contact log, with nothing in progress here: in Responded until the follow-up date.
+  const responded = byStep.get(STEP_RESPONDED);
+  for (const w of lists.waiting ?? []) {
+    if (!responded || seen.has(w.constituent_id) || fresh.has(w.constituent_id) || directorsById(model, w.constituent_id, w.constituent_type)) continue;
+    const card = waitingCard(model, w);
+    if (card) {
+      responded.push(card);
+      seen.add(card.key);
+    }
+  }
+
   const donated = byStep.get(STEP_DONATED);
   if (donated) {
     const min = settings.bigGiftAmount ?? DEFAULT_SETTINGS.bigGiftAmount!;
-    for (const card of donated) card.bigGift = card.givenSinceContact >= min;
+    for (const card of donated) {
+      card.bigGift = card.givenSinceContact >= min;
+      card.awaitingThanks = !(model.progress.get(card.key)?.giftThanked ?? false);
+    }
+    // New gifts first, largest first, each tagged with the gift (and a CEO thank-you call when it is big).
+    const newCards: BoardCard[] = [];
+    for (const g of fresh.values()) {
+      const card = newGiftCard(model, g, moving.find((c) => c.key === g.constituent_id) ?? null);
+      if (card) newCards.push(card);
+    }
+    newCards.sort((a, b) => (b.newGift?.amount ?? 0) - (a.newGift?.amount ?? 0));
+    // Then big gifts after a contact, largest first, for a thank-you call from the CEO. Everyone else keeps their order.
     const big = donated.filter((c) => c.bigGift).sort((a, b) => b.givenSinceContact - a.givenSinceContact);
-    byStep.set(STEP_DONATED, [...big, ...donated.filter((c) => !c.bigGift)]);
+    byStep.set(STEP_DONATED, [...newCards, ...big, ...donated.filter((c) => !c.bigGift)]);
   }
+
+  // What each card says about a promise: logged here, waiting on the back end, or due.
+  for (const cards of byStep.values()) for (const card of cards) card.promise = isDonatedStep(card.step) ? null : promiseOf(model, card.key);
 
   return steps.map((step) => {
     const cards = (byStep.get(step) ?? []).filter((c) => matches(c, filters, settings.asOf));
     return { step, cards, totals: totalsOf(cards), ...(step === first ? { order } : {}) };
   });
+}
+
+/** The latest activity logged here for each donor. */
+function latestActivities(model: BoardModel): Map<string, Activity> {
+  const latest = new Map<string, Activity>();
+  for (const a of model.source.activities) latest.set(a.constituent_id, a); // kept in the order they were logged
+  return latest;
+}
+
+/**
+ * The open promise on a card, if any. From the back end once it has ranked again (due, or waiting on lists.waiting);
+ * until then, a "Will give later" just logged here (the donor's latest activity) shows straight away.
+ */
+export function promiseOf(model: BoardModel, id: string): CardPromise | null {
+  const r = model.rankedById.get(id);
+  if (r?.promiseDue && r.promisedOn) return { promisedOn: r.promisedOn, followUpOn: r.followUpOn ?? r.promisedOn, due: true };
+  const w = (model.source.lists.waiting ?? []).find((x) => x.constituent_id === id);
+  if (w) return { promisedOn: w.promisedOn, followUpOn: w.followUpOn, due: false };
+  const a = (model.latestActivity ??= latestActivities(model)).get(id);
+  if (a?.result === "promised") return { promisedOn: a.date, followUpOn: a.follow_up_on || addDays(a.date, 30), due: false };
+  return null;
+}
+
+/**
+ * New-gift donors still to be thanked, by donor ID. A gift is thanked when the back end says so, or when the card was
+ * marked "Donated, thanked" here (moved there, or a one-click "Spoke" on a Donated card) on or after the gift.
+ */
+export function newGiftsWaiting(model: BoardModel): Map<string, NewGiftDonor> {
+  const out = new Map<string, NewGiftDonor>();
+  const thankedOn = new Map<string, IsoDate>();
+  for (const a of model.source.activities)
+    if (a.step === STEP_THANKED && (thankedOn.get(a.constituent_id) ?? "") < a.date) thankedOn.set(a.constituent_id, a.date);
+  for (const g of model.source.newGiftDonors ?? []) {
+    if (g.thanked || out.has(g.constituent_id)) continue;
+    if ((thankedOn.get(g.constituent_id) ?? "") >= g.giftDate) continue;
+    if (directorsById(model, g.constituent_id, g.constituent_type)) continue;
+    out.set(g.constituent_id, g);
+  }
+  return out;
+}
+
+/** A card in Donated for a new gift. Keeps what the board knows of the donor (history, contacts) when it has a card. */
+function newGiftCard(model: BoardModel, g: NewGiftDonor, known: BoardCard | null): BoardCard | null {
+  const id = g.constituent_id;
+  const asOf = model.source.settings.asOf;
+  const ranked = model.rankedById.get(id) ?? null;
+  const donor = model.donorById.get(id);
+  const p = model.progress.get(id);
+  const base: BoardCard = known ?? {
+    key: id,
+    constituentId: id,
+    name: nameOf(donor?.display_name ?? g.display_name, id),
+    type: donor?.constituent_type ?? g.constituent_type,
+    ...ownerOf(model, id),
+    step: STEP_DONATED,
+    rank: null,
+    ranked,
+    yearlyValue: model.yearlyValueOf(id),
+    chance: null,
+    expectedValue: null,
+    statusLine: "",
+    touches: p?.touches ?? [],
+    checkStatus: ranked?.checkStatus ?? false,
+    history: p?.history ?? model.pastContacts.get(id) ?? [],
+    lastActivityDate: p?.lastActivityDate ?? g.giftDate,
+    givenSinceContact: 0,
+    labels: model.source.labels?.[id] ?? [],
+    hasPhone: donor?.has_phone ?? g.hasPhone,
+    hasEmail: donor?.has_email ?? g.hasEmail,
+    phone: donor?.phone || g.phone || ranked?.phone || null,
+    email: donor?.email || g.email || ranked?.email || null,
+    bigGift: false,
+    overdue: null,
+  };
+  const days = daysBetween(g.giftDate, asOf);
+  return {
+    ...base,
+    step: STEP_DONATED,
+    rank: null,
+    chance: null,
+    expectedValue: null,
+    givenSinceContact: Math.max(base.givenSinceContact, g.givenSince),
+    statusLine: g.giftCount === 1 ? `New gift of ${dollars(g.givenSince)} on ${dayMonth(g.giftDate, asOf)}` : `${g.giftCount} new gifts, ${dollars(g.givenSince)} in all, the last on ${dayMonth(g.giftDate, asOf)}`,
+    bigGift: g.bigGift,
+    newGift: { amount: g.givenSince, date: g.giftDate, count: g.giftCount, forCeo: g.bigGift },
+    awaitingThanks: true,
+    overdue: overdueOf(days, 3, 21, "for a thank-you"),
+  };
+}
+
+/** A card in Responded for a donor waiting on a promise the export recorded. */
+function waitingCard(model: BoardModel, w: WaitingOnPromise): BoardCard | null {
+  const id = w.constituent_id;
+  const donor = model.donorById.get(id);
+  const ranked = model.rankedById.get(id) ?? null;
+  const history = model.pastContacts.get(id) ?? [];
+  return {
+    key: id,
+    constituentId: id,
+    name: nameOf(donor?.display_name ?? w.display_name, id),
+    type: donor?.constituent_type ?? w.constituent_type,
+    ...ownerOf(model, id),
+    step: STEP_RESPONDED,
+    rank: null,
+    ranked,
+    yearlyValue: model.yearlyValueOf(id),
+    chance: ranked?.chance ?? null,
+    expectedValue: ranked?.expectedValue ?? null,
+    statusLine: w.text,
+    touches: [],
+    checkStatus: ranked?.checkStatus ?? false,
+    history,
+    lastActivityDate: history[0]?.date ?? w.promisedOn,
+    givenSinceContact: 0,
+    labels: model.source.labels?.[id] ?? [],
+    hasPhone: donor?.has_phone ?? null,
+    hasEmail: donor?.has_email ?? null,
+    ...contactOf(donor, ranked),
+    bigGift: false,
+    overdue: null,
+  };
 }
 
 /** The "Assigned to" choices: each assignee of a donor on the board, A to Z, with how many donors they have,

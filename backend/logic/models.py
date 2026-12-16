@@ -136,9 +136,40 @@ class _Events:
         return (j - i).astype(float) if total is None else self.totals[total][j] - self.totals[total][i]
 
 
+# Gift kinds that are not money received: a food drive or other goods, a promise, a cancelled promise, money given back.
+NOT_MONEY_KINDS = ("in_kind", "pledge", "write_off", "refund")
+
+
+def money_gifts(gifts: list[dict]) -> list[dict]:
+    """Money received, with refunds netted: in-kind gifts, pledges, write-offs and zero amounts are left out, and
+    each refund is taken off that donor's most recent gifts on or before the refund's date (a gift refunded in
+    full disappears). A refund is never a gift event of its own."""
+    money = sorted((g for g in gifts if g.get("kind") not in NOT_MONEY_KINDS and g.get("counts_as_money", True) is not False
+                    and g["amount"] > 0), key=lambda g: (g["constituent_id"], g["gift_date"], g.get("gift_id", "")))
+    refunds = [g for g in gifts if g.get("kind") == "refund" or g["amount"] < 0]
+    if not refunds:
+        return money
+    amounts = [float(g["amount"]) for g in money]
+    by_donor: dict[str, list[int]] = {}
+    for i, g in enumerate(money):
+        by_donor.setdefault(g["constituent_id"], []).append(i)
+    for r in refunds:
+        left = abs(float(r["amount"]))
+        for i in reversed(by_donor.get(r["constituent_id"], [])):
+            if left <= 0:
+                break
+            if money[i]["gift_date"] > r["gift_date"] or amounts[i] <= 0:
+                continue
+            taken = min(left, amounts[i])
+            amounts[i] -= taken
+            left -= taken
+    return [{**g, "amount": a} if a != g["amount"] else g for g, a in zip(money, amounts) if a > 0.005]
+
+
 def _gift_events(data: DonorData) -> tuple[list[str], _Events]:
-    """Dollar gifts only (in-kind and zero gifts are left out), indexed by donor in ID order."""
-    rows = [g for g in data.gifts if g["amount"] > 0 and g["kind"] != "in_kind"]
+    """Money gifts only (see money_gifts: refunds netted; in-kind, pledges and write-offs left out), indexed by
+    donor in ID order."""
+    rows = money_gifts(data.gifts)
     ids = sorted({g["constituent_id"] for g in rows})
     index = {cid: i for i, cid in enumerate(ids)}
     donor = np.array([index[g["constituent_id"]] for g in rows], dtype=np.int64)

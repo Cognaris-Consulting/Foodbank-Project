@@ -75,7 +75,7 @@ export function thisWeekFile(lists: CallLists): ExportFile {
 }
 
 const CHANNEL_LABEL = { called: "Phone call", emailed: "Email", mailed: "Card or letter" } as const;
-const RESULT_LABEL = { no_answer: "No answer", left_voicemail: "Left voicemail", spoke: "Spoke" } as const;
+const RESULT_LABEL = { no_answer: "No answer", left_voicemail: "Left voicemail", spoke: "Spoke", promised: "Said they will give" } as const;
 
 /** Every logged activity, with names, for staff to upload to Raiser's Edge themselves. The tool never writes to Raiser's Edge. */
 export function activitiesFile(activities: Activity[], data: DonorData, asOf: string): ExportFile {
@@ -134,6 +134,7 @@ const SITUATION_LABEL = {
   lapsed_one_year: "Gave last fiscal year only, nothing yet this year",
   first_gift_this_season: "First gift this season",
   gave_this_year: "Gave this fiscal year; could be asked again",
+  promised: "Said they would give; no gift yet",
   lapsed_longer: "Gave before, but not in the last two fiscal years",
 } as const;
 

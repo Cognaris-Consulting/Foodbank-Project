@@ -33,14 +33,16 @@ All answers are JSON. Field names are the ones in `src/types/index.ts`.
 | `GET /sample` | optional `?model=false` to skip the models | `EngineResult` for the invented sample files |
 | `POST /analyze` | form data: `files` (one or more CSV, `.xlsx` or `.xlsm`; up to 12 files of 20 MB; the screen sends an old-format `.xls` workbook as one CSV per sheet, named `<file> (<sheet>)`, because this back end cannot open `.xls`), optional `settings` (JSON text of any `Settings` fields), optional `model` (`true`/`false`) | `EngineResult` |
 
-| `POST /rank` | JSON of any `Settings` fields, for example `{"weights": {"timing": 60}}` | `EngineResult` for the files loaded last. **Use this when a slider moves:** it answers in under a second, because the models are kept and not retrained |
+| `POST /rank` | JSON of any `Settings` fields, for example `{"weights": {"timing": 60}}` | `EngineResult` for the files loaded last, without `data`. **Use this when a slider moves, and after the activity log changes:** the models are kept and not retrained, and the board's log is used as contact history |
+| `GET /donor/{id}` | nothing | `{ constituent_id, row, thankFirst }`: one donor's whole ranked row (with `facts`, `factors`, every category item and the chance sentences), for an opened card |
+| `GET /column-map`, `PUT /column-map` | PUT: `{ signature, mapping: { field: heading } }`, the signature from `needsColumns` | `{ columnMaps }`. The saved answers to "which column is which?"; the next `/analyze` uses them. 400 with a plain `detail` if the answer cannot be used |
 | `GET /state` | nothing | What a refreshed page needs: `loaded`, `source`, the files as read (`data`), the latest `result`, `activities` and `labels`. The files are held in memory only, so a restart of the back end forgets them; the log and labels are on disk |
 | `GET /labels`, `PUT /labels` | `{ all: [label...], byDonor: { donor ID: [label...] } }` | The saved labels. Staff make these up; they never change the ranking |
 | `GET /export/this-week?format=csv` or `xlsx` | nothing; uses the files loaded last | This week's list, with names, as a download |
 | `GET /export/activities?format=csv` or `xlsx` | nothing | Every logged activity, with names, for staff to upload to Raiser's Edge |
 | `GET /export/for-claude` | optional `?detail=deidentified` | The file for Claude: CSV, never names. By default it has the donor ID and the real values. With `detail=deidentified` it has a random code and bands. The header `X-Has-Names` says `no` |
 | `GET /activities` | nothing | `{ activities: [...] }`. With files loaded, each has `givenSinceContact`, which fills the Donated column |
-| `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes? }` | The saved activity, with its `id` |
+| `POST /activities` | JSON `{ constituent_id, date, step, channel?, result?, notes?, follow_up_on? }`. `result` is `no_answer`, `left_voicemail`, `spoke` or `promised` (the donor said they will give; `follow_up_on` YYYY-MM-DD says when to check, default 30 days later) | The saved activity, with its `id` |
 | `PUT /activities` | JSON list: the screen's whole log | `{ saved: n }`. The screen sends this after every change, so an Undo on screen is an undo here too |
 | `DELETE /activities` | nothing | `{ cleared: n }`, for a "Clear saved activity" button |
 
@@ -51,7 +53,9 @@ with the models (show a loading state); send `model=false` to skip them and answ
 
 - `lists`: `CallLists` with `thankFirst`, `thisWeek`, `forDirector`, `gaveThisYear`, `all` and `leftOut`. `gaveThisYear` holds donors who have already given this fiscal year and have had a rest (`restDaysAfterGift`, 30 days by default): they are still possible donors, for a second gift or a monthly gift. Each donor is a `RankedDonor` with `priority`, `likelihood`, `size`, `categories` (the five category scores and every item behind them), `chance`, `likelyGift`, `expectedValue`, `reason`, `nextStep`, and `model` (see below).
 - Send `settings` with `weights` to move the sliders, for example `{"weights": {"timing": 60, "capacity": 0}}`. Any weight left out keeps its default.
-- `everyone`: every donor with a reason to contact, with nobody left out for a recent contact. The board uses it for cards that have moved past the first column.
+- Short rows: in `lists.all`, `lists.forDirector` and `lists.gaveThisYear` each row has `detailOmitted: true` and no `facts`, `factors`, category `items` or chance sentences (`chance` keeps `percent`, `lowPercent`, `highPercent`, `similarCount`, `gaveCount`, `inWords`, `group`). Ask `GET /donor/{id}` for the rest. `lists.thisWeek` and `lists.thankFirst` rows are whole. This keeps a 20,000-donor answer small.
+- `everyoneElse`: the donors with a reason to contact who were left off only for the quiet period (short rows). `lists.all` plus `everyoneElse` is everyone; the board uses it for cards that have moved past the first column. (The old `everyone`, which repeated `lists.all`, is no longer sent.)
+- `data`: the files as read (from `/analyze`, `/sample` and `/state` only). `needsColumns`: tables whose columns must be chosen. `keptEarlierFiles`: true when a file failed its check and the files loaded before are still in use.
 - `tracking`: `TrackingCount[]`, for example "5 of 23 meetings were followed by a gift within 60 days".
 - `modelReport`: how the prediction models did when tested against the same date last year. Show it on screen.
 - `files`, `warnings`, `latestGiftDate`: what was read, and plain sentences to show if something was wrong with a file.
@@ -90,6 +94,9 @@ so it is never committed. The same goes for `backend/claude-codes.json`, which i
 | `data/exports.py` | The three export files. The file for Claude is built from a fixed column list and refuses to build if a donor name is found in it. |
 | `data/claude_codes.py` | The random codes for the de-identified file, kept in `backend/claude-codes.json` on the laptop so a donor has the same code every week. |
 | `data/activity_log.py` | The activity log, kept in one file on the laptop. |
+| `data/gifts_seen.py` | Which gift keys each real import has seen, and when (for "new gifts since the last import"). |
+| `logic/outreach.py` | The suggested next step (its rules table), talking points and promises. |
+| `logic/new_gifts.py` | New gifts since the last import, largest first, with the CEO's thank-you flag. |
 | `logic/two_value.py` | **The two-value formula in `docs/plan.md`.** Likelihood (Giving habit, Timing, Connection) and Size (Past giving, Capacity), every item scored 0 to 100, blanks left out of the average. Priority = Likelihood x Size / 100. |
 | `logic/formula.py` | The three lists, who is left out, reasons, next step, chance of giving by Likelihood band, likely gift, suggested ask, tracking counts. |
 | `logic/models.py` | The prediction models (below). |
@@ -101,7 +108,6 @@ so it is never committed. The same goes for `backend/claude-codes.json`, which i
 
 1. **Chance of a gift in the next 60 days**, per donor: gradient boosting, calibrated so "30%" means about 30 in 100.
 2. **A likely gift range** for those 60 days (low, likely, high): quantile regression.
-3. **"Still active"**: the chance a donor has not stopped giving for good, from a donor-lifetime model (BG/NBD).
 4. **A back-test, every time.** The model is trained only on what was known before the same date last year, then checked against what donors actually did.
 
 The model is **learned from whatever export is loaded**, on the laptop, in about ten seconds. Nothing

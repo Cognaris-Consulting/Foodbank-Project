@@ -224,13 +224,53 @@ def columns_for(kind: str, found: dict[str, list[int]]) -> dict[str, list[int]]:
     return out
 
 
+# Cells that only a data row has: a date, an amount or plain number (a ZIP too), a phone number, an email
+# address, or an ID such as "C104311" or "X-5010". A heading is never one of these.
+_DATE_CELL = re.compile(r"\d{4}-\d{1,2}-\d{1,2}([T ].*)?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}([ T].*)?"
+                        r"|\d{1,2}[- ][A-Za-z]{3,9}\.?[- ,]+\d{2,4}|[A-Za-z]{3,9}\.? \d{1,2},? \d{4}")
+_NUMBER_CELL = re.compile(r"\(?\s*-?\s*(usd|\$)?\s*-?[\d,]*\d(\.\d+)?\s*\)?-?", re.I)
+_PHONE_CELL = re.compile(r"\+?[\d\s().\-]+((x|ext\.?)\s*\d+)?", re.I)
+_ID_CELL = re.compile(r"[A-Za-z]{1,3}-?\d{3,}")
+_EMAIL_CELL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+def _is_data_cell(text: str) -> bool:
+    if _DATE_CELL.fullmatch(text) or _NUMBER_CELL.fullmatch(text) or _ID_CELL.fullmatch(text) or _EMAIL_CELL.fullmatch(text):
+        return True
+    return bool(_PHONE_CELL.fullmatch(text)) and sum(ch.isdigit() for ch in text) >= 7
+
+
+def looks_like_data(row: list[str]) -> bool:
+    """True when any cell is a date, an amount, a phone number, an email address or an ID: a data row, not headings."""
+    return any(_is_data_cell(str(cell or "").strip()) for cell in row if str(cell or "").strip())
+
+
 def find_header(rows: list[list[str]], forced_for: callable = lambda header: None, look: int = 20) -> int:
-    """Which row holds the headings. Title rows and blank rows above it are skipped."""
-    best, best_score = 0, 0
-    for n, row in enumerate(rows[:look]):
+    """Which row holds the headings. Title rows and blank rows above it are skipped.
+
+    A row whose cells read as dates, amounts, phone numbers, email addresses or IDs is data and is never taken
+    for the headings, even when some of its words ("Organization", "Acknowledged") look like headings. When no row
+    has two recognised headings, the headings are taken to be the first row as wide as the table (title rows
+    above it are narrower) that is not data; failing that, the first non-blank row. So the screen's question
+    shows the export's real headings, and the saved answer matches next month's export with the same headings."""
+    window = rows[:look]
+    best, best_score = None, 1
+    for n, row in enumerate(window):
         if forced_for(row):
             return n
+        if looks_like_data(row):
+            continue
         score = len(recognise(row))
         if score > best_score:
             best, best_score = n, score
-    return best if best_score >= 2 else 0
+    if best is not None:
+        return best
+    filled = [sum(1 for c in row if str(c or "").strip()) for row in window]
+    width = max(filled, default=0)
+    for n, row in enumerate(window):
+        if filled[n] >= max(2, width / 2) and not looks_like_data(row):
+            return n
+    for n, count in enumerate(filled):
+        if count:
+            return n
+    return 0
