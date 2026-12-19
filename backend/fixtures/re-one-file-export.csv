@@ -1,0 +1,15 @@
+Montgomery Test Food Bank - Gift Detail Export
+Run 12/14/2026 by invented.user
+
+CnBio_ID,CnBio_First_Name,CnBio_Last_Name,CnBio_Org_Name,CnBio_Key_Indicator,CnCnstncy_1_01_CodeLong,CnSolCd_1_01_Solicit_Code,CnSolCd_1_02_Solicit_Code,CnPh_1_01_Phone_number,CnPh_1_02_Phone_number,CnAdrPrf_Addrline1,CnAdrPrf_ZIP,CnPrSol_1_01_Name,Gf_Gift_ID,Gf_Date,Gf_Amount,Gf_Type,Gf_Pay_method,Gf_Fund,Gf_Appeal,Gf_Acknowledge,Gf_Acknowledge_Date
+X0001,Avery,Inventedson,,I,Individual,,,(936) 555-0101,avery.x0001@example.org,1 Invented Way,77301,Maria T.,XG01,12/10/2024,$100.00,Cash,Personal Check,General operating,24HOL,Acknowledged,12/12/2024
+X0001,Avery,Inventedson,,I,Individual,,,(936) 555-0101,avery.x0001@example.org,1 Invented Way,77301,Tom R.,XG02,12/11/2025,$150.00,Cash,Credit Card,General operating,25HOL,Not Acknowledged,
+X0002,,,Invented Widgets LLC,O,Business,No Phone Calls,Do not email,(936) 555-0102,,2 Invented Way,77302,,XG03,3/5/2025,"$2,500.00",Stock/Property,Stock,General operating,25SPR,Acknowledged,3/9/2025
+X0002,,,Invented Widgets LLC,O,Business,,,(936) 555-0102,,2 Invented Way,77302,,XG04,6/1/2026,"$1,000.00",Pledge,,General operating,26SUM,Acknowledged,6/2/2026
+X0002,,,Invented Widgets LLC,O,Business,,,(936) 555-0102,,2 Invented Way,77302,,XG05,7/1/2026,$500.00,Pay-Cash,Personal Check,General operating,26SUM,Acknowledged,7/2/2026
+X0003,Blair,Madeupfield,,I,Board Member,Do Not Solicit,,(936) 555-0103,,3 Invented Way,77303,,XG06,1/15/2026,$75.00,Recurring Gift Pay-Cash,Credit Card,General operating,UNSOL,Acknowledged,1/16/2026
+X0003,Blair,Madeupfield,,I,Board Member,,,(936) 555-0103,,3 Invented Way,77303,,XG07,2/15/2026,$75.00,Recurring Gift Pay-Cash,Credit Card,General operating,UNSOL,Acknowledged,2/16/2026
+X0004,Casey,Fictionton,,I,Individaul,,,(936) 555-0104,,4 Invented Way,77304,,XG08,11/30/2026,$40.00,Tribute,Crypto Wallet,General operating,UNSOL,,
+X0004,Casey,Fictionton,,I,Individaul,,,(936) 555-0104,,4 Invented Way,77304,,XG09,12/1/2026,($40.00),Cash,Credit Card,General operating,UNSOL,,
+X0004,Casey,Fictionton,,I,Individaul,,,(936) 555-0104,,4 Invented Way,77304,,XG10,12/1/2062,$60.00,Cash,Credit Card,General operating,UNSOL,,
+X0005,Devon,Notreal,,I,Individual,,,(936) 555-0105,,5 Invented Way,77305,,XG11,8/20/2026,$0.00,Gift-in-Kind,Other,Food drive,UNSOL,Acknowledged,8/21/2026

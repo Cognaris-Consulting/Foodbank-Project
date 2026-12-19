@@ -13,36 +13,33 @@ export type SortKey =
   | "suggested_ask"
   | "likelihood"
   | "size"
-  | "model_chance"
-  | "model_expected";
+  | "model_band";
 
 export const SORT_OPTIONS: { key: SortKey; label: string; description: string; needsEngine: boolean }[] = [
   { key: "priority", label: "Best overall", description: "The formula's own rank: Likelihood times Size.", needsEngine: false },
-  { key: "likelihood", label: "Likelihood: will they give?", description: "Giving habit, timing and connection, scored 0 to 100.", needsEngine: true },
-  { key: "size", label: "Size: how much?", description: "Past giving and capacity, scored 0 to 100.", needsEngine: true },
-  { key: "chance", label: "Most likely to give by June", description: "What share of similar donors gave by June last year.", needsEngine: false },
-  { key: "expected_value", label: "Most expected dollars", description: "Yearly value times the chance of giving by June.", needsEngine: false },
+  { key: "likelihood", label: "Giving signals", description: "Giving habit, timing and connection, scored 0 to 100. A score, not a percentage.", needsEngine: true },
+  { key: "size", label: "Gift size", description: "Past giving and capacity, scored 0 to 100.", needsEngine: true },
+  { key: "chance", label: "Donors like this gave most often", description: "The share of similar donors who gave, counted from past years. A group rate.", needsEngine: false },
+  { key: "expected_value", label: "Most expected dollars", description: "The group rate times the likely gift. Unknown goes last.", needsEngine: false },
   { key: "yearly_value", label: "Largest donors", description: "Average given per fiscal year.", needsEngine: false },
   { key: "connection", label: "Most connected", description: "Tours, volunteering, events, pledges and good contacts.", needsEngine: false },
   { key: "loyalty", label: "Most loyal", description: "Fiscal years given in a row.", needsEngine: false },
   { key: "suggested_ask", label: "Largest suggested ask", description: "The top of the suggested ask range, from past gifts.", needsEngine: false },
-  { key: "model_chance", label: "Model: most likely in 60 days", description: "The Python engine's learned chance of a gift in the next 60 days.", needsEngine: true },
-  { key: "model_expected", label: "Model: most dollars in 60 days", description: "The Python engine's chance times its likely gift.", needsEngine: true },
+  { key: "model_band", label: "Prediction model's order", description: "The Python engine's own ranking (high, medium and low groups). Shown for interest.", needsEngine: true },
 ];
 
 // A missing value sorts last, never as zero.
 const value: Record<SortKey, (r: RankedDonor) => number> = {
   priority: (r) => r.priority,
   chance: (r) => r.chance?.percent ?? -1,
-  expected_value: (r) => r.expectedValue,
+  expected_value: (r) => r.expectedValue ?? -1,
   yearly_value: (r) => r.yearlyValue,
   connection: (r) => r.connectionBoost,
   loyalty: (r) => r.yearsInARow,
   suggested_ask: (r) => r.suggestedAsk?.high ?? -1,
   likelihood: (r) => r.likelihood ?? -1,
   size: (r) => r.size ?? -1,
-  model_chance: (r) => r.model?.chance60Pct ?? -1,
-  model_expected: (r) => r.model?.expected60 ?? -1,
+  model_band: (r) => (r.model ? r.model.rankOf - r.model.rank : -1),
 };
 
 /**

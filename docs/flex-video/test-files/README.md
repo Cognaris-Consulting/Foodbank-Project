@@ -18,6 +18,8 @@ The real giving is the same in both, so **if every mistake is handled well, each
 
     backend/.venv/bin/python docs/flex-video/test-files/check_sets.py
 
+Refunds (mistake 21): since December 16, 2026 a refund is kept as a negative "refund" row and taken off that donor's giving, never counted as a gift, and the warnings say so. The check compares gifts received (refund rows apart) and checks the refund is there and reported. Run on December 16, 2026 on branch `orchestrator/desktop-app-and-saving`: **21 of 21 checks passed.**
+
 Run on December 12, 2026, on `main` at e38b877: **16 of 21 checks passed.** What failed:
 
 | Mistake | What happens now |
@@ -54,7 +56,7 @@ Run on December 12, 2026, on `main` at 0355237: **13 of 17 passed.**
 | `gifts-blank-amounts-and-dates.csv` | Leave those rows out and say so | Pass |
 | `gifts-us-dates-and-dollars.csv` | Read `12/12/2025` and `$1,250.00` | Pass |
 | `gifts-every-row-twice.csv` | Count each gift once | **Fail:** every total doubles, with no message |
-| `gifts-refund.csv` | Not count a refund as a gift, and say so | Pass, but it says the row "could not be read" |
+| `gifts-refund.csv` | Not count a refund as a gift, take it off the donor's giving, and say so | Pass, but it says the row "could not be read" (December 12; since December 16 the refund is read and netted) |
 | `gifts-date-typo-2062.csv` | Not treat 2062 as the latest gift | **Fail:** latest gift becomes January 5, 2062 |
 | `gifts-title-rows-on-top.csv` | Load, or say why not | Pass: says it was not recognised |
 | `gifts-spaced-headings.csv` | Load, or say why not | Pass: says it was not recognised |

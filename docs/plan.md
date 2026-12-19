@@ -117,7 +117,7 @@ Today, only "gave by stock, donor-advised fund or workplace giving" is real in C
 | Category score | Average of its items that have data |
 | Likelihood, Size | Weighted average of their categories. The weights are sliders |
 | Priority (the rank) | Likelihood × Size ÷ 100 |
-| Chance on the card | The share of donors in the same Likelihood band who gave by June 30 last year. Always show the count behind it |
+| Chance on the card | The share of similar donors who, a year ago, gave in the following 12 months (see Chance of giving). Always show the count behind it |
 | Likely gift on the card | Median of their past one-time gifts. Suggested ask: that, up to 1.5 times it |
 | Expected value | Chance × likely gift |
 
@@ -155,10 +155,11 @@ Factors 4 to 7 arrive in a separate CSV, one row per donor, keyed by `constituen
 
 The food bank wants more than a rank: they want the chance a donor will give. The tool works it out from the food bank's own history, with no model and no outside data.
 
-- **How:** look one year back. Find donors who were in the same position on the same date last year, and count how many went on to give by the end of the fiscal year (June 30). That share is the chance.
-- **Position means:** the same Likelihood score band (for example 70 to 80), worked out as of that date last year. If history is too short to score last year fairly, fall back to: gave last fiscal year, nothing yet this year, split by whether their usual giving month is still ahead.
-- **On the card:** "Chance of giving by June: 69% (45 similar donors last year)". Always show the count. If fewer than 20 similar donors, widen the group; never show a percentage from a handful.
-- **It works on the sample:** in the three weeks after December 11 last year, donors who had given in late December the year before gave 55% of the time (48 of 87); the rest 27% (73 of 271). The sample starts in January 2024, so "also gave the year before" rests on half a year of data; see `docs/flex-video/chance-of-giving-check.md`.
+- **How (changed December 2026):** look one year back from today. Find donors who were in the same position on that date, and count how many gave in the following 12 months. That share is the chance. The window never shrinks through the year (the old "by June 30" did).
+- **Position means:** fixed facts about giving that the sliders do not change: gave this fiscal year, last fiscal year or earlier, or a first gift in the last 90 days; monthly or not; years of giving; one gift or several; usual month ahead or past. If a group has fewer than 50 donors it is widened one fact at a time. Under 100 donors the figure comes with a range ("likely between 55% and 78%").
+- **A donor who had not given by the look-back date** is compared only with donors who were in their first year of giving on that date. If there are fewer than 50 of those, no figure is shown.
+- **History needed:** at least one full year of gifts before the look-back date. The text says how much history the figure rests on ("It rests on 1.9 years of gifts before that date"). The sample has enough.
+- **On the card:** "About 2 in 3 similar donors gave in the following 12 months (46 of 68)". Always show the count.
 - **Column foot:** show two totals, like a sales pipeline: yearly value, and expected value (yearly value × chance).
 - **It is not the same as priority.** A donor certain to give anyway does not need the call most. Show the chance beside the rank; do not replace the rank with it.
 - **Say it plainly in the README:** it is what similar donors did last year, not a prediction about one person.
@@ -167,7 +168,7 @@ The food bank wants more than a rank: they want the chance a donor will give. Th
 
 | List | Who is on it |
 |---|---|
-| Thank first | A gift of $100 or more, or any food drive gift, not thanked after 5 days. Not scored; shown first |
+| Thank first | A gift of $100 or more, or any in-kind gift, not thanked after 5 days and received in the last 90 days (a setting, `thankWithinDays`), newest first. Older unthanked gifts are counted in a warning, not listed. Pledges and recurring-gift schedule rows are never listed. Not scored; shown first |
 | This week | People, plus a few slots for businesses and faith groups, and 2 reserved slots for new donors |
 | For the Director | Donors assigned to the Director of Development, and all foundations |
 | Gave this year (added by Talal, 12:50) | Donors who gave earlier this fiscal year and have had six months' rest. The tab shows only when someone is on it, so it is empty from July to December |
@@ -179,12 +180,13 @@ The food bank wants more than a rank: they want the chance a donor will give. Th
 ### Rules the formula follows
 
 - Leave out "do not solicit" donors.
-- Leave out anyone with a real contact (call, meeting, tour) in the last 30 days. Thank-you cards do not count.
+- Leave out anyone contacted in the quiet period: 30 days after a call, meeting or tour that reached them, or an email or letter; 7 days (`shortQuietDays`) after a try that did not reach them (no answer, voicemail). The board's own activity log counts as contact history, so a call logged today takes the donor off To contact at once.
+- Pledges and write-offs are promises, not money: never counted as giving. A refund is taken off the donor's giving and is never a gift.
 - "Gave last year, not yet this year" mostly means "due now": in the sample most of them last gave in November or December. The reason line says "Year-end giver, nothing yet this year".
 - The status columns can disagree with the gift records. Check the gifts, and say "check status" when they disagree.
 - In-kind gifts have no dollar amount: they count as engagement, not value.
 - Suggested action: call if a phone is on file, else email, else card.
-- Use a fixed "as of" date from settings, not the computer's clock, so the demo repeats exactly.
+- "Today" is the computer's date. A fixed "as of" date in the settings shows the list as of that day (tests use one).
 
 ### Tracking
 
@@ -216,6 +218,10 @@ The activity log, and `backend/last-load.json`: donor IDs, gift IDs, dates, coun
 
 ### What the screen gets
 
+**Answer shape (December 2026).** `/analyze` and `/sample` send `data` (the files as read) and the lists; `/rank` sends the lists only. `lists.thisWeek` and `lists.thankFirst` carry whole rows; `lists.all`, `lists.forDirector` and `lists.gaveThisYear` carry short rows (`detailOmitted: true`: no `facts`, no `factors`, no category items, chance figure without its sentences). `everyoneElse` holds only the donors left off for the quiet period. `GET /donor/{id}` gives one donor's whole row when a card is opened. `needsColumns` asks which column is which; `PUT /column-map {signature, mapping}` saves the answer and `GET /column-map` lists them. A file that fails its check never replaces files already loaded (`keptEarlierFiles: true`).
+
+The re-sync design below is older and not on this branch:
+
 `/analyze`, `/sample` and `/sample/next-week` return `changes` (`sentences`, `movedToDonated`, `donatedTotal`, `droppedOff`, `needsReview` and counts), `steps` and `offList` (cards on no list, each with a `hold`). Every ranked row has `stage` and `givenSinceContact`. Other routes: `POST /activities/{id}/undo`, `POST /review/dismiss` with `{ key }`, and `POST /reset-sync`, which forgets the last export and keeps the log. Types are in `src/types/index.ts`.
 
 ### Safety
@@ -239,6 +245,44 @@ From `backend/`: `python run.py serve`. Load the sample (`GET /sample`), move a 
 - A Raiser's Edge contact for a donor already past To contact is not recorded.
 
 Status: built and tested on branch `backend-data-api/resync`, pull request #30. Not on `main` yet: it is being brought up to date with the board wiring that landed after it. The screen does not show it yet.
+
+## Card help: next step, talking points, promises, new gifts (back end built December 16, 2026)
+
+Tyler asked for these four ("suggest next step, talking points on the card, and one click logging"; "reminders for promises"; new gifts overnight "at the top for the ceo"). The back end does all four and has tests (`backend/test_features.py`). The screen does not show them yet.
+
+### Suggested next step
+
+Every listed donor carries `nextStepDetail: {action, text, why}`; action is call, email, card or wait. It is worked out from the export's contacts plus the board's log, counting only the tries since the donor was last reached or last gave. The rules are one table in `backend/logic/outreach.py` (`NEXT_STEP_RULES`), first match wins:
+
+| Situation | Next step |
+|---|---|
+| Said they would give, date not come | Wait until the date |
+| Said they would give, date has come, no gift | Call (or email, or a card) |
+| Two calls and two emails or letters unanswered | A card |
+| Two emails or letters, no reply | Call; a card if there is no phone (the CEO: "If I've been emailing, the next step is a call") |
+| Two unanswered calls | Email |
+| One unanswered call or voicemail | Call again, from 3 days after it |
+| One email, no reply | Call |
+| Reached, no gift | Wait 30 days, then a follow-up call (or a card) |
+| Nothing tried | Call if there is a phone and calling is allowed, else email, else a card |
+
+Do not call, do not email and do not mail are respected; with no allowed way the step is "wait". A thank-you call is not a try. The old `nextStep` (call, email or card) still comes, now matching the suggestion.
+
+### Talking points
+
+`talkingPoints`: up to three short sentences, from the loaded files and the log only: an open promise or the last conversation, a first gift or the giving pattern ("Gave $500 each December for three years"), a connection (warehouse tour, volunteering, events), how they give (monthly, by check, a donor-advised fund). Never padded. Staff notes, home value and other capacity signs are never used.
+
+### Promises
+
+The log accepts the result `promised`, with an optional `follow_up_on` date (default: 30 days after the contact). The export's "will give at year end" is a promise due December 15 of that year. Until the date the donor is off To contact and on `lists.waiting`; from the date, with no money gift on or after the day of the promise, they are first on To contact with "Said on <date> they would give; no gift yet" and `promiseDue: true`, quiet period or not. A gift the same day as the promise counts as the promise kept. A promise more than 180 days past its date is dropped. Do not solicit still wins.
+
+### New gifts since the last import
+
+Each load of real export files notes every money gift's key (gift ID, or donor ID + date + amount) and the day it was first seen, in `gifts-seen.json` in the tool's data folder. Nothing else is kept; the sample never touches it. The first load is the baseline: only gifts from the 7 days before it are new. Later, a gift is new if first seen at that load and dated no more than 60 days before it. A new gift stays listed until thanked (the export marks it acknowledged, or the board logs a Thanked step on or after the gift date); gifts from the latest load stay even once thanked, marked. Pledges, write-offs, refunds and in-kind gifts are never new gifts. The CEO's flag uses the Settings value "big gift" (default $1,000).
+
+### What the screen gets (new fields)
+
+On every ranked row (short rows too): `nextStepDetail`, `talkingPoints`, `promiseDue`, `promisedOn`, `followUpOn`. A row listed only because of a promise has `situation: "promised"`. In `lists`: `waiting` and `leftOut.waitingOnPromise`. At the top of `/analyze`, `/rank` and `/state.result`: `newGifts`, `newGiftsSummary` and `newGiftDonors` (one row per donor for a Donated card). Exact shapes are in `backend/logic/new_gifts.py`.
 
 ## Who builds what
 

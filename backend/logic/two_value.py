@@ -16,12 +16,11 @@ from __future__ import annotations
 import math
 
 from .formula import (
-    GOOD_OUTCOMES,
     MONTHLY_STILL_ARRIVING_DAYS,
     MONTHS,
+    NEW_DONOR_DAYS,
     add_years,
     days_between,
-    fiscal_year_of,
     js_round,
     month_of,
     position,
@@ -29,11 +28,9 @@ from .formula import (
     years_in_a_row,
 )
 
-NEW_DONOR_DAYS = 90
 DEFAULT_WEIGHTS = {"givingHabit": 40, "timing": 35, "connection": 25, "pastGiving": 60, "capacity": 40}
 CATEGORY_LABELS = {"givingHabit": "Giving habit", "timing": "Timing", "connection": "Connection",
                    "pastGiving": "Past giving in dollars", "capacity": "Capacity"}
-STRONG_OUTCOMES = ("will give at year end", "asked for a tour")
 HOME_VALUE = {"under_200k": 0, "200k_400k": 20, "400k_700k": 40, "700k_1m": 60, "1m_2m": 80, "2m_plus": 100}
 YEARS_IN_HOME = {"under_3": 0, "3_9": 33, "10_19": 67, "20_plus": 100}
 FOUNDATION_ASSETS = {"under_1m": 0, "1m_10m": 33, "10m_100m": 67, "100m_plus": 100}
@@ -75,8 +72,9 @@ def top_and_bottom_five(percentile: int) -> int:
 
 # Gift size is scored in dollars, not by place among other donors. Place flattens the top: everyone in the
 # top few percent reads the same, whether they give $1,200 a year or $36,000. Dollars on a ratio scale do not:
-# each doubling of the amount adds the same number of points. Checked against last year's gifts on the sample,
-# this order found more dollars than place did at every list length tried, while keeping most of the likely givers.
+# each doubling of the amount adds the same number of points. On the invented sample, checked against later gifts,
+# dollars found more money than place at list lengths 50 and 100 on most dates tried, and the result was mixed at
+# 10 and 20 (place did better from 2025-12-11). That is a check on invented data, not proof: re-check on a real export.
 SIZE_FLOOR_DOLLARS = 25        # scores 0
 SIZE_CEILING_DOLLARS = 50_000  # scores 100
 
@@ -95,11 +93,12 @@ def situation_of(d: dict, s: dict, as_of: str) -> str | None:
     p = position(s, as_of)
     if d["monthly_status"] == "Card failed":
         return "card_failed"
-    if p["gaveLast"] and not p["gaveThis"]:
-        return "lapsed_two_years" if p["gaveBefore"] else "lapsed_one_year"
-    # A first gift in the last 90 days: the same test the Timing item uses.
+    # A first gift in the last 90 days: the same test the Timing item uses. Checked before the lapsed test, so a
+    # first gift in June is still welcomed in July instead of looking like "gave last year, nothing this year".
     if s["firstCashDate"] is not None and 0 <= days_between(s["firstCashDate"], as_of) <= NEW_DONOR_DAYS:
         return "first_gift_this_season"
+    if p["gaveLast"] and not p["gaveThis"]:
+        return "lapsed_two_years" if p["gaveBefore"] else "lapsed_one_year"
     # Gave once upon a time, and not in this fiscal year or the last: still a possible donor, so still on the list.
     if s["lastCash"] is not None and not p["gaveThis"]:
         return "lapsed_longer"
@@ -144,6 +143,9 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
         timing.append(_item("Gave last year, nothing yet this year", 0, "Already gave this fiscal year"))
     elif p["gaveLast"]:
         timing.append(_item("Gave last year, nothing yet this year", 100 if near else 60, "Nothing yet this fiscal year"))
+    elif has_gifts:
+        # Gave neither this fiscal year nor last: a known "no", so the usual month alone cannot make Timing 100.
+        timing.append(_item("Gave last year, nothing yet this year", 0, "Nothing last fiscal year or this one"))
     if d["monthly_status"] == "Card failed":
         since = days_between(s["lastRecurringDate"], as_of) if s["lastRecurringDate"] else None
         if since is not None and since <= MONTHLY_STILL_ARRIVING_DAYS:
@@ -180,6 +182,15 @@ def likelihood_categories(d: dict, s: dict, c: dict | None, as_of: str) -> dict[
     }
 
 
+def _place_words(pct: float) -> str:
+    """Where a donor stands among similar donors, in words that are always true: never "more than 100%"."""
+    if pct >= 100:
+        return "Among the highest of similar donors"
+    if pct <= 0:
+        return "Among the lowest of similar donors"
+    return f"More than {min(int(pct), 99)}% of similar donors"
+
+
 def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str, int | None]) -> dict[str, dict]:
     """percentile_of: for typical, largest and yearly, this donor's place among similar donors: either the
     percentile (0-100) alone, or (percentile, amount, top-tenth mark, largest in the group), or None."""
@@ -190,15 +201,15 @@ def size_categories(d: dict, s: dict, row: dict | None, percentile_of: dict[str,
             continue
         pct, amount = (place[0], place[1]) if isinstance(place, tuple) else (place, None)
         if amount is None:  # no dollar figure passed: fall back to place among similar donors
-            past.append(_item(label, top_and_bottom_five(pct), f"Ahead of {pct}% of similar donors"))
+            past.append(_item(label, top_and_bottom_five(pct), _place_words(pct)))
         else:
-            past.append(_item(label, amount_score(amount), f"${amount:,.0f}. More than {pct}% of similar donors"))
+            past.append(_item(label, amount_score(amount), f"${amount:,.0f}. {_place_words(pct)}"))
 
     capacity = []
-    if s["lastCash"] is not None:
-        used = bool(s["capacityMethods"])
-        note = "Has given through " + ", ".join(s["capacityMethods"]).lower().replace("daf grant", "a donor-advised fund") if used else ""
-        capacity.append(_item("Gave by stock, donor-advised fund or workplace giving", 100 if used else 0, note))
+    # Giving by stock, a donor-advised fund or workplace giving is a sign of means. Paying by check or card says
+    # nothing either way, so it is not counted as a zero (for people and organizations alike).
+    if s["lastCash"] is not None and s["capacityMethods"]:
+        capacity.append(_item("Gave by stock, donor-advised fund or workplace giving", 100, "Has given through " + ", ".join(s["capacityMethods"])))
     if row:
         if row["match_confidence"] in ("high", "medium"):
             if row["home_value_band"]:
@@ -241,13 +252,4 @@ def combine(likelihood_cats: dict, size_cats: dict, weights: dict) -> tuple[int,
     return likelihood, size, js_round(likelihood * size / 100 * 10) / 10
 
 
-def strong_outcome_note(outcome: str) -> str | None:
-    o = outcome.lower()
-    if o == "will give at year end":
-        return "Said they will give at year end"
-    if o == "asked for a tour":
-        return "Asked for a tour"
-    return None
-
-
-__all__ = ["DEFAULT_WEIGHTS", "GOOD_OUTCOMES", "likelihood_categories", "size_categories", "combine", "situation_of", "strong_outcome_note"]
+__all__ = ["DEFAULT_WEIGHTS", "likelihood_categories", "size_categories", "combine", "situation_of"]

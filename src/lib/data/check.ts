@@ -7,7 +7,7 @@ export interface FileCheckItem {
   kind: Exclude<FileKind, "appeals">;
   /** "Donors", "Gifts", "Contact log", "Capacity file". */
   label: string;
-  /** required: the board will not load without it. recommended: it loads, with a clear warning. */
+  /** required: the board will not load without it. optional: it loads either way, with no warning when it is absent. */
   needed: "required" | "recommended" | "optional";
   found: boolean;
   /** Rows that were read and used. */
@@ -47,13 +47,9 @@ const SPEC: { kind: FileCheckItem["kind"]; label: string; needed: FileCheckItem[
     needed: "required",
     missing: (book) => `${book ? `"${book}" has no gift sheet.` : "The gift file is missing."} Without gifts nobody can be ranked.`,
   },
-  {
-    kind: "contacts",
-    label: "Contact log",
-    needed: "recommended",
-    missing: (book) =>
-      `${book ? `"${book}" has no contact log sheet` : "The contact log is missing"}, so donors you reached recently cannot be left off the list. Add it if you have it.`,
-  },
+  // The tool's own activity log is the contact history. A contact log in the export is used when there is one,
+  // and its absence is never a problem.
+  { kind: "contacts", label: "Contact log", needed: "optional", missing: () => "" },
   { kind: "capacity", label: "Capacity file", needed: "optional", missing: () => "" },
 ];
 
