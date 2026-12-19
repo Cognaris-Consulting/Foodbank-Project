@@ -99,7 +99,7 @@ function overdueStyle(heat: number): CSSProperties {
  * What a card looks like. Used on the board and for the copy that follows the pointer while dragging.
  * `lifted` gives it the shadow of a card in the air. `still` draws the score bar at full length straight away.
  */
-export function CardFace({ card, topCount, topScore = 0, lifted = false, still = false, asOf }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean; still?: boolean; asOf?: string }) {
+export function CardFace({ card, topCount, topScore = 0, lifted = false, still = false, asOf, quickLogRoom = false }: { card: BoardCard; topCount: number; topScore?: number; lifted?: boolean; still?: boolean; asOf?: string; /** Leaves a strip free at the bottom for the quick-log buttons, so they never sit on top of the words. */ quickLogRoom?: boolean }) {
   const donated = isDonatedStep(card.step);
   const top = card.rank !== null && card.rank <= topCount;
   // Dates on the card show the year only when it is not this year.
@@ -110,7 +110,8 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false, still =
     <div
       style={{ "--step": stepColor(card.step), ...(card.overdue ? overdueStyle(card.overdue.heat) : null) } as CSSProperties}
       className={cn(
-        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 pb-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
+        "rounded-xl border border-border/80 bg-card px-3 pt-2.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition-[border-color,box-shadow,transform] duration-200 ease-out",
+        quickLogRoom ? "pb-10" : "pb-3",
         "group-hover/donor:-translate-y-0.5 group-hover/donor:border-[color-mix(in_oklab,var(--step)_45%,var(--border))] group-hover/donor:shadow-[0_12px_26px_-10px_color-mix(in_oklab,var(--step)_55%,transparent),0_2px_6px_-2px_rgb(0_0_0/0.08)]",
         lifted && "border-[color-mix(in_oklab,var(--step)_50%,var(--border))] shadow-[0_24px_48px_-12px_color-mix(in_oklab,var(--step)_45%,transparent),0_10px_24px_-10px_rgb(0_0_0/0.3)]",
       )}
@@ -212,8 +213,9 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false, still =
   );
 }
 
-/** The three commonest results as small buttons on the card, shown on hover or focus. Outside the draggable part,
- *  so pressing one never starts a drag. */
+/** The three commonest results as small buttons in a strip of their own at the bottom of the card (the card leaves
+ *  room for it, so they never cover the words). Quiet until the card is hovered or focused. Outside the draggable
+ *  part, so pressing one never starts a drag. */
 function QuickLog({ card, onQuickLog }: { card: BoardCard; onQuickLog: (card: BoardCard, key: LogKey) => void }) {
   const donated = card.step === STEP_DONATED;
   return (
@@ -221,9 +223,10 @@ function QuickLog({ card, onQuickLog }: { card: BoardCard; onQuickLog: (card: Bo
       role="group"
       aria-label={`Log a call to ${card.name}`}
       className={cn(
-        "absolute right-2 bottom-2 z-10 flex gap-1 rounded-lg bg-card/95 p-0.5 opacity-0 shadow-[0_6px_16px_-8px_color-mix(in_oklab,var(--step)_70%,transparent),0_0_0_1px_color-mix(in_oklab,var(--step)_22%,var(--border))] backdrop-blur-sm",
-        "pointer-events-none translate-y-1 transition-[opacity,transform] duration-200 ease-out",
-        "group-hover/donor:pointer-events-auto group-hover/donor:-translate-y-0.5 group-hover/donor:opacity-100 group-focus-within/donor:pointer-events-auto group-focus-within/donor:translate-y-0 group-focus-within/donor:opacity-100",
+        "absolute inset-x-2 bottom-1.5 z-10 flex justify-end gap-1 border-t border-border/60 pt-1 opacity-55",
+        "transition-[opacity,transform,border-color] duration-200 ease-out",
+        // The card lifts a little on hover; the strip lifts with it.
+        "group-hover/donor:-translate-y-0.5 group-hover/donor:border-[color-mix(in_oklab,var(--step)_30%,var(--border))] group-hover/donor:opacity-100 group-focus-within/donor:opacity-100",
       )}
     >
       {QUICK_KEYS.map((key) => {
@@ -304,7 +307,7 @@ export const DonorCard = memo(function DonorCard({
         (isDragging || dim) && "opacity-30",
       )}
     >
-      <CardFace card={card} topCount={topCount} topScore={topScore} asOf={asOf} />
+      <CardFace card={card} topCount={topCount} topScore={topScore} asOf={asOf} quickLogRoom={Boolean(quick)} />
       {landed && (
         <motion.span
           aria-hidden

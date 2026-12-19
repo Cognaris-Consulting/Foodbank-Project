@@ -115,7 +115,8 @@ def analyze(data: DonorData, settings: dict | None = None, with_model: bool = Tr
 DETAIL_FIELDS = ("facts", "factors", "categories", "likelyGiftBasis", "riskWeight", "capacityBoost", "connectionBoost",
                  "talkingPoints")
 # Of `chance`, the card face needs the figure and the count behind it; the sentences come with the detail.
-CHANCE_SHORT_KEYS = ("percent", "lowPercent", "highPercent", "similarCount")
+# What the card face prints: the figure, its range and count, the words ("about 3 in 5"), the window and what "similar" means.
+CHANCE_SHORT_KEYS = ("percent", "lowPercent", "highPercent", "similarCount", "inWords", "window", "basis", "group")
 MODEL_SHORT_KEYS = ("band", "rank", "rankOf", "chance60Pct")
 
 

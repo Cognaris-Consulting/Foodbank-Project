@@ -287,7 +287,9 @@ def test_answers_are_short_and_the_detail_comes_per_donor():
     # The screen never shows the category scores on a short row, and the next step's reason and the talking
     # points come with the opened card: a short row keeps only what the card face shows.
     assert "categoryScores" not in row and "talkingPoints" not in row and set(row["nextStepDetail"]) == {"action", "text"}
-    assert set(row["chance"]) == {"percent", "lowPercent", "highPercent", "similarCount"}
+    # The card face prints the figure in words with its window, so those travel on the short row too.
+    assert set(row["chance"]) == {"percent", "lowPercent", "highPercent", "similarCount", "inWords", "window", "basis", "group"}
+    assert row["chance"]["window"] == "the following 12 months"
     week = body["lists"]["thisWeek"][0]
     assert "facts" in week and "items" in week["categories"]["givingHabit"]  # the first cards on screen come whole
     ranked = client.post("/rank", json={"asOf": AS_OF}).json()

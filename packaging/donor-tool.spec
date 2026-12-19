@@ -3,7 +3,7 @@
 
 One folder, not one file: a one-file app unpacks itself to a temporary folder at every start, which is slow.
 Windowed: no console. The built screen (out/, from `npm run build:app`) goes in as "screen", where
-backend/data/store.py looks for it. No icon: none exists that we clearly may use.
+backend/data/store.py looks for it. The icon is our own drawing (packaging/icon/make_icon.py), not the food bank's logo.
 """
 
 import sys
@@ -15,6 +15,7 @@ ROOT = Path(SPECPATH).resolve().parent
 BACKEND = ROOT / "backend"
 SCREEN = ROOT / "out"
 NAME = "Donor Tool"
+ICONS = ROOT / "packaging" / "icon"
 VERSION = "1.0.0"
 
 if not (SCREEN / "index.html").is_file():
@@ -75,6 +76,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,  # windowed
+    icon=str(ICONS / "DonorTool.ico") if sys.platform == "win32" else None,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,  # unsigned: see docs/desktop-app.md
@@ -86,7 +88,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name=f"{NAME}.app",
-        icon=None,
+        icon=str(ICONS / "DonorTool.icns"),
         bundle_identifier="org.cognaris.donortool",
         version=VERSION,
         info_plist={
