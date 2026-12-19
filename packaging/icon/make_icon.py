@@ -11,7 +11,8 @@ To use a different picture, replace icon-1024.png with any square 1024 x 1024 PN
     python make_icon.py --from-png
 which skips the drawing and only rebuilds the .icns and .ico from it.
 
-The icon is our own drawing: a donor card with its rank badge, and a heart. It does not use the food bank's logo.
+The icon is our own drawing: three donor cards showing a lead moving along (called, answering, donated), and a
+heart for the gift. It does not use the food bank's logo.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ INK = (40, 58, 150)
 WHITE = (255, 255, 255)
 SOFT = (214, 223, 250)
 HEART = (240, 86, 110)
+CHECK = (38, 166, 110)
 
 
 def _rounded(size: tuple[int, int], radius: int, fill) -> Image.Image:
@@ -80,7 +82,48 @@ def _outlined(shape: Image.Image, width: int, colour) -> Image.Image:
     return band
 
 
+def _phone(size: int, colour) -> Image.Image:
+    """A telephone handset: a thick curve with a rounded block at each end, tilted."""
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    w = size
+    # The grip: the top of a wide, shallow curve.
+    d.arc((w * 0.06, w * 0.30, w * 0.94, w * 1.30), start=222, end=318, fill=colour, width=round(w * 0.17))
+    # The ear and mouth pieces hang from its two ends.
+    for cx in (0.19, 0.81):
+        d.rounded_rectangle((w * (cx - 0.16), w * 0.40, w * (cx + 0.16), w * 0.70), radius=round(w * 0.09), fill=colour)
+    return image.rotate(-135, resample=Image.BICUBIC, center=(w / 2, w * 0.52))
+
+
+def _typing(size: int, colour, dots) -> Image.Image:
+    """A speech bubble with three dots: someone is answering."""
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    w = size
+    d.rounded_rectangle((w * 0.08, w * 0.16, w * 0.92, w * 0.72), radius=round(w * 0.2), fill=colour)
+    d.polygon([(w * 0.26, w * 0.66), (w * 0.46, w * 0.66), (w * 0.24, w * 0.90)], fill=colour)
+    for cx in (0.31, 0.50, 0.69):
+        r = w * 0.065
+        d.ellipse((w * cx - r, w * 0.44 - r, w * cx + r, w * 0.44 + r), fill=dots)
+    return image
+
+
+def _check(size: int, colour) -> Image.Image:
+    """A tick with rounded ends."""
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    w = size
+    points = [(w * 0.20, w * 0.53), (w * 0.42, w * 0.74), (w * 0.80, w * 0.30)]
+    stroke = round(w * 0.15)
+    d.line(points, fill=colour, width=stroke, joint="curve")
+    for x, y in points:
+        d.ellipse((x - stroke / 2, y - stroke / 2, x + stroke / 2, y + stroke / 2), fill=colour)
+    return image
+
+
 def draw() -> Image.Image:
+    """Three donor cards, top to bottom, showing a lead moving along: called, answering, donated.
+    The cards grow brighter and larger as they go, and the last one carries the tick and the heart."""
     full = SIZE * S
     canvas = Image.new("RGBA", (full, full), (0, 0, 0, 0))
 
@@ -91,37 +134,37 @@ def draw() -> Image.Image:
     shadow.alpha_composite(_rounded((side, side), corner, (20, 30, 90, 110)), (left, left + 14 * S))
     canvas.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(18 * S)))
     tile = _gradient((side, side), BLUE_TOP, BLUE_BOTTOM)
-    mask = _rounded((side, side), corner, (255, 255, 255, 255)).getchannel("A")
-    tile.putalpha(mask)
+    tile.putalpha(_rounded((side, side), corner, (255, 255, 255, 255)).getchannel("A"))
     canvas.alpha_composite(tile, (left, left))
 
-    d = ImageDraw.Draw(canvas)
+    def card(x: int, y: int, w: int, h: int, fill, badge_fill, icon: Image.Image, bar, bar_soft, drop: bool = False) -> None:
+        if drop:
+            shade = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+            ImageDraw.Draw(shade).rounded_rectangle((x * S, (y + 18) * S, (x + w) * S, (y + h + 18) * S), radius=44 * S, fill=(20, 30, 90, 120))
+            canvas.alpha_composite(shade.filter(ImageFilter.GaussianBlur(16 * S)))
+        d = ImageDraw.Draw(canvas)
+        d.rounded_rectangle((x * S, y * S, (x + w) * S, (y + h) * S), radius=round(h * 0.26) * S, fill=fill)
+        # The stage's sign in a round badge on the left, then two lines standing for the donor's name and note.
+        r = round(h * 0.30)
+        cx, cy = x + round(h * 0.52), y + h // 2
+        d.ellipse(((cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S), fill=badge_fill)
+        canvas.alpha_composite(icon, (cx * S - icon.width // 2, cy * S - icon.height // 2))
+        d = ImageDraw.Draw(canvas)
+        x0 = x + round(h * 1.0)
+        thick, thin = round(h * 0.15), round(h * 0.12)
+        d.rounded_rectangle((x0 * S, (cy - thick - 5) * S, (x + w - round(h * 0.55)) * S, (cy - 5) * S), radius=thick * S // 2, fill=bar)
+        d.rounded_rectangle((x0 * S, (cy + 10) * S, (x + w - round(h * 1.25)) * S, (cy + 10 + thin) * S), radius=thin * S // 2, fill=bar_soft)
 
-    def card(x: int, y: int, w: int, h: int, fill, badge: bool) -> None:
-        box = (x * S, y * S, (x + w) * S, (y + h) * S)
-        d.rounded_rectangle(box, radius=44 * S, fill=fill)
-        if not badge:
-            return
-        cx, cy, r = (x + 92) * S, (y + h // 2) * S, 46 * S
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=BLUE_BOTTOM)
-        # the figure 1 in the badge: a stem and a small flag
-        d.rounded_rectangle((cx - 7 * S, cy - 24 * S, cx + 9 * S, cy + 24 * S), radius=6 * S, fill=WHITE)
-        d.polygon([(cx - 7 * S, cy - 24 * S), (cx - 7 * S, cy - 6 * S), (cx - 24 * S, cy - 6 * S)], fill=WHITE)
-        d.rounded_rectangle(((x + 168) * S, (y + h // 2 - 34) * S, (x + w - 120) * S, (y + h // 2 - 8) * S), radius=13 * S, fill=INK)
-        d.rounded_rectangle(((x + 168) * S, (y + h // 2 + 12) * S, (x + w - 230) * S, (y + h // 2 + 34) * S), radius=11 * S, fill=SOFT)
+    # 1. Called: the faintest and smallest card, at the top.
+    card(292, 250, 440, 122, (112, 136, 232), (86, 110, 214), _phone(round(122 * 0.42) * S, (226, 233, 253)), (150, 170, 242), (132, 154, 238))
+    # 2. Answering: brighter and a little larger.
+    card(244, 398, 536, 148, (168, 185, 247), (96, 120, 222), _typing(round(148 * 0.44) * S, WHITE, (96, 120, 222)), (96, 120, 222), (136, 157, 238))
+    # 3. Donated: the white card in front, with the tick.
+    card(196, 576, 632, 190, WHITE, CHECK, _check(round(190 * 0.40) * S, WHITE), INK, SOFT, drop=True)
 
-    # Two cards waiting behind, and the first card on top with its rank badge.
-    card(262, 588, 500, 140, (118, 142, 236), False)
-    card(228, 478, 568, 160, (164, 182, 246), False)
-    shade = Image.new("RGBA", (full, full), (0, 0, 0, 0))
-    ImageDraw.Draw(shade).rounded_rectangle((196 * S, 322 * S, 828 * S, 512 * S), radius=44 * S, fill=(20, 30, 90, 110))
-    canvas.alpha_composite(shade.filter(ImageFilter.GaussianBlur(16 * S)))
-    d = ImageDraw.Draw(canvas)
-    card(196, 300, 632, 190, WHITE, True)
-
-    # The heart: a gift, at the corner of the first card.
-    heart = _outlined(_heart(168 * S, HEART), 16 * S, WHITE)
-    canvas.alpha_composite(heart, (668 * S - 32 * S, 214 * S - 32 * S))
+    # The heart: the gift itself, at the corner of the last card.
+    heart = _outlined(_heart(150 * S, HEART), 16 * S, WHITE)
+    canvas.alpha_composite(heart, (706 * S - 32 * S, 498 * S - 32 * S))
 
     return canvas.resize((SIZE, SIZE), Image.LANCZOS)
 
