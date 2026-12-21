@@ -164,7 +164,7 @@ export function BoardColumn({
     >
       {/* The column's colour along its top edge. */}
       <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[3px]" style={{ background: color }} />
-      <header className="flex items-center gap-2 px-3.5 pt-3.5 pb-2.5">
+      <header className="@container flex items-center gap-2 px-3.5 pt-3.5 pb-2.5">
         <StepDot color={color} />
         <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">{stepLabel(column.step)}</h2>
         {toThank > 0 && (
@@ -173,7 +173,10 @@ export function BoardColumn({
             title={`${toThank} ${toThank === 1 ? "donor is" : "donors are"} waiting for a thank-you`}
           >
             <HeartHandshake aria-hidden className="size-3" />
-            <span className="tabular-nums">{toThank}</span> to thank
+            <span className="tabular-nums">{toThank}</span>
+            {/* On a narrow column the words give their room to the column's name. The count and the tooltip stay, and a
+                screen reader still reads the words. */}
+            <span className="sr-only @[15.5rem]:not-sr-only">to thank</span>
           </span>
         )}
         <AnimatedNumber value={cards.length} className={cn(toThank > 0 ? "" : "ml-auto", " rounded-full bg-[color-mix(in_oklab,var(--step)_15%,var(--card))] px-2 py-0.5 text-xs font-semibold text-[color-mix(in_oklab,var(--step)_58%,var(--foreground))] tabular-nums shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--step)_22%,transparent)]")} />

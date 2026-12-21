@@ -215,7 +215,9 @@ export function CardFace({ card, topCount, topScore = 0, lifted = false, still =
 
 /** The three commonest results as small buttons in a strip of their own at the bottom of the card (the card leaves
  *  room for it, so they never cover the words). Quiet until the card is hovered or focused. Outside the draggable
- *  part, so pressing one never starts a drag. */
+ *  part, so pressing one never starts a drag. The strip measures itself, so the buttons always stay inside the card:
+ *  icon and word when there is room, the word alone on a narrower card, the icon alone on a very narrow one (the
+ *  word stays in the tooltip and the aria-label). */
 function QuickLog({ card, onQuickLog }: { card: BoardCard; onQuickLog: (card: BoardCard, key: LogKey) => void }) {
   const donated = card.step === STEP_DONATED;
   return (
@@ -223,7 +225,7 @@ function QuickLog({ card, onQuickLog }: { card: BoardCard; onQuickLog: (card: Bo
       role="group"
       aria-label={`Log a call to ${card.name}`}
       className={cn(
-        "absolute inset-x-2 bottom-1.5 z-10 flex justify-end gap-1 border-t border-border/60 pt-1 opacity-55",
+        "@container absolute inset-x-2 bottom-1.5 z-10 flex justify-end gap-1 border-t border-border/60 pt-1 opacity-55",
         "transition-[opacity,transform,border-color] duration-200 ease-out",
         // The card lifts a little on hover; the strip lifts with it.
         "group-hover/donor:-translate-y-0.5 group-hover/donor:border-[color-mix(in_oklab,var(--step)_30%,var(--border))] group-hover/donor:opacity-100 group-focus-within/donor:opacity-100",
@@ -243,10 +245,10 @@ function QuickLog({ card, onQuickLog }: { card: BoardCard; onQuickLog: (card: Bo
               onQuickLog(card, key);
             }}
             onKeyDown={(event) => event.stopPropagation()}
-            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-foreground/80 outline-none transition-colors hover:bg-[color-mix(in_oklab,var(--step)_14%,var(--card))] hover:text-[color-mix(in_oklab,var(--step)_70%,var(--foreground))] focus-visible:ring-2 focus-visible:ring-foreground/60"
+            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] whitespace-nowrap font-semibold text-foreground/80 outline-none transition-colors hover:bg-[color-mix(in_oklab,var(--step)_14%,var(--card))] hover:text-[color-mix(in_oklab,var(--step)_70%,var(--foreground))] focus-visible:ring-2 focus-visible:ring-foreground/60"
           >
-            <Icon className="size-3" />
-            {QUICK_LABEL[key]}
+            <Icon aria-hidden className="size-3 @[11.75rem]:hidden @[14.75rem]:block" />
+            <span className="hidden @[11.75rem]:inline">{QUICK_LABEL[key]}</span>
           </button>
         );
       })}
